@@ -1,15 +1,41 @@
 import Shuttle from '../models/shuttle.model.js';
 import ShuttleBooking from '../models/shuttleBooking.model.js';
+import MovingVehicle from '../models/movingVehicle.model.js';
 import User from '../models/user.model.js';
 import Notification from '../models/notification.model.js';
 import { errorHandler } from '../utils/error.js';
 import { advanceShuttleDeparture, distanceBetweenCoordinatesKm, finishShuttleTripAndCreateReturn, getScheduledShuttleDeparture, hasExplicitShuttleSchedule } from '../utils/shuttleTripLifecycle.js';
+import { emitPublicShuttleEvent, emitUserShuttleEvent } from '../utils/shuttleRealtime.js';
 
 const SEEDED_SAMPLE_SCAN_URL = 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=compress&cs=tinysrgb&w=600';
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const validRouteCoordinates = (coords) => coords && coords.lat !== null && coords.lat !== undefined && coords.lat !== '' && coords.lng !== null && coords.lng !== undefined && coords.lng !== ''
   && Number.isFinite(Number(coords.lat)) && Number.isFinite(Number(coords.lng))
   && Number(coords.lat) >= -90 && Number(coords.lat) <= 90 && Number(coords.lng) >= -180 && Number(coords.lng) <= 180;
+const normalizeRouteStops = (value) => (Array.isArray(value) ? value : [])
+  .map((stop) => {
+    const city = typeof stop === 'string' ? stop.trim() : String(stop?.city || '').trim();
+    const pricePerSeat = Number(typeof stop === 'object' ? stop?.pricePerSeat : NaN);
+    return city && Number.isFinite(pricePerSeat) && pricePerSeat > 0 ? { city, pricePerSeat } : null;
+  })
+  .filter(Boolean)
+  .slice(0, 4);
+const hasInvalidRouteStops = (value) => Array.isArray(value) && value.some((stop) => {
+  const city = typeof stop === 'string' ? stop.trim() : String(stop?.city || '').trim();
+  if (!city) return false;
+  const price = Number(typeof stop === 'object' ? stop?.pricePerSeat : NaN);
+  return !Number.isFinite(price) || price <= 0;
+});
+const deriveShuttleSeatPrice = (normalizedStops, destinationCity, explicitPrice) => {
+  const destKey = String(destinationCity || '').split(',')[0].trim().toLowerCase();
+  const matchingStop = destKey
+    ? normalizedStops.find((stop) => String(stop.city || '').split(',')[0].trim().toLowerCase() === destKey)
+    : null;
+  if (matchingStop) return matchingStop.pricePerSeat;
+  const parsedExplicit = Number(explicitPrice);
+  if (Number.isFinite(parsedExplicit) && parsedExplicit > 0) return parsedExplicit;
+  return normalizedStops.length > 0 ? normalizedStops[normalizedStops.length - 1].pricePerSeat : NaN;
+};
 
 // Haversine formula to compute geodesic distance in kilometres
 const calculateDistanceKm = (lat1, lon1, lat2, lon2) => {
@@ -49,6 +75,7 @@ export const createShuttle = async (req, res, next) => {
       destinationProvince,
       originCity,
       destinationCity,
+      routeStops,
       originCoordinates,
       destinationCoordinates,
       pickupStation,
@@ -80,18 +107,20 @@ export const createShuttle = async (req, res, next) => {
     } = req.body;
 
     const requiredText = [carType, plateNumber, originCity, destinationCity, departureTime];
-    if (requiredText.some((value) => typeof value !== 'string' || !value.trim()) || !/\d{1,2}:\d{2}/.test(String(departureTime || '')) || pricePerSeat === undefined || !departureDate) {
-      return next(errorHandler(400, 'Please provide the vehicle, route, seat price, and a planned departure date and time.'));
+    if (requiredText.some((value) => typeof value !== 'string' || !value.trim()) || !/\d{1,2}:\d{2}/.test(String(departureTime || '')) || !departureDate) {
+      return next(errorHandler(400, 'Please provide the vehicle, route, and a planned departure date and time.'));
     }
     if (!validRouteCoordinates(originCoordinates) || !validRouteCoordinates(destinationCoordinates)) {
       return next(errorHandler(400, 'Set GPS map pins for both the route start and destination. The destination pin is needed to show the shuttle there if arrival GPS is unavailable.'));
     }
+    if (hasInvalidRouteStops(routeStops)) return next(errorHandler(400, 'Give every route stop a fare greater than zero.'));
 
+    const normalizedStops = normalizeRouteStops(routeStops);
     const seatsNum = Number(totalSeats);
-    const priceNum = Number(pricePerSeat);
+    const priceNum = deriveShuttleSeatPrice(normalizedStops, destinationCity, pricePerSeat);
     const departureAt = new Date(departureDate);
     if (!Number.isInteger(seatsNum) || seatsNum < 1 || seatsNum > 65) return next(errorHandler(400, 'Enter a valid seat capacity from 1 to 65.'));
-    if (!Number.isFinite(priceNum) || priceNum <= 0) return next(errorHandler(400, 'Enter a valid fare greater than zero.'));
+    if (!Number.isFinite(priceNum) || priceNum <= 0) return next(errorHandler(400, 'Enter a fare greater than zero for your pitstops or route destination.'));
     if (Number.isNaN(departureAt.getTime())) return next(errorHandler(400, 'Enter a valid departure date.'));
 
     const newShuttle = new Shuttle({
@@ -122,6 +151,7 @@ export const createShuttle = async (req, res, next) => {
       destinationProvince: destinationProvince || '',
       originCity: originCity.trim(),
       destinationCity: destinationCity.trim(),
+      routeStops: normalizedStops,
       ...(validRouteCoordinates(originCoordinates) ? { originCoordinates: { lat: Number(originCoordinates.lat), lng: Number(originCoordinates.lng) } } : {}),
       ...(validRouteCoordinates(destinationCoordinates) ? { destinationCoordinates: { lat: Number(destinationCoordinates.lat), lng: Number(destinationCoordinates.lng) } } : {}),
       pickupStation: (pickupStation || '').trim(),
@@ -148,9 +178,11 @@ export const createShuttle = async (req, res, next) => {
       features: Array.isArray(features) ? features : [],
       notes: notes || '',
       active: true,
+      driverOnline: user.workerAvailability?.online !== false,
     });
 
     const saved = await newShuttle.save();
+    emitPublicShuttleEvent('shuttle:created', { shuttleId: String(saved._id) });
     return res.status(201).json({
       success: true,
       message: 'Shuttle route successfully registered!',
@@ -178,7 +210,7 @@ export const addRouteToShuttle = async (req, res, next) => {
     if (!vehicle) return next(errorHandler(404, 'An active vehicle belonging to your account was not found.'));
 
     const {
-      serviceType, departureProvince, destinationProvince, originCity, destinationCity, originCoordinates, destinationCoordinates,
+      serviceType, departureProvince, destinationProvince, originCity, destinationCity, routeStops, originCoordinates, destinationCoordinates,
       pickupStation, dropoffStation, dropoffType, isHouseToHouse, departureRule,
       leavesWhenFull, departureDate, departureTime, estimatedArrival, pricePerSeat,
       extraBagPrice, luggageNotes,
@@ -191,9 +223,11 @@ export const addRouteToShuttle = async (req, res, next) => {
     if (Number.isNaN(departureAt.getTime()) || departureAt <= new Date()) {
       return next(errorHandler(400, 'Choose a future departure date.'));
     }
-    const priceNum = Number(pricePerSeat);
+    if (hasInvalidRouteStops(routeStops)) return next(errorHandler(400, 'Give every route stop a fare greater than zero.'));
+    const normalizedStops = normalizeRouteStops(routeStops);
+    const priceNum = deriveShuttleSeatPrice(normalizedStops, destinationCity, pricePerSeat);
     if (!Number.isFinite(priceNum) || priceNum <= 0) {
-      return next(errorHandler(400, 'Enter a fare greater than zero for this route.'));
+      return next(errorHandler(400, 'Enter a fare greater than zero for your pitstops or route destination.'));
     }
     const routeType = serviceType === 'local' ? 'local' : 'interprovincial';
     const originProvince = String(departureProvince || '').trim();
@@ -222,6 +256,7 @@ export const addRouteToShuttle = async (req, res, next) => {
       destinationProvince: targetProvince,
       originCity: originCity.trim(),
       destinationCity: destinationCity.trim(),
+      routeStops: normalizedStops,
       ...(validRouteCoordinates(originCoordinates) ? { originCoordinates: { lat: Number(originCoordinates.lat), lng: Number(originCoordinates.lng) } } : {}),
       ...(validRouteCoordinates(destinationCoordinates) ? { destinationCoordinates: { lat: Number(destinationCoordinates.lat), lng: Number(destinationCoordinates.lng) } } : {}),
       pickupStation: String(pickupStation || originCity).trim(),
@@ -249,9 +284,11 @@ export const addRouteToShuttle = async (req, res, next) => {
       currentStatus: 'scheduled',
       currentCoordinates: { lat: null, lng: null, address: '', accuracy: null, isLive: false },
       active: true,
+      driverOnline: user.workerAvailability?.online !== false,
     });
 
     const saved = await newRoute.save();
+    emitPublicShuttleEvent('shuttle:created', { shuttleId: String(saved._id) });
     return res.status(201).json({ success: true, message: 'New route added using your existing approved vehicle.', shuttle: saved });
   } catch (error) {
     next(error);
@@ -330,6 +367,7 @@ export const activateSavedShuttleRoute = async (req, res, next) => {
       destinationProvince: source.destinationProvince,
       originCity: source.originCity,
       destinationCity: source.destinationCity,
+      routeStops: source.routeStops || [],
       originCoordinates: source.originCoordinates,
       destinationCoordinates: source.destinationCoordinates,
       pickupStation: source.pickupStation,
@@ -351,9 +389,11 @@ export const activateSavedShuttleRoute = async (req, res, next) => {
       features: source.features || [],
       notes: source.notes || '',
       active: true,
+      driverOnline: user.workerAvailability?.online !== false,
     });
 
     const saved = await freshTrip.save();
+    emitPublicShuttleEvent('shuttle:created', { shuttleId: String(saved._id) });
     return res.status(201).json({ success: true, message: 'Saved route activated for its next departure.', shuttle: saved });
   } catch (error) {
     next(error);
@@ -378,6 +418,7 @@ export const getShuttles = async (req, res, next) => {
 
     const query = {
       active: true,
+      driverOnline: { $ne: false },
       currentStatus: { $in: ['scheduled', 'boarding', 'en_route', 'arrived'] },
       $and: [{ $or: [
         { currentStatus: { $in: ['scheduled', 'boarding'] } },
@@ -414,18 +455,26 @@ export const getShuttles = async (req, res, next) => {
     }
 
     if (destinationCity && destinationCity !== 'all') {
-      query.destinationCity = { $regex: escapeRegex(destinationCity), $options: 'i' };
+      const destPattern = { $regex: escapeRegex(destinationCity), $options: 'i' };
+      query.$and = [...(query.$and || []), { $or: [{ destinationCity: destPattern }, { 'routeStops.city': destPattern }] }];
     }
 
     if (searchTerm) {
-      query.$or = [
-        { carType: { $regex: escapeRegex(searchTerm), $options: 'i' } },
-        { originCity: { $regex: escapeRegex(searchTerm), $options: 'i' } },
-        { destinationCity: { $regex: escapeRegex(searchTerm), $options: 'i' } },
-        { pickupStation: { $regex: escapeRegex(searchTerm), $options: 'i' } },
-        { dropoffStation: { $regex: escapeRegex(searchTerm), $options: 'i' } },
-        { plateNumber: { $regex: escapeRegex(searchTerm), $options: 'i' } },
-        { driverName: { $regex: escapeRegex(searchTerm), $options: 'i' } },
+      const searchPattern = { $regex: escapeRegex(searchTerm), $options: 'i' };
+      query.$and = [
+        ...(query.$and || []),
+        {
+          $or: [
+            { carType: searchPattern },
+            { originCity: searchPattern },
+            { destinationCity: searchPattern },
+            { 'routeStops.city': searchPattern },
+            { pickupStation: searchPattern },
+            { dropoffStation: searchPattern },
+            { plateNumber: searchPattern },
+            { driverName: searchPattern },
+          ],
+        },
       ];
     }
 
@@ -616,7 +665,6 @@ export const updateShuttleLocation = async (req, res, next) => {
       };
     }
 
-    if (currentStatus === 'arrived') return next(errorHandler(400, 'Use the Finish trip button after the trip is complete.'));
     const statusOrder = { scheduled: 0, boarding: 0, en_route: 1, arrived: 2, completed: 3, cancelled: 3 };
     const incomingStatusIsOlder = currentStatus
       && (statusOrder[currentStatus] ?? 0) < (statusOrder[shuttle.currentStatus] ?? 0);
@@ -627,8 +675,33 @@ export const updateShuttleLocation = async (req, res, next) => {
       shuttle.originCoordinates = gpsPosition;
     }
     if (effectiveStatus === 'en_route' && !shuttle.departedAt) shuttle.departedAt = new Date();
+    if (effectiveStatus === 'arrived' && !shuttle.arrivedAt) shuttle.arrivedAt = new Date();
 
     let updated = await shuttle.save();
+    if (effectiveStatus === 'arrived' && previousStatus !== 'arrived') {
+      try {
+        const activePassengerBookings = await ShuttleBooking.find({
+          shuttleRef: shuttle._id,
+          status: { $in: ['approved', 'payment_reported', 'paid'] },
+        }).select('_id passengerRef ticketCode pickupLocation').lean();
+        if (activePassengerBookings.length) {
+          await Notification.insertMany(activePassengerBookings.map((booking) => ({
+            userId: booking.passengerRef,
+            type: 'shuttle',
+            title: '📍 Your shuttle driver has arrived!',
+            message: `${shuttle.driverName || 'Your driver'} (${shuttle.carType} • ${shuttle.plateNumber}) marked arrived for ${shuttle.originCity} → ${shuttle.destinationCity}. Please head to ${booking.pickupLocation || shuttle.pickupStation || 'your pickup point'}.`,
+            data: { shuttleId: shuttle._id, bookingId: booking._id, ticketCode: booking.ticketCode, route: `/shuttles?shuttleId=${shuttle._id}` },
+          })));
+          emitUserShuttleEvent(
+            activePassengerBookings.map((b) => b.passengerRef),
+            'shuttle:arrived',
+            { shuttleId: String(shuttle._id), currentStatus: 'arrived' }
+          );
+        }
+      } catch (arriveErr) {
+        console.warn('Arrival notification error:', arriveErr.message);
+      }
+    }
     if (effectiveStatus === 'completed' && previousStatus !== 'completed') {
       const arrivalCoordinates = gpsPosition || previousLiveCoords || shuttle.destinationCoordinates;
       await finishShuttleTripAndCreateReturn(shuttle._id, arrivalCoordinates, new Date());
@@ -706,6 +779,11 @@ export const updateShuttleLocation = async (req, res, next) => {
       }
     }
 
+    emitPublicShuttleEvent('shuttle:location', {
+      shuttleId: String(updated._id),
+      currentStatus: updated.currentStatus,
+      currentCoordinates: updated.currentCoordinates,
+    });
     return res.status(200).json({
       success: true,
       message: 'Driver live GPRS location updated successfully.',
@@ -728,13 +806,25 @@ export const updateShuttle = async (req, res, next) => {
 
     const allowedFields = [
       'carType', 'plateNumber', 'carColor', 'carImages', 'totalSeats', 'serviceType',
-      'departureProvince', 'destinationProvince', 'originCity', 'destinationCity',
+      'departureProvince', 'destinationProvince', 'originCity', 'destinationCity', 'routeStops',
       'originCoordinates', 'destinationCoordinates',
       'pickupStation', 'dropoffStation', 'dropoffType', 'isHouseToHouse', 'departureRule',
       'leavesWhenFull', 'departureDate', 'departureTime', 'estimatedArrival', 'pricePerSeat',
       'features', 'notes', 'freeBagsPerPassenger', 'extraBagPrice', 'maxExtraBagsPerPassenger', 'luggageNotes', 'currentStatus',
     ];
     const safeUpdates = Object.fromEntries(allowedFields.filter((field) => req.body[field] !== undefined).map((field) => [field, req.body[field]]));
+    if (safeUpdates.routeStops !== undefined) {
+      if (hasInvalidRouteStops(safeUpdates.routeStops)) return next(errorHandler(400, 'Give every route stop a fare greater than zero.'));
+      safeUpdates.routeStops = normalizeRouteStops(safeUpdates.routeStops);
+      const derivedPrice = deriveShuttleSeatPrice(
+        safeUpdates.routeStops,
+        safeUpdates.destinationCity || shuttle.destinationCity,
+        safeUpdates.pricePerSeat
+      );
+      if (Number.isFinite(derivedPrice) && derivedPrice > 0) {
+        safeUpdates.pricePerSeat = derivedPrice;
+      }
+    }
     for (const field of ['originCoordinates', 'destinationCoordinates']) {
       if (safeUpdates[field] && !validRouteCoordinates(safeUpdates[field])) {
         return next(errorHandler(400, `Provide valid ${field === 'originCoordinates' ? 'origin' : 'destination'} GPS coordinates.`));
@@ -810,6 +900,10 @@ export const updateShuttle = async (req, res, next) => {
       }
     }
 
+    emitPublicShuttleEvent('shuttle:updated', {
+      shuttleId: String(updated._id),
+      currentStatus: updated.currentStatus,
+    });
     return res.status(200).json({
       success: true,
       message: 'Shuttle updated successfully.',
@@ -831,6 +925,7 @@ export const deleteShuttle = async (req, res, next) => {
     }
 
     await Shuttle.findByIdAndUpdate(req.params.id, { $set: { active: false } });
+    emitPublicShuttleEvent('shuttle:deleted', { shuttleId: String(req.params.id) });
 
     return res.status(200).json({
       success: true,
@@ -851,6 +946,57 @@ export const getMyDriverShuttles = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       shuttles
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getDriverOnlineStatus = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user.id).select('workerAvailability').lean();
+    if (!user) return next(errorHandler(404, 'User not found.'));
+    return res.status(200).json({
+      success: true,
+      online: user.workerAvailability?.online !== false,
+      updatedAt: user.workerAvailability?.updatedAt || null,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const setDriverOnlineStatus = async (req, res, next) => {
+  try {
+    const online = Boolean(req.body?.online);
+    const now = new Date();
+    const user = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: { 'workerAvailability.online': online, 'workerAvailability.updatedAt': now } },
+      { new: true, select: 'workerAvailability' }
+    ).lean();
+    if (!user) return next(errorHandler(404, 'User not found.'));
+
+    await Promise.all([
+      Shuttle.updateMany(
+        { driverRef: req.user.id, active: true, currentStatus: { $in: ['scheduled', 'boarding', 'en_route', 'arrived'] } },
+        { $set: { driverOnline: online, ...(!online ? { 'currentCoordinates.isLive': false } : {}) } }
+      ),
+      MovingVehicle.updateMany(
+        { driverRef: req.user.id, active: true },
+        { $set: { driverOnline: online, ...(!online ? { 'liveCoordinates.isLive': false } : {}) } }
+      ),
+    ]);
+
+    emitPublicShuttleEvent('shuttle:updated', { driverRef: String(req.user.id), driverOnline: online });
+    emitPublicShuttleEvent('moving:updated', { driverRef: String(req.user.id), driverOnline: online });
+    emitUserShuttleEvent(req.user.id, 'driver:status', { online, updatedAt: now.toISOString() });
+
+    return res.status(200).json({
+      success: true,
+      online,
+      updatedAt: now,
+      message: online ? 'You are now Online and visible to passengers.' : 'You are now Offline and hidden from new requests.',
     });
   } catch (error) {
     next(error);

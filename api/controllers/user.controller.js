@@ -632,17 +632,38 @@ export const verifyWhatsApp = async (req, res, next) => {
 
 export const getPublicUser = async (req, res, next) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return next(errorHandler(404, 'User not found!'));
+    }
+
     const user = await User.findById(req.params.id);
     if (!user) return next(errorHandler(404, 'User not found!'));
     if (user.accountStatus === 'suspended') return next(errorHandler(404, 'User not found!'));
 
     const {
-      password, otp, otpExpiry, otpAttempts, otpPurpose, twoFactorEnabled, idDocumentUrl, liveSelfieUrl, faceData, contacts, plannerTasks,
-      email, phone, contactVisibility, profileVisibility, sharedInfo = {}, dataSharing,
+      _id,
+      username,
+      avatar,
+      createdAt,
+      isVerified,
+      offeringType,
+      email,
+      phone,
+      contactVisibility,
+      profileVisibility,
+      sharedInfo = {},
       coverPhoto,
-      followers = [], following = [], likeCount = 0, dislikeCount = 0, reviews = [],
-      bio, location, occupation, interests, website, socialMedia,
-      ...rest
+      kycStatus,
+      followers = [],
+      following = [],
+      likeCount = 0,
+      dislikeCount = 0,
+      bio,
+      location,
+      occupation,
+      interests,
+      website,
+      socialMedia,
     } = user._doc;
     const isProfileOwner = req.user?.id === req.params.id;
     const profileIsVisible = isProfileOwner || profileVisibility !== false;
@@ -650,22 +671,33 @@ export const getPublicUser = async (req, res, next) => {
     const reviewsAreVisible = isProfileOwner || (profileIsVisible && sharedInfo.reviews !== false);
     const connectionsAreVisible = isProfileOwner || (profileIsVisible && sharedInfo.socialConnections === true);
 
-    // Fetch all user's content concurrently
-    const [listings, services, helpers, events] = await Promise.all([
-      Listing.find({ userRef: req.params.id }),
-      Service.find({ creator: req.params.id }),
-      Helper.find({ userRef: req.params.id }),
-      Event.find({ userRef: req.params.id }),
+    // Fetch all user's public content concurrently across both owner fields
+    const [listings, services, helpers, events, sells] = await Promise.all([
+      Listing.find({ $or: [{ userRef: req.params.id }, { creator: req.params.id }] }).sort({ createdAt: -1 }),
+      Service.find({ $or: [{ userRef: req.params.id }, { creator: req.params.id }] }).sort({ createdAt: -1 }),
+      Helper.find({ $or: [{ userRef: req.params.id }, { creator: req.params.id }] }).sort({ createdAt: -1 }),
+      Event.find({ userRef: req.params.id }).sort({ createdAt: -1 }),
+      Sell.find({ creator: req.params.id }).sort({ createdAt: -1 }),
     ]);
 
     res.status(200).json({
-      ...rest,
+      _id,
+      username,
+      avatar,
+      createdAt,
+      isVerified: Boolean(isVerified),
+      offeringType: offeringType || '',
       profileVisibility: profileIsVisible,
+      connectionsVisible: connectionsAreVisible,
+      contactVisible: contactDetailsAreVisible,
+      reviewsVisible: reviewsAreVisible,
+      // This is a safe, high-level status only. Identity documents and driver
+      // verification records remain private.
+      kycStatus: profileIsVisible ? (kycStatus || 'unverified') : 'unverified',
       ...(profileIsVisible ? { coverPhoto, bio, location, occupation, interests, website, socialMedia } : {}),
       ...(contactDetailsAreVisible ? { email, phone } : {}),
       likeCount: reviewsAreVisible ? likeCount : 0,
       dislikeCount: reviewsAreVisible ? dislikeCount : 0,
-      reviews: reviewsAreVisible ? reviews : [],
       followers: connectionsAreVisible ? followers : [],
       following: connectionsAreVisible ? following : [],
       followersCount: connectionsAreVisible ? followers.length : 0,
@@ -674,6 +706,7 @@ export const getPublicUser = async (req, res, next) => {
       services,
       helpers,
       events,
+      sells,
     });
   } catch (error) {
     next(error);

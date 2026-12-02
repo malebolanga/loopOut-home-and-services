@@ -1,4 +1,3 @@
-/* eslint-disable no-undef */
 /* eslint-disable react/prop-types */
 
 import React, { useEffect, useState } from "react";
@@ -19,6 +18,7 @@ import { useWishlist } from '../hooks/useWishlist';
 import { pushPhoneNotification } from '../components/PhoneNotificationManager';
 import BookingProgress from '../components/BookingProgress';
 import ListingBookingSheet from '../components/ListingBookingSheet';
+import { authenticatedFetch } from '../utils/authenticatedFetch';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
 import ListingDetailShell from '../components/ListingDetailShell';
 import ListingWeatherForecast from '../components/ListingWeatherForecast';
@@ -155,6 +155,7 @@ const WhatsAppBookingModal = ListingBookingSheet;
 const ContactHostModal = ({ listing, user, isOpen, onClose }) => {
   const [contactMethod, setContactMethod] = useState('internal');
   const [message, setMessage] = useState('');
+  const [modalError, setModalError] = useState('');
   const navigate = useNavigate();
 
   const defaultMessage = `Hello, I'm ${user?.name || 'Interested Client'}. I'm interested in your "${listing?.name || 'Listing'}" listing. Could you please provide more details?`;
@@ -183,6 +184,7 @@ const ContactHostModal = ({ listing, user, isOpen, onClose }) => {
   };
 
   const handleSubmit = async () => {
+    setModalError('');
     const contactNumber = listing?.contact || listing?.phone || listing?.userRef?.contact || listing?.userRef?.phone || '';
     const emailAddress = listing?.email || listing?.userRef?.email;
     const hostId = typeof listing.userRef === 'string' ? listing.userRef : listing.userRef._id;
@@ -194,12 +196,12 @@ const ContactHostModal = ({ listing, user, isOpen, onClose }) => {
       }
       
       if (user._id === hostId) {
-        alert("You cannot message yourself.");
+        setModalError("You cannot message yourself.");
         return;
       }
 
       try {
-        const res = await fetch('/api/messages/send', {
+        const res = await authenticatedFetch('/api/messages/send', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -214,11 +216,11 @@ const ContactHostModal = ({ listing, user, isOpen, onClose }) => {
           navigate(`/messages/${data.conversationId || data._id}`);
           onClose();
         } else {
-          alert(data.message || 'Failed to start conversation');
+          setModalError(data.message || 'Failed to start conversation.');
         }
       } catch (error) {
         console.error('Error starting conversation:', error);
-        alert('An error occurred. Please try again.');
+        setModalError('An error occurred while starting the conversation. Please try again.');
       }
       return;
     }
@@ -228,7 +230,7 @@ const ContactHostModal = ({ listing, user, isOpen, onClose }) => {
     const hasCall = contactNumber && contactMethod === 'call';
 
     if (!hasWhatsApp && !hasEmail && !hasCall) {
-      alert(`No ${contactMethod} information available`);
+      setModalError(`No ${contactMethod} information available for this host.`);
       return;
     }
 
@@ -237,7 +239,7 @@ const ContactHostModal = ({ listing, user, isOpen, onClose }) => {
     if (contactMethod === 'whatsapp' && contactNumber) {
       const whatsappNumber = formatPhoneNumberForWhatsApp(contactNumber);
       if (!whatsappNumber || whatsappNumber.length < 10) {
-        alert('Invalid phone number for WhatsApp');
+        setModalError('Invalid phone number for WhatsApp.');
         return;
       }
       const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(finalMessage)}`;
@@ -291,62 +293,62 @@ const ContactHostModal = ({ listing, user, isOpen, onClose }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-black text-gray-400 uppercase tracking-widest mb-3">Choice of Connection</label>
+            <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Choice of Connection</label>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <button onClick={() => setContactMethod('internal')}
                   className={`p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-2 transition-all duration-300 ${contactMethod === 'internal' ? 'border-rose-500 bg-rose-50/50 shadow-lg shadow-rose-100 scale-[1.02]' : 'border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-                  <div className={`p-2 rounded-xl ${contactMethod === 'internal' ? 'bg-rose-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'}`}>
-                    <FaRegCommentDots className="text-xl" />
+                  <div className={`p-2.5 rounded-xl ${contactMethod === 'internal' ? 'bg-rose-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'}`}>
+                    <FaRegCommentDots className="text-2xl" />
                   </div>
-                  <span className={`text-[10px] font-black uppercase tracking-tight ${contactMethod === 'internal' ? 'text-rose-600' : 'text-gray-500 dark:text-gray-400'}`}>Direct</span>
+                  <span className={`text-xs font-bold uppercase tracking-tight ${contactMethod === 'internal' ? 'text-rose-600' : 'text-gray-500 dark:text-gray-400'}`}>Direct</span>
                 </button>
 
               {availableMethods.includes('whatsapp') && (
                 <button onClick={() => setContactMethod('whatsapp')}
                   className={`p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-2 transition-all duration-300 ${contactMethod === 'whatsapp' ? 'border-emerald-500 bg-emerald-50/50 shadow-lg shadow-emerald-100 scale-[1.02]' : 'border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-                  <div className={`p-2 rounded-xl ${contactMethod === 'whatsapp' ? 'bg-emerald-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'}`}>
-                    <FaWhatsapp className="text-xl" />
+                  <div className={`p-2.5 rounded-xl ${contactMethod === 'whatsapp' ? 'bg-emerald-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'}`}>
+                    <FaWhatsapp className="text-2xl" />
                   </div>
-                  <span className={`text-[10px] font-black uppercase tracking-tight ${contactMethod === 'whatsapp' ? 'text-emerald-600' : 'text-gray-500 dark:text-gray-400'}`}>WhatsApp</span>
+                  <span className={`text-xs font-bold uppercase tracking-tight ${contactMethod === 'whatsapp' ? 'text-emerald-600' : 'text-gray-500 dark:text-gray-400'}`}>WhatsApp</span>
                 </button>
               )}
 
               {availableMethods.includes('email') && (
                 <button onClick={() => setContactMethod('email')}
                   className={`p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-2 transition-all duration-300 ${contactMethod === 'email' ? 'border-blue-500 bg-blue-50/50 shadow-lg shadow-blue-100 scale-[1.02]' : 'border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-                  <div className={`p-2 rounded-xl ${contactMethod === 'email' ? 'bg-blue-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'}`}>
-                    <FaEnvelope className="text-xl" />
+                  <div className={`p-2.5 rounded-xl ${contactMethod === 'email' ? 'bg-blue-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'}`}>
+                    <FaEnvelope className="text-2xl" />
                   </div>
-                  <span className={`text-[10px] font-black uppercase tracking-tight ${contactMethod === 'email' ? 'text-blue-600' : 'text-gray-500 dark:text-gray-400'}`}>Email</span>
+                  <span className={`text-xs font-bold uppercase tracking-tight ${contactMethod === 'email' ? 'text-blue-600' : 'text-gray-500 dark:text-gray-400'}`}>Email</span>
                 </button>
               )}
 
               {availableMethods.includes('call') && (
                 <button onClick={() => setContactMethod('call')}
                   className={`p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-2 transition-all duration-300 ${contactMethod === 'call' ? 'border-orange-500 bg-orange-50/50 shadow-lg shadow-orange-100 scale-[1.02]' : 'border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-                  <div className={`p-2 rounded-xl ${contactMethod === 'call' ? 'bg-orange-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'}`}>
-                    <FaPhone className="text-xl" />
+                  <div className={`p-2.5 rounded-xl ${contactMethod === 'call' ? 'bg-orange-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'}`}>
+                    <FaPhone className="text-2xl" />
                   </div>
-                  <span className={`text-[10px] font-black uppercase tracking-tight ${contactMethod === 'call' ? 'text-orange-600' : 'text-gray-500 dark:text-gray-400'}`}>Call Host</span>
+                  <span className={`text-xs font-bold uppercase tracking-tight ${contactMethod === 'call' ? 'text-orange-600' : 'text-gray-500 dark:text-gray-400'}`}>Call Host</span>
                 </button>
               )}
             </div>
 
-            <div className="mt-6 p-5 bg-slate-50/50 border border-slate-200/50 rounded-3xl">
-              <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Proprietor Credentials</p>
+            <div className="mt-6 p-5 bg-slate-50/50 dark:bg-gray-800/50 border border-slate-200/50 dark:border-gray-800 rounded-3xl">
+              <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Host Contact Details</p>
               <div className="space-y-2">
                 {formattedDisplayNumber && (
                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center text-rose-500 shadow-sm border border-slate-200/50 dark:border-gray-700">
-                         <PhoneIcon className="w-4 h-4" />
+                      <div className="w-9 h-9 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center text-rose-500 shadow-sm border border-slate-200/50 dark:border-gray-700">
+                         <PhoneIcon className="w-5 h-5" />
                       </div>
                       <p className="text-sm font-bold text-gray-900 dark:text-white">{formattedDisplayNumber}</p>
                    </div>
                 )}
                 {listing?.email && (
                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center text-blue-500 shadow-sm border border-slate-200/50 dark:border-gray-700">
-                         <EnvelopeIcon className="w-4 h-4" />
+                      <div className="w-9 h-9 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center text-blue-500 shadow-sm border border-slate-200/50 dark:border-gray-700">
+                         <EnvelopeIcon className="w-5 h-5" />
                       </div>
                       <p className="text-sm font-bold text-gray-900 dark:text-white">{listing.email}</p>
                    </div>
@@ -363,12 +365,121 @@ const ContactHostModal = ({ listing, user, isOpen, onClose }) => {
         </div>
 
         <div className="p-6 border-t border-gray-100 dark:border-gray-800">
+          {modalError && (
+            <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+              {modalError}
+            </p>
+          )}
           <div className="flex gap-3">
-            <button onClick={onClose} className="flex-1 px-4 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 text-gray-700 dark:text-gray-300 rounded-lg font-medium transition-colors">Cancel</button>
+            <button onClick={onClose} className="flex-1 px-4 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg font-medium transition-colors">Cancel</button>
             <button onClick={handleSubmit} disabled={availableMethods.length === 0}
               className="flex-1 px-4 py-3 bg-rose-500 hover:bg-rose-600 text-white rounded-lg font-medium transition-all">Send Message</button>
           </div>
         </div>
+      </div>
+    </div>
+  );
+};
+
+const REPORT_REASONS = [
+  'Inaccurate listing details or photos',
+  'Suspected scam or misleading pricing',
+  'Safety concern',
+  'Inappropriate or offensive content',
+  'Duplicate or spam listing',
+];
+
+const ReportListingModal = ({ listing, user, isOpen, onClose, onSubmitted }) => {
+  const [reason, setReason] = useState(REPORT_REASONS[0]);
+  const [details, setDetails] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const navigate = useNavigate();
+
+  if (!isOpen) return null;
+
+  const handleReportSubmit = async (event) => {
+    event.preventDefault();
+    if (!user) {
+      navigate('/sign-in');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await authenticatedFetch(resolveApiUrl(`/api/listing/report/${listing._id}`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason, details: details.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setError(data?.message || 'Could not submit report right now.');
+        return;
+      }
+      setDetails('');
+      onSubmitted?.(data.message || 'Report submitted for moderation review.');
+      onClose();
+    } catch {
+      setError('Network error while submitting report. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-900">
+        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 dark:border-gray-800">
+          <div>
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white">Report this listing</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Let LoopOut moderation know what looks wrong.</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close report dialog" className="rounded-full p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800">
+            <FaTimes className="text-base" />
+          </button>
+        </div>
+        <form onSubmit={handleReportSubmit} className="space-y-4 p-6">
+          <div className="space-y-2">
+            {REPORT_REASONS.map((option) => (
+              <label key={option} className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 hover:bg-slate-50 dark:border-gray-800 dark:text-slate-200 dark:hover:bg-gray-800">
+                <input
+                  type="radio"
+                  name="reportReason"
+                  value={option}
+                  checked={reason === option}
+                  onChange={() => setReason(option)}
+                  className="accent-rose-600"
+                />
+                <span>{option}</span>
+              </label>
+            ))}
+          </div>
+          <div>
+            <label htmlFor="report-details" className="mb-1.5 block text-xs font-semibold text-gray-700 dark:text-gray-300">Additional details (optional)</label>
+            <textarea
+              id="report-details"
+              rows={3}
+              value={details}
+              onChange={(e) => setDetails(e.target.value)}
+              placeholder="Share any context that helps our team investigate..."
+              className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-rose-500 dark:border-gray-800 dark:bg-gray-950 dark:text-white"
+            />
+          </div>
+          {error && (
+            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+              {error}
+            </p>
+          )}
+          <div className="flex gap-3 pt-1">
+            <button type="button" onClick={onClose} className="flex-1 rounded-xl bg-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+              Cancel
+            </button>
+            <button type="submit" disabled={submitting} className="flex-1 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60">
+              {submitting ? 'Submitting...' : user ? 'Submit report' : 'Sign in to report'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );
@@ -625,6 +736,16 @@ export default function Listing() {
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [selectedUnit, setSelectedUnit] = useState('');
   const [showContactModal, setShowContactModal] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [pageNotice, setPageNotice] = useState(null);
+  const showPageNotice = (text, type = 'info') => {
+    setPageNotice({ text, type });
+  };
+  useEffect(() => {
+    if (!pageNotice) return undefined;
+    const timer = window.setTimeout(() => setPageNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [pageNotice]);
   const [showFullGallery, setShowFullGallery] = useState(false);
   const [showFloatGallery, setShowFloatGallery] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
@@ -633,6 +754,7 @@ export default function Listing() {
   // State declarations
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [isContacting, setIsContacting] = useState(false);
   const [guestName, setGuestName] = useState('');
   const [guestContact, setGuestContact] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
@@ -776,8 +898,11 @@ export default function Listing() {
 
   const totalHours = calculateTotalHours(startTime, endTime);
   const isHourlyType = getPropertyRatePeriod(listing) === 'hour';
+  const effectiveUnitRate = (listing?.offer && Number(listing?.discountPrice) > 0 && Number(listing?.discountPrice) < Number(listing?.regularPrice))
+    ? Number(listing.discountPrice)
+    : Number(listing?.regularPrice || 0);
   const totalPrice = isHourlyType
-    ? (listing.regularPrice * totalHours).toFixed(2)
+    ? Number((effectiveUnitRate * totalHours).toFixed(2))
     : 0;
 
   const truncateDescription = (text, wordLimit = 50) => {
@@ -811,16 +936,20 @@ export default function Listing() {
 
   // toggleFavorite is handled by useWishlist
 
-  const handleShare = () => {
+  const handleShare = async () => {
     if (navigator.share) {
-      navigator.share({
-        title: listing.name,
-        text: `Check out ${listing.name} on loopOut`,
-        url: window.location.href,
-      });
-    } else {
-      navigator.clipboard.writeText(window.location.href);
-      alert('Link copied to clipboard!');
+      try {
+        await navigator.share({
+          title: listing.name,
+          text: `Check out ${listing.name} on loopOut`,
+          url: window.location.href,
+        });
+      } catch {
+        // User cancelled Web Share dialog
+      }
+    } else if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(window.location.href);
+      showPageNotice('Listing link copied to clipboard.', 'success');
     }
   };
 
@@ -850,35 +979,40 @@ export default function Listing() {
   
   const handleEscrowCheckout = async () => {
     if (!currentUser) {
-      window.location.href = '/sign-in';
+      navigate('/sign-in');
       return;
     }
 
-    const isDailyStayType = getPropertyRatePeriod(listing) === 'day';
+    const ratePeriod = getPropertyRatePeriod(listing);
+    const isDailyStayType = ratePeriod === 'day' || ratePeriod === 'night';
     if (isDailyStayType && dateRange && dateRange[0] && dateRange[1]) {
       const hasOverlap = hasBookedNightOverlap(dateRange[0], dateRange[1], bookedDates);
       if (hasOverlap) {
-        alert('The selected reservation dates are already booked or occupied. Please select available dates on the calendar.');
+        showPageNotice('The selected reservation dates overlap an existing booking. Please pick available dates.', 'error');
         return;
       }
     }
 
+    const checkoutQuantity = isDailyStayType
+      ? Math.max(1, days || 1)
+      : ratePeriod === 'hour' && totalHours > 0
+        ? Math.max(1, Math.round(totalHours))
+        : 1;
+
     try {
       setIsContacting(true);
-      const res = await fetch('/api/payment/escrow', {
+      const res = await authenticatedFetch(resolveApiUrl('/api/payment/escrow'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-           userId: currentUser._id,
-           amount: listing.regularPrice, // Simple price for now
-           name: currentUser.username,
-           email: currentUser.email,
            serviceId: listing._id,
-           providerName: listing.name
+           quantity: checkoutQuantity,
+           name: currentUser.username || currentUser.name,
+           email: currentUser.email,
         })
       });
-      const data = await res.json();
-      if (data.success && data.payfast) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.payfast) {
          const form = document.createElement('form');
          form.method = 'POST';
          form.action = data.payfast.url;
@@ -892,11 +1026,11 @@ export default function Listing() {
          document.body.appendChild(form);
          form.submit();
       } else {
-         console.error(data.message);
+         showPageNotice(data.message || 'Could not start secure escrow checkout right now.', 'error');
          setIsContacting(false);
       }
-    } catch(err) {
-      console.error(err);
+    } catch {
+      showPageNotice('Network error while starting secure checkout. Please try again.', 'error');
       setIsContacting(false);
     }
   };
@@ -906,7 +1040,8 @@ export default function Listing() {
     const emailAddress = listing?.email || listing?.userRef?.email;
 
     if (!contactNumber && !emailAddress) {
-      alert('No contact information available for this host');
+      setShowContactModal(true);
+      showPageNotice('Direct contact details are hidden; use in-app messaging to reach the host.', 'info');
       return;
     }
 
@@ -1071,8 +1206,9 @@ export default function Listing() {
   }, [showFullGallery, showFloatGallery]);
 
   useEffect(() => {
-    if (typeof process !== 'undefined' && process.env.REACT_APP_EMAILJS_PUBLIC_KEY) {
-      emailjs.init(process.env.REACT_APP_EMAILJS_PUBLIC_KEY);
+    const emailJsKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
+    if (emailJsKey) {
+      emailjs.init(emailJsKey);
     }
   }, []);
 
@@ -1243,9 +1379,16 @@ export default function Listing() {
   const isSaleOrRent = isRent;
 
   // Calculate prices
-  const roomTotal = listing.regularPrice * (days || 1);
+  const hasOfferPrice = !isRent && listing.offer && Number(listing.discountPrice) > 0 && Number(listing.discountPrice) < Number(listing.regularPrice);
+  const displayedPrice = hasOfferPrice ? Number(listing.discountPrice) : Number(listing.regularPrice);
+  const roomTotal = displayedPrice * (days || 1);
   const breakfastTotal = mealPlan === 'breakfast' ? breakfastPrice * (days || 1) : 0;
   const grandTotal = roomTotal + breakfastTotal;
+  const escrowUnitTotal = isDailyStay
+    ? displayedPrice * (days || 1)
+    : isHourlyRoom && totalHours > 0
+      ? Number((displayedPrice * totalHours).toFixed(2))
+      : displayedPrice;
   const hasListingImages = listing.imageUrls.length > 0;
   const hasReviews = commentCount > 0 && ratings?.overall > 0;
   const listingRatingScores = {
@@ -1258,8 +1401,6 @@ export default function Listing() {
   const isGuestFavourite = hasReviews && ratings.overall >= 4.8 && commentCount >= 5;
   // Google/email account verification and Superhost status do not prove identity.
   const isIdentityVerifiedHost = listing.userRef?.kycStatus === 'verified';
-  const hasOfferPrice = !isRent && listing.offer && Number(listing.discountPrice) > 0 && Number(listing.discountPrice) < Number(listing.regularPrice);
-  const displayedPrice = hasOfferPrice ? Number(listing.discountPrice) : Number(listing.regularPrice);
   const listingHighlights = [
     listing.pool && {
       icon: FaSwimmingPool,
@@ -1281,7 +1422,17 @@ export default function Listing() {
     ? 'Cancel up to 48 hours before the scheduled start or check-in'
     : null;
   return (
-    <div className="min-h-screen overflow-x-hidden p-0 app-safe-content-bottom pb-36 lg:pb-0 bg-white text-slate-900">
+    <div className="font-sans min-h-screen overflow-x-hidden p-0 app-safe-content-bottom pb-36 lg:pb-0 bg-white text-slate-900 dark:bg-gray-950 dark:text-slate-100">
+      {pageNotice && (
+        <div className="fixed inset-x-4 top-20 z-[60] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-xl backdrop-blur-md transition-all bg-white/95 text-slate-900 border-slate-200 dark:bg-gray-900/95 dark:text-white dark:border-gray-700" role="status">
+          <span className={pageNotice.type === 'error' ? 'text-rose-600 dark:text-rose-400' : pageNotice.type === 'success' ? 'text-emerald-700 dark:text-emerald-400' : ''}>
+            {pageNotice.text}
+          </span>
+          <button type="button" onClick={() => setPageNotice(null)} aria-label="Dismiss notice" className="shrink-0 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-gray-800">
+            <XMarkIcon className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {/* Navigation Header - Transparent on top of image */}
       <nav className={`app-safe-top fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${isScrolled ? 'bg-white/95 dark:bg-gray-900/95 backdrop-blur-md shadow-sm border-b border-slate-200/50 dark:border-gray-800' : 'bg-transparent'}`}>
         <div className="max-w-7xl mx-auto px-4 md:px-8">
@@ -1289,25 +1440,25 @@ export default function Listing() {
             <button 
               onClick={() => navigate(-1)} 
               aria-label="Go back"
-              className={`flex h-11 w-11 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
+              className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
             >
-              <ArrowLeftIcon className="w-5 h-5" />
+              <ArrowLeftIcon className="w-6 h-6" />
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <button 
                 onClick={handleShare} 
                 aria-label="Share listing"
-                className={`flex h-11 w-11 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
+                className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
               >
-                <ShareIcon className="w-5 h-5" />
+                <ShareIcon className="w-6 h-6" />
               </button>
               <button 
                 onClick={toggleFavorite} 
                 aria-label={isFavorite ? "Remove from wishlist" : "Add to wishlist"}
-                className={`flex h-11 w-11 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
+                className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
               >
-                {isFavorite ? <HeartIconSolid className="w-5 h-5 text-rose-500" /> : <HeartIcon className={`w-5 h-5 ${isScrolled ? 'text-slate-900 dark:text-white' : 'text-white'}`} />}
+                {isFavorite ? <HeartIconSolid className="w-6 h-6 text-rose-500" /> : <HeartIcon className={`w-6 h-6 ${isScrolled ? 'text-slate-900 dark:text-white' : 'text-white'}`} />}
               </button>
             </div>
           </div>
@@ -1438,37 +1589,37 @@ export default function Listing() {
 
       {/* Main Content - Overlapping sheet matching Helper and Services standard */}
       <ListingDetailShell>
-        <section className="mx-auto mb-8 max-w-4xl border-b border-slate-200 px-1 pb-7 text-center" aria-labelledby="listing-title">
-          <h1 id="listing-title" className="text-2xl font-semibold leading-tight tracking-tight text-slate-900 sm:text-3xl">{formatListingTitle(listing.name)}</h1>
-          <p className="mt-2 text-sm text-slate-600 sm:text-base">
+        <section className="mx-auto mb-8 max-w-4xl border-b border-slate-200 dark:border-gray-800 px-1 pb-7 text-center" aria-labelledby="listing-title">
+          <h1 id="listing-title" className="text-3xl font-black leading-tight tracking-tight text-slate-950 dark:text-white sm:text-4xl lg:text-5xl">{formatListingTitle(listing.name)}</h1>
+          <p className="mt-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 sm:text-base">
             {pricePeriod === 'night' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per night` : 'Per night') :
              pricePeriod === 'day' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per day` : 'Per day') :
              pricePeriod === 'hour' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per hour` : 'Per hour') :
              `${listingType.label}${listing.kind ? ` · ${listing.kind.replace(/_/g, ' ')}` : ''} · Per month`}
           </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 text-sm text-slate-700">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 text-sm sm:text-base text-slate-700 dark:text-slate-300">
             <span className="inline-flex items-center gap-1.5">
-              <StarIconSolid className="h-4 w-4 text-amber-400" />
-              {hasReviews ? <><strong className="font-semibold text-slate-900">{Number(ratings.overall).toFixed(1)}</strong><span className="underline">{commentCount} {commentCount === 1 ? 'review' : 'reviews'}</span></> : <span>New · {commentCount} reviews</span>}
+              <StarIconSolid className="h-5 w-5 text-amber-400" />
+              {hasReviews ? <><strong className="font-semibold text-slate-900 dark:text-white">{Number(ratings.overall).toFixed(1)}</strong><span className="underline">{commentCount} {commentCount === 1 ? 'review' : 'reviews'}</span></> : <span>New · {commentCount} reviews</span>}
             </span>
-            <span className="inline-flex items-center gap-1.5"><TicketIcon className="h-4 w-4 text-slate-500" /><strong className="font-medium text-slate-900">{bookingSummary.count}</strong> {bookingSummary.count === 1 ? 'booking' : 'bookings'}</span>
-            {cancellationSummary && <span className="inline-flex items-center gap-1.5 text-emerald-700"><CheckCircleIcon className="h-4 w-4" />{cancellationSummary}</span>}
-            {listing.address && <span className="inline-flex items-center gap-1.5"><MapPinIcon className="h-4 w-4 shrink-0 text-slate-500" /><span>{listing.address}</span></span>}
+            <span className="inline-flex items-center gap-1.5"><TicketIcon className="h-5 w-5 text-slate-500 dark:text-slate-400" /><strong className="font-medium text-slate-900 dark:text-white">{bookingSummary.count}</strong> {bookingSummary.count === 1 ? 'booking' : 'bookings'}</span>
+            {cancellationSummary && <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400"><CheckCircleIcon className="h-5 w-5" />{cancellationSummary}</span>}
+            {listing.address && <span className="inline-flex items-center gap-1.5"><MapPinIcon className="h-5 w-5 shrink-0 text-slate-500 dark:text-slate-400" /><span>{listing.address}</span></span>}
           </div>
         </section>
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-12">
           {/* Left Column */}
           <div className="lg:col-span-2 space-y-8 lg:space-y-10">
             {/* Guest Favorite Badge — only backed by real reviews */}
-            {isGuestFavourite && <div className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-r from-rose-50 to-orange-50 border border-rose-100">
+            {isGuestFavourite && <div className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-r from-rose-50 to-orange-50 border border-rose-100 dark:from-rose-950/40 dark:to-orange-950/30 dark:border-rose-900/50">
               <div className="flex-shrink-0">
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-400 to-orange-400 flex items-center justify-center shadow-md">
-                  <StarIconSolid className="w-7 h-7 text-white" />
+                  <StarIconSolid className="w-8 h-8 text-white" />
                 </div>
               </div>
               <div className="flex-1">
-                <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest mb-0.5">Guest Favourite</p>
-                <p className="text-sm font-semibold text-gray-900 dark:text-white leading-snug">One of the most loved homes, according to guests</p>
+                <p className="text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider mb-0.5">Guest Favourite</p>
+                <p className="text-sm sm:text-base font-semibold text-gray-900 dark:text-white leading-snug">One of the most loved homes, according to guests</p>
                 <div className="flex items-center gap-1.5 mt-1">
                   {/* Stars — filled proportionally to the real rating */}
                   <div className="flex">
@@ -1477,37 +1628,37 @@ export default function Listing() {
                       return (
                         <StarIconSolid
                           key={s}
-                          className={`w-3 h-3 ${s <= Math.round(guestRating) ? 'text-rose-400' : 'text-gray-200'}`}
+                          className={`w-4 h-4 ${s <= Math.round(guestRating) ? 'text-rose-400' : 'text-gray-200'}`}
                         />
                       );
                     })}
                   </div>
                   {/* Rating number — same expression as reviews section */}
-                  <span className="text-xs font-bold text-gray-900 dark:text-white">
+                  <span className="text-sm font-bold text-gray-900 dark:text-white">
                     {ratings.overall.toFixed(1)}
                   </span>
                   {/* Review count — same variable as reviews section */}
-                  <span className="text-xs text-gray-500 dark:text-gray-400">· {commentCount} reviews</span>
+                  <span className="text-sm text-gray-500 dark:text-gray-400">· {commentCount} reviews</span>
                 </div>
               </div>
             </div>}
 
             {/* Property Highlights */}
             <div className="border-y border-gray-200 dark:border-gray-800 py-6">
-              <h2 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">Property details</h2>
+              <h2 className="mb-4 text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white">Property details</h2>
               <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {[
-                  { label: "Bedrooms", value: listing.bedrooms ?? 1, icon: <FaBed className="text-slate-500" /> },
-                  { label: "Bathrooms", value: listing.bathrooms ?? 1, icon: <FaBath className="text-rose-400" /> },
-                  { label: "Toilets", value: (listing.toilets !== undefined && listing.toilets !== null && listing.toilets !== "") ? listing.toilets : (listing.bathrooms ?? 1), icon: <span aria-hidden="true">🚽</span> },
-                  { label: "Garages", value: (listing.garages !== undefined && listing.garages !== null && listing.garages !== "") ? listing.garages : 0, icon: <span aria-hidden="true">🚗</span> },
-                  { label: "Parking spaces", value: (listing.parkingSpaces !== undefined && listing.parkingSpaces !== null && listing.parkingSpaces !== "") ? listing.parkingSpaces : (listing.parking ? 1 : 0), icon: <FaParking className="text-slate-500" /> },
+                  { label: "Bedrooms", value: (listing.bedrooms !== undefined && listing.bedrooms !== null && listing.bedrooms !== "") ? listing.bedrooms : "Not provided", icon: <FaBed className="text-lg text-slate-500" /> },
+                  { label: "Bathrooms", value: (listing.bathrooms !== undefined && listing.bathrooms !== null && listing.bathrooms !== "") ? listing.bathrooms : "Not provided", icon: <FaBath className="text-lg text-rose-400" /> },
+                  { label: "Toilets", value: (listing.toilets !== undefined && listing.toilets !== null && listing.toilets !== "") ? listing.toilets : "Not provided", icon: <span className="text-lg leading-none" aria-hidden="true">🚽</span> },
+                  { label: "Garages", value: (listing.garages !== undefined && listing.garages !== null && listing.garages !== "") ? listing.garages : "Not provided", icon: <span className="text-lg leading-none" aria-hidden="true">🚗</span> },
+                  { label: "Parking spaces", value: (listing.parkingSpaces !== undefined && listing.parkingSpaces !== null && listing.parkingSpaces !== "") ? listing.parkingSpaces : (listing.parking ? "Available" : "Not provided"), icon: <FaParking className="text-lg text-slate-500" /> },
                 ].map((detail) => (
-                  <div key={detail.label} className="min-w-0 rounded-xl bg-gray-50 px-3 py-3 dark:bg-gray-800 sm:px-4">
-                    <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                  <div key={detail.label} className="min-w-0 rounded-xl bg-gray-50 px-3.5 py-3 dark:bg-gray-800 sm:px-4">
+                    <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
                       {detail.icon}<span>{detail.label}</span>
                     </div>
-                    <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                    <p className="mt-1 text-base font-semibold text-gray-900 dark:text-white">
                       {detail.value === null || detail.value === undefined || detail.value === "" ? "Not provided" : detail.value}
                     </p>
                   </div>
@@ -1526,12 +1677,12 @@ export default function Listing() {
               )}
               {listing.kind && (
                 <div className="flex items-center gap-2 px-4 py-2 bg-gray-50 dark:bg-gray-800 rounded-2xl text-sm font-bold text-gray-700 dark:text-gray-300 capitalize">
-                  <HomeModernIcon className="w-4 h-4 text-rose-400" /> {listing.kind.replace(/_/g, " ")}
+                  <HomeModernIcon className="w-5 h-5 text-rose-400" /> {listing.kind.replace(/_/g, " ")}
                 </div>
               )}
               {listing.period && (
                 <div className="flex items-center gap-2 px-4 py-2 bg-green-50 rounded-2xl text-sm font-bold text-green-700">
-                  <CalendarDaysIcon className="w-4 h-4" /> Available {listing.period}
+                  <CalendarDaysIcon className="w-5 h-5" /> Available {listing.period}
                 </div>
               )}
             </div>
@@ -1556,13 +1707,15 @@ export default function Listing() {
                   )}
                 </div>
                 <div>
-                  <h2 className="text-base lg:text-lg font-semibold text-gray-900 dark:text-white">Hosted by {listing.userRef?.username || 'Host'}</h2>
-                  <p className="text-gray-600 dark:text-gray-400 text-xs lg:text-sm">
-                    {listing.userRef?.isSuperhost ? 'Superhost · ' : isIdentityVerifiedHost ? 'Identity checked · ' : 'Host · '}
+                  <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white">Hosted by {listing.userRef?.username || 'Host'}</h2>
+                  <p className="text-gray-600 dark:text-gray-400 text-sm">
+                    {isIdentityVerifiedHost ? 'Identity checked' : listing.userRef?.isSuperhost ? 'Superhost' : 'Host'}
                     {listing.userRef?.createdAt ? (() => {
-                      const months = Math.max(1, Math.floor((new Date() - new Date(listing.userRef.createdAt)) / (1000 * 60 * 60 * 24 * 30)));
-                      return months < 12 ? `${months} month${months > 1 ? 's' : ''} hosting` : `${Math.floor(months / 12)} year${Math.floor(months / 12) > 1 ? 's' : ''} hosting`;
-                    })() : '1 month hosting'}
+                      const created = new Date(listing.userRef.createdAt);
+                      if (Number.isNaN(created.getTime())) return '';
+                      const months = Math.max(1, Math.floor((new Date() - created) / (1000 * 60 * 60 * 24 * 30)));
+                      return months < 12 ? ` · ${months} month${months > 1 ? 's' : ''} hosting` : ` · ${Math.floor(months / 12)} year${Math.floor(months / 12) > 1 ? 's' : ''} hosting`;
+                    })() : ''}
                   </p>
                 </div>
               </Link>
@@ -1571,14 +1724,14 @@ export default function Listing() {
             {/* Listing Highlights */}
             {listingHighlights.length > 0 && (
               <section className="border-b border-gray-200 py-6 dark:border-gray-800" aria-labelledby="listing-highlights-title">
-                <h2 id="listing-highlights-title" className="mb-5 text-lg font-semibold text-gray-900 dark:text-white">Listing highlights</h2>
+                <h2 id="listing-highlights-title" className="mb-5 text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white">Listing highlights</h2>
                 <div className="grid gap-5 sm:grid-cols-2">
                   {listingHighlights.map(({ icon: Icon, title, detail }) => (
                     <div key={title} className="flex items-start gap-4">
-                      <Icon className="mt-0.5 h-5 w-5 shrink-0 text-slate-700 dark:text-slate-300" aria-hidden="true" />
+                      <Icon className="mt-0.5 h-6 w-6 shrink-0 text-slate-700 dark:text-slate-300" aria-hidden="true" />
                       <div>
-                        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>
-                        <p className="mt-1 text-sm leading-5 text-gray-500 dark:text-gray-400">{detail}</p>
+                        <h3 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h3>
+                        <p className="mt-1 text-sm leading-relaxed text-gray-600 dark:text-gray-400">{detail}</p>
                       </div>
                     </div>
                   ))}
@@ -1588,12 +1741,12 @@ export default function Listing() {
 
             {/* Description */}
             <div className="py-6 border-b border-gray-200 dark:border-gray-800">
-              <h2 className="text-lg lg:text-xl font-semibold text-gray-900 dark:text-white mb-4">About this place</h2>
-              <div className="text-gray-700 dark:text-gray-300 leading-relaxed text-sm lg:text-base">
+              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white mb-4">About this place</h2>
+              <div className="text-gray-700 dark:text-gray-300 leading-relaxed text-base">
                 {isExpanded ? listing.description : truncateDescription(listing.description, 60)}
               </div>
               {listing.description?.split(' ').length > 60 && (
-                <button onClick={() => setIsExpanded(!isExpanded)} className="mt-4 font-semibold underline flex items-center gap-1 text-sm lg:text-base">
+                <button onClick={() => setIsExpanded(!isExpanded)} className="mt-4 font-semibold underline flex items-center gap-1 text-sm sm:text-base">
                   {isExpanded ? 'Show less' : 'Show more'}
                 </button>
               )}
@@ -1605,14 +1758,14 @@ export default function Listing() {
                 {/* Header */}
                 <div className="flex items-center justify-between mb-3.5">
                   <div>
-                    <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-2">
+                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 dark:text-white tracking-tight flex items-center gap-2">
                       Choose your room
                     </h2>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5">
+                    <p className="text-sm text-gray-500 dark:text-gray-400 font-medium mt-0.5">
                       {listing.roomTypes.length} {listing.roomTypes.length === 1 ? 'unit' : 'units'} available at this property
                     </p>
                   </div>
-                  <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                     {listing.roomTypes.length} {listing.roomTypes.length === 1 ? 'Unit' : 'Units'}
                   </span>
                 </div>
@@ -1636,26 +1789,26 @@ export default function Listing() {
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-3xl bg-gradient-to-br from-slate-100 to-gray-200 dark:from-gray-800 dark:to-gray-900">🚪</div>
                         )}
-                        <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/75 backdrop-blur-md rounded-full text-white text-[10px] font-bold shadow-xs">
+                        <div className="absolute top-2 right-2 px-2.5 py-1 bg-black/75 backdrop-blur-md rounded-full text-white text-xs font-bold shadow-xs">
                           R{room.price ? Number(room.price).toLocaleString() : listing.regularPrice?.toLocaleString()}
                         </div>
                       </div>
 
                       {/* Details */}
-                      <div className="p-2.5 sm:p-3 flex flex-col flex-1">
-                        <div className="flex items-center justify-between gap-1 mb-1">
-                          <h3 className="font-bold text-gray-900 dark:text-white text-xs sm:text-[13px] leading-tight truncate" title={room.name}>
+                      <div className="p-3 flex flex-col flex-1">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight truncate" title={room.name}>
                             {room.name}
                           </h3>
                           {room.capacity && (
-                            <span className="text-[9px] font-semibold text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded flex-shrink-0">
+                            <span className="text-xs font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded flex-shrink-0">
                               👥 {room.capacity}
                             </span>
                           )}
                         </div>
 
                         {room.description && (
-                          <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug line-clamp-1 mb-2">
+                          <p className="text-xs text-gray-500 dark:text-gray-400 leading-snug line-clamp-2 mb-2.5">
                             {room.description}
                           </p>
                         )}
@@ -1681,20 +1834,20 @@ export default function Listing() {
             {/* Amenities */}
             {activeAmenities.length > 0 && (
               <div className="py-6 border-b border-gray-200 dark:border-gray-800">
-                <h2 className="text-lg lg:text-xl font-semibold text-gray-900 dark:text-white mb-4">What this place offers</h2>
+                <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white mb-4">What this place offers</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {activeAmenities.slice(0, 10).map((amenity, index) => {
                     const Icon = amenity.icon;
                     return (
-                      <div key={index} className="flex items-center gap-3 py-2">
-                        <Icon className="text-gray-700 dark:text-gray-300 text-base lg:text-lg" />
-                        <span className="text-gray-700 dark:text-gray-300 text-sm lg:text-base">{amenity.label}</span>
+                      <div key={index} className="flex items-center gap-3.5 py-2.5">
+                        <Icon className="text-gray-700 dark:text-gray-300 text-2xl shrink-0" />
+                        <span className="text-gray-700 dark:text-gray-300 text-base">{amenity.label}</span>
                       </div>
                     );
                   })}
                 </div>
                 {activeAmenities.length > 10 && (
-                  <button className="mt-4 px-4 lg:px-6 py-2 lg:py-3 border border-gray-900 rounded-lg font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-sm lg:text-base">
+                  <button className="mt-4 px-5 py-2.5 border border-gray-900 dark:border-gray-600 rounded-lg font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-sm sm:text-base">
                     Show all {activeAmenities.length} amenities
                   </button>
                 )}
@@ -1705,40 +1858,40 @@ export default function Listing() {
             {(isDailyStay || isHourlyRoom) && !isRent && (
               <div className="py-6 border-b border-gray-200 dark:border-gray-800">
                 <div className="flex items-center gap-3 mb-6">
-                  <div className="p-2.5 bg-rose-50 rounded-2xl">
-                    <ClockIcon className="w-6 h-6 text-rose-500" />
+                  <div className="p-3 bg-rose-50 dark:bg-rose-950/50 rounded-2xl">
+                    <ClockIcon className="w-7 h-7 text-rose-500" />
                   </div>
                   <div>
-                    <h3 className="text-xl font-bold text-gray-900 dark:text-white tracking-tight">Check-in &amp; Check-out</h3>
-                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mt-1">Standard timing windows</p>
+                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 dark:text-white tracking-tight">Check-in &amp; Check-out</h2>
+                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mt-0.5">Standard timing windows</p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="flex items-center justify-between p-5 rounded-3xl border border-gray-150/60 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm">
+                  <div className="flex items-center justify-between p-5 rounded-3xl border border-gray-200/70 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm">
                     <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center text-xl font-bold">
+                      <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-500 flex items-center justify-center text-2xl font-bold">
                         🛬
                       </div>
                       <div>
-                        <span className="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Check-in Time</span>
-                        <span className="text-base lg:text-lg font-black text-gray-900 dark:text-white mt-0.5 block">{listing.checkInTime || '14:00'}</span>
+                        <span className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Check-in Time</span>
+                        <span className="text-lg font-bold text-gray-900 dark:text-white mt-0.5 block">{listing.checkInTime || '14:00'}</span>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wide bg-gray-50 dark:bg-gray-800 px-3 py-1 rounded-full">After</span>
+                    <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide bg-gray-100 dark:bg-gray-800 px-3 py-1 rounded-full">After</span>
                   </div>
 
-                  <div className="flex items-center justify-between p-5 rounded-3xl border border-gray-150/60 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm">
+                  <div className="flex items-center justify-between p-5 rounded-3xl border border-gray-200/70 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm">
                     <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center text-xl font-bold">
+                      <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-500 flex items-center justify-center text-2xl font-bold">
                         🛫
                       </div>
                       <div>
-                        <span className="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Check-out Time</span>
-                        <span className="text-base lg:text-lg font-black text-gray-900 dark:text-white mt-0.5 block">{listing.checkOutTime || '11:00'}</span>
+                        <span className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Check-out Time</span>
+                        <span className="text-lg font-bold text-gray-900 dark:text-white mt-0.5 block">{listing.checkOutTime || '11:00'}</span>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wide bg-gray-50 dark:bg-gray-800 px-3 py-1 rounded-full">Before</span>
+                    <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide bg-gray-100 dark:bg-gray-800 px-3 py-1 rounded-full">Before</span>
                   </div>
                 </div>
               </div>
@@ -1748,53 +1901,53 @@ export default function Listing() {
             {isRent && (
               <div className="py-6 border-b border-gray-200 dark:border-gray-800">
                 <div className="flex items-center gap-3 mb-6">
-                  <div className="p-2.5 bg-green-50 rounded-2xl">
-                    <BanknotesIcon className="w-6 h-6 text-green-600" />
+                  <div className="p-3 bg-green-50 dark:bg-emerald-950/50 rounded-2xl">
+                    <BanknotesIcon className="w-7 h-7 text-green-600 dark:text-emerald-400" />
                   </div>
                   <div>
-                    <h3 className="text-xl font-bold text-gray-900 dark:text-white tracking-tight">Monthly Payment Schedule</h3>
-                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mt-1">Accepted payment windows</p>
+                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 dark:text-white tracking-tight">Monthly Payment Schedule</h2>
+                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mt-0.5">Accepted payment windows</p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Window 1: 15th – 17th */}
-                  <div className="flex items-center justify-between p-5 rounded-3xl border border-green-100 bg-green-50/40 shadow-sm">
+                  <div className="flex items-center justify-between p-5 rounded-3xl border border-green-100 dark:border-emerald-900/50 bg-green-50/40 dark:bg-emerald-950/30 shadow-sm">
                     <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-2xl bg-green-100 text-green-700 flex items-center justify-center text-xl font-black">
+                      <div className="w-12 h-12 rounded-2xl bg-green-100 dark:bg-emerald-900/50 text-green-700 dark:text-emerald-300 flex items-center justify-center text-2xl font-black">
                         💳
                       </div>
                       <div>
-                        <span className="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Payment Window 1</span>
-                        <span className="text-base lg:text-lg font-black text-gray-900 dark:text-white mt-0.5 block">15th – 17th</span>
-                        <span className="text-xs text-gray-500 dark:text-gray-400">of every month</span>
+                        <span className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Payment Window 1</span>
+                        <span className="text-lg font-bold text-gray-900 dark:text-white mt-0.5 block">15th – 17th</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300">of every month</span>
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="text-xs font-bold text-green-600 uppercase tracking-wide bg-green-100 px-3 py-1 rounded-full">Window 1</span>
+                      <span className="text-xs font-bold text-green-700 dark:text-emerald-300 uppercase tracking-wide bg-green-100 dark:bg-emerald-900/60 px-3 py-1 rounded-full">Window 1</span>
                     </div>
                   </div>
 
                   {/* Window 2: 30th – 5th */}
-                  <div className="flex items-center justify-between p-5 rounded-3xl border border-green-100 bg-green-50/40 shadow-sm">
+                  <div className="flex items-center justify-between p-5 rounded-3xl border border-green-100 dark:border-emerald-900/50 bg-green-50/40 dark:bg-emerald-950/30 shadow-sm">
                     <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-2xl bg-green-100 text-green-700 flex items-center justify-center text-xl font-black">
+                      <div className="w-12 h-12 rounded-2xl bg-green-100 dark:bg-emerald-900/50 text-green-700 dark:text-emerald-300 flex items-center justify-center text-2xl font-black">
                         💳
                       </div>
                       <div>
-                        <span className="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Payment Window 2</span>
-                        <span className="text-base lg:text-lg font-black text-gray-900 dark:text-white mt-0.5 block">30th – 5th</span>
-                        <span className="text-xs text-gray-500 dark:text-gray-400">end of month to 5th</span>
+                        <span className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Payment Window 2</span>
+                        <span className="text-lg font-bold text-gray-900 dark:text-white mt-0.5 block">30th – 5th</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300">end of month to 5th</span>
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="text-xs font-bold text-green-600 uppercase tracking-wide bg-green-100 px-3 py-1 rounded-full">Window 2</span>
+                      <span className="text-xs font-bold text-green-700 dark:text-emerald-300 uppercase tracking-wide bg-green-100 dark:bg-emerald-900/60 px-3 py-1 rounded-full">Window 2</span>
                     </div>
                   </div>
                 </div>
 
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-4 flex items-center gap-1.5">
-                  <BanknotesIcon className="w-3.5 h-3.5" />
+                <p className="text-sm text-gray-600 dark:text-gray-400 mt-4 flex items-center gap-2">
+                  <BanknotesIcon className="w-5 h-5" />
                   Monthly rent: <span className="font-semibold text-gray-900 dark:text-white">R{Number(listing.regularPrice || 0).toLocaleString('en-ZA')}/month</span>
                 </p>
               </div>
@@ -1803,7 +1956,7 @@ export default function Listing() {
             {/* Calendar - Only for daily stays and room per hour */}
             {showCalendar && (
               <div className="py-6 border-b border-gray-200 dark:border-gray-800" id="calendar-section">
-                <h2 className="text-lg lg:text-xl font-semibold text-gray-900 dark:text-white mb-4">
+                <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white mb-4">
                   {isHourlyRoom ? 'Select date & time' : 'Select your dates (per day)'}
                 </h2>
 
@@ -1907,8 +2060,8 @@ export default function Listing() {
               <div className="flex items-center gap-2 mb-8">
                 {hasReviews ? <>
                   <StarIconSolid className="text-[#FFB400] text-2xl drop-shadow-sm w-7 h-7" />
-                  <h2 className="text-2xl font-semibold text-gray-900 dark:text-white">{ratings.overall.toFixed(1)} · {commentCount} reviews</h2>
-                </> : <h2 className="text-2xl font-semibold text-gray-900 dark:text-white">Reviews</h2>}
+                  <h2 className="text-2xl font-black tracking-tight text-slate-950 dark:text-white">{ratings.overall.toFixed(1)} · {commentCount} reviews</h2>
+                </> : <h2 className="text-2xl font-black tracking-tight text-slate-950 dark:text-white">Reviews</h2>}
               </div>
 
               <>
@@ -1925,9 +2078,9 @@ export default function Listing() {
                         return (
                           <SwiperSlide key={key} className="!w-[112px] sm:!w-[128px]">
                             <div className="h-full min-h-[100px] rounded-2xl bg-gray-50 dark:bg-gray-900/60 px-3 py-3 flex flex-col items-center justify-center text-center">
-                              <span className="text-2xl leading-none" aria-hidden="true">{emoji}</span>
+                              <span className="text-3xl leading-none" aria-hidden="true">{emoji}</span>
                               <span className="mt-2 text-xs font-medium text-gray-700 dark:text-gray-200">{label}</span>
-                              <span className={`mt-1 text-center ${score > 0 ? 'text-sm font-semibold text-gray-950 dark:text-white' : 'text-[11px] font-medium text-gray-500 dark:text-gray-400'}`}>
+                              <span className={`mt-1 text-center ${score > 0 ? 'text-sm font-semibold text-gray-950 dark:text-white' : 'text-xs font-medium text-gray-500 dark:text-gray-400'}`}>
                                 {score > 0 ? `${score.toFixed(1)} / 5` : 'Not rated yet'}
                               </span>
                             </div>
@@ -1952,10 +2105,11 @@ export default function Listing() {
                         className="-mx-4 px-4 sm:mx-0 sm:px-0"
                       >
                         {topComments.map(comment => {
-                          const rating = comment.rating || 5;
+                          const numericRating = Number(comment.rating);
+                          const hasCommentRating = Number.isFinite(numericRating) && numericRating > 0;
                           return (
                             <SwiperSlide key={comment._id} className="h-auto">
-                              <div className="h-full bg-gradient-to-br from-[#F8F9FA] to-white border border-[#EBEBEB] rounded-2xl p-6 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between relative overflow-hidden group">
+                              <div className="h-full bg-gradient-to-br from-[#F8F9FA] to-white dark:from-gray-900 dark:to-gray-900 border border-[#EBEBEB] dark:border-gray-800 rounded-2xl p-6 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between relative overflow-hidden group">
                                 <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-bl from-[#FFB400]/10 to-transparent rounded-bl-full opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
                                 <div className="relative z-10">
                                   <div className="flex items-center justify-between mb-4">
@@ -1968,19 +2122,23 @@ export default function Listing() {
                                       />
                                       <div>
                                         <h4 className="font-semibold text-[#222222] dark:text-white leading-tight">{comment.userName}</h4>
-                                        <p className="text-sm text-[#717171] dark:text-white mt-0.5">{getRelativeTime(comment.createdAt)}</p>
+                                        <p className="text-sm text-[#717171] dark:text-gray-400 mt-0.5">{getRelativeTime(comment.createdAt)}</p>
                                       </div>
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-4 mb-4">
-                                    <div className="flex items-center">
-                                      {[...Array(5)].map((_, i) => (
-                                        <StarIconSolid
-                                          key={i}
-                                          className={`w-3.5 h-3.5 mr-1 ${i < Math.round(rating) ? 'text-[#FFB400]' : 'text-gray-200'}`}
-                                        />
-                                      ))}
-                                    </div>
+                                    {hasCommentRating ? (
+                                      <div className="flex items-center">
+                                        {[...Array(5)].map((_, i) => (
+                                          <StarIconSolid
+                                            key={i}
+                                            className={`w-4 h-4 mr-1 ${i < Math.round(numericRating) ? 'text-[#FFB400]' : 'text-gray-200 dark:text-gray-700'}`}
+                                          />
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Guest comment</span>
+                                    )}
                                     {comment.likes?.length > 0 && (
                                       <div className="flex items-center gap-1 text-xs text-rose-500 font-medium">
                                         <FaHeart />
@@ -2016,8 +2174,8 @@ export default function Listing() {
 
             {/* Location */}
             <div className="py-6 border-t border-gray-200 dark:border-gray-800">
-              <h2 className="text-lg lg:text-xl font-semibold text-gray-900 dark:text-white mb-4">Where you'll be</h2>
-              <p className="text-gray-700 dark:text-gray-300 mb-4 text-sm lg:text-base">{listing.address}</p>
+              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white mb-4">Where you&apos;ll be</h2>
+              <p className="text-gray-700 dark:text-gray-300 mb-4 text-sm sm:text-base">{listing.address}</p>
               <div className="relative h-[320px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 sm:h-[360px]">
                 <GoogleMapComponent 
                   latitude={listing.latitude} 
@@ -2046,13 +2204,13 @@ export default function Listing() {
 
             {/* Things to Know */}
             <div className="py-8 border-t border-gray-200 dark:border-gray-800">
-              <h2 className="text-lg lg:text-xl font-semibold text-gray-900 dark:text-white mb-6">Things to know</h2>
+              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white mb-6">Things to know</h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
 
                 {/* Cancellation Policy */}
                 <div>
-                  <h3 className="font-semibold text-gray-900 dark:text-white mb-3 text-sm lg:text-base">Cancellation policy</h3>
-                  <div className="space-y-2 text-gray-600 dark:text-gray-400 text-xs lg:text-sm">
+                  <h3 className="font-semibold text-gray-900 dark:text-white mb-3 text-base">Cancellation policy</h3>
+                  <div className="space-y-2 text-gray-600 dark:text-gray-400 text-sm">
                     {cancellationSummary ? (
                       <p className="leading-relaxed">{cancellationSummary}</p>
                     ) : listing.cancel ? (
@@ -2064,32 +2222,29 @@ export default function Listing() {
                         <p className="leading-relaxed">Cancel up to 48 hours before the scheduled start or check-in. Any payment or refund is arranged directly with the host.</p>
                       </>
                     )}
-                    <button className="text-gray-900 dark:text-white font-semibold underline underline-offset-2 text-xs mt-1 hover:text-rose-500 transition-colors">
-                      Review host's full policy
-                    </button>
                   </div>
                 </div>
 
                 {/* House Rules */}
                 <div>
-                  <h3 className="font-semibold text-gray-900 dark:text-white mb-3 text-sm lg:text-base">House rules</h3>
-                  <div className="space-y-2 text-gray-600 dark:text-gray-400 text-xs lg:text-sm">
+                  <h3 className="font-semibold text-gray-900 dark:text-white mb-3 text-base">House rules</h3>
+                  <div className="space-y-2 text-gray-600 dark:text-gray-400 text-sm">
                     {isRent ? (
                       /* Rent: show payment windows instead of check-in/out times */
                       <>
                         <p className="flex items-center gap-2">
-                          <BanknotesIcon className="w-4 h-4 text-green-500 flex-shrink-0" />
+                          <BanknotesIcon className="w-5 h-5 text-green-500 flex-shrink-0" />
                           Pay between 15th – 17th
                         </p>
                         <p className="flex items-center gap-2">
-                          <BanknotesIcon className="w-4 h-4 text-green-500 flex-shrink-0" />
+                          <BanknotesIcon className="w-5 h-5 text-green-500 flex-shrink-0" />
                           Pay between 30th – 5th
                         </p>
                         {listing.rules ? (
                           listing.rules.split('\n').slice(0, 2).map((rule, i) => (
                             rule.trim() && (
                               <p key={i} className="flex items-start gap-2 leading-relaxed">
-                                <CheckCircleIcon className="w-4 h-4 text-gray-400 flex-shrink-0 mt-0.5" />
+                                <CheckCircleIcon className="w-5 h-5 text-gray-400 flex-shrink-0 mt-0.5" />
                                 {rule.replace(/^[-•*]\s*/, '')}
                               </p>
                             )
@@ -2101,13 +2256,13 @@ export default function Listing() {
                       <>
                         {listing.checkInTime && (
                           <p className="flex items-center gap-2">
-                            <ClockIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                            <ClockIcon className="w-5 h-5 text-gray-400 flex-shrink-0" />
                             Check-in after {listing.checkInTime}
                           </p>
                         )}
                         {listing.checkOutTime && (
                           <p className="flex items-center gap-2">
-                            <ClockIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                            <ClockIcon className="w-5 h-5 text-gray-400 flex-shrink-0" />
                             Checkout before {listing.checkOutTime}
                           </p>
                         )}
@@ -2115,46 +2270,40 @@ export default function Listing() {
                           listing.rules.split('\n').slice(0, 3).map((rule, i) => (
                             rule.trim() && (
                               <p key={i} className="flex items-start gap-2 leading-relaxed">
-                                <CheckCircleIcon className="w-4 h-4 text-gray-400 flex-shrink-0 mt-0.5" />
+                                <CheckCircleIcon className="w-5 h-5 text-gray-400 flex-shrink-0 mt-0.5" />
                                 {rule.replace(/^[-•*]\s*/, '')}
                               </p>
                             )
                           ))
                         ) : (
                           <>
-                            <p className="flex items-center gap-2"><CheckCircleIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />4 guests maximum</p>
+                            <p className="flex items-center gap-2"><CheckCircleIcon className="w-5 h-5 text-gray-400 flex-shrink-0" />4 guests maximum</p>
                           </>
                         )}
                       </>
                     )}
-                    <button className="text-gray-900 dark:text-white font-semibold underline underline-offset-2 text-xs mt-1 hover:text-rose-500 transition-colors">
-                      Learn more
-                    </button>
                   </div>
                 </div>
 
                 {/* Safety & Property */}
                 <div>
-                  <h3 className="font-semibold text-gray-900 dark:text-white mb-3 text-sm lg:text-base">Safety &amp; property</h3>
-                  <div className="space-y-2 text-gray-600 dark:text-gray-400 text-xs lg:text-sm">
+                  <h3 className="font-semibold text-gray-900 dark:text-white mb-3 text-base">Safety &amp; property</h3>
+                  <div className="space-y-2 text-gray-600 dark:text-gray-400 text-sm">
                     {listing.security ? (
                       <p className="flex items-center gap-2">
-                        <CheckCircleIcon className="w-4 h-4 text-green-500 flex-shrink-0" />
+                        <CheckCircleIcon className="w-5 h-5 text-green-500 flex-shrink-0" />
                         Carbon monoxide alarm
                       </p>
                     ) : (
                       <p className="flex items-center gap-2">
-                        <XMarkIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                        <XMarkIcon className="w-5 h-5 text-gray-400 flex-shrink-0" />
                         Carbon monoxide alarm not reported
                       </p>
                     )}
                     <p className="flex items-center gap-2">
-                      <XMarkIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                      <XMarkIcon className="w-5 h-5 text-gray-400 flex-shrink-0" />
                       Smoke alarm not reported
                     </p>
-                    <button className="text-gray-900 dark:text-white font-semibold underline underline-offset-2 text-xs mt-1 hover:text-rose-500 transition-colors">
-                      Learn more
-                    </button>
                   </div>
                 </div>
 
@@ -2165,20 +2314,20 @@ export default function Listing() {
           {/* Right Column - Booking Card */}
           <div className="hidden lg:block lg:col-span-1 relative">
             <div className="lg:sticky lg:top-28 space-y-4 pb-8 z-10">
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.08)] lg:p-7">
+              <div className="rounded-2xl border border-slate-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-[0_8px_30px_rgba(15,23,42,0.08)] lg:p-7">
                 {/* Price Header */}
                 <div className="flex items-baseline justify-between mb-4 lg:mb-6">
                   <div>
-                    <span className="text-xl lg:text-2xl font-semibold text-gray-900 dark:text-white">R{displayedPrice.toLocaleString('en-ZA')}</span>
-                    <span className="text-gray-600 dark:text-gray-400 text-sm lg:text-base">/{pricePeriod}</span>
+                    <span className="text-2xl sm:text-3xl font-black tracking-tight text-slate-950 dark:text-white">R{displayedPrice.toLocaleString('en-ZA')}</span>
+                    <span className="text-gray-600 dark:text-gray-400 text-sm sm:text-base font-medium"> /{pricePeriod}</span>
                   </div>
                   {hasOfferPrice && (
-                    <span className="text-gray-400 line-through text-sm lg:text-base">R{Number(listing.regularPrice).toLocaleString('en-ZA')}</span>
+                    <span className="text-gray-400 line-through text-sm sm:text-base">R{Number(listing.regularPrice).toLocaleString('en-ZA')}</span>
                   )}
                 </div>
 
                 {/* Listing Type Info / Rent Payment Info */}
-                <div className="mb-4 p-4 bg-gray-50 dark:bg-gray-800 rounded-2xl space-y-2 text-xs lg:text-sm">
+                <div className="mb-4 p-4 bg-gray-50 dark:bg-gray-800 rounded-2xl space-y-2 text-sm">
                   {isRent ? (
                     /* Rent: show monthly rate + payment windows */
                     <>
@@ -2198,14 +2347,14 @@ export default function Listing() {
                           <span>{listing.period}</span>
                         </p>
                       )}
-                      <div className="pt-2 border-t border-gray-200 dark:border-gray-800/70 space-y-1.5">
-                        <p className="font-semibold text-gray-600 dark:text-gray-400 text-[11px] uppercase tracking-wide">Payment Windows</p>
-                        <p className="flex items-center gap-2 text-green-700 font-semibold">
-                          <BanknotesIcon className="w-3.5 h-3.5" />
+                      <div className="pt-2 border-t border-gray-200 dark:border-gray-700 space-y-1.5">
+                        <p className="font-semibold text-gray-600 dark:text-gray-400 text-xs uppercase tracking-wide">Payment Windows</p>
+                        <p className="flex items-center gap-2 text-green-700 dark:text-emerald-400 font-semibold">
+                          <BanknotesIcon className="w-5 h-5" />
                           15th – 17th of every month
                         </p>
-                        <p className="flex items-center gap-2 text-green-700 font-semibold">
-                          <BanknotesIcon className="w-3.5 h-3.5" />
+                        <p className="flex items-center gap-2 text-green-700 dark:text-emerald-400 font-semibold">
+                          <BanknotesIcon className="w-5 h-5" />
                           30th – 5th (end of month)
                         </p>
                       </div>
@@ -2234,9 +2383,9 @@ export default function Listing() {
                         </p>
                       )}
                       {listing.cancel && (
-                        <p className="text-gray-700 dark:text-gray-300 flex flex-col gap-0.5 pt-1 border-t border-gray-200 dark:border-gray-800/50">
+                        <p className="text-gray-700 dark:text-gray-300 flex flex-col gap-0.5 pt-2 border-t border-gray-200 dark:border-gray-700">
                           <span className="font-semibold text-gray-600 dark:text-gray-400">Cancellation Policy:</span>
-                          <span className="text-gray-500 dark:text-gray-400 text-[11px] leading-snug">{cancellationSummary || listing.cancel}</span>
+                          <span className="text-gray-500 dark:text-gray-400 text-xs leading-snug">{cancellationSummary || listing.cancel}</span>
                         </p>
                       )}
                     </>
@@ -2246,79 +2395,79 @@ export default function Listing() {
                 {/* Action Button - Different based on property type */}
                 <button
                   onClick={() => setShowBookingModal(true)}
-                  disabled={!formattedDisplayNumber}
-                  className="w-full rounded-xl bg-rose-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-50 lg:text-base"
+                  className="w-full rounded-xl bg-rose-600 py-3 text-base font-semibold text-white transition-colors hover:bg-rose-700"
                 >
                   {isSaleOrRent ? 'Contact host' : 'Reserve'}
                 </button>
-                <p className="mt-2 text-center text-xs text-gray-500">You won’t be charged yet</p>
+                <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">You won’t be charged yet</p>
 
                 <button
                   onClick={handleEscrowCheckout}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-3 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 lg:text-base"
+                  disabled={isContacting}
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-3 text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100 transition-colors hover:bg-slate-50 dark:hover:bg-gray-700 disabled:opacity-60"
                 >
-                  <FaShieldAlt className="text-base text-indigo-600 lg:text-lg" />
-                  Pay securely via escrow
+                  <FaShieldAlt className="text-xl text-indigo-600 dark:text-indigo-400" />
+                  {isContacting ? 'Starting checkout...' : `Pay R${escrowUnitTotal.toLocaleString('en-ZA')} via escrow`}
                 </button>
 
 
-                <p className="text-center text-gray-500 dark:text-gray-400 text-xs lg:text-sm mt-2">
+                <p className="text-center text-gray-500 dark:text-gray-400 text-sm mt-2">
                   {isSaleOrRent ? 'Ask questions about this listing' : 'Your request will be sent to the host'}
                 </p>
 
                 {/* Quick Contact Button */}
                 <button
                   onClick={handleContactHost}
-                  className="w-full mt-2 py-2 border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium rounded-lg transition-colors text-sm lg:text-base"
+                  className="w-full mt-2 py-2.5 border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium rounded-xl transition-colors text-sm sm:text-base"
                 >
                   Quick Contact
                 </button>
               </div>
 
               {/* Contact Info Card */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 lg:p-7">
-                <h3 className="font-semibold text-gray-900 dark:text-white mb-3 lg:mb-4">Contact Information</h3>
+              <div className="rounded-2xl border border-slate-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 lg:p-7">
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Contact Information</h3>
                 {currentUser ? (
-                  <div className="space-y-2 lg:space-y-3">
+                  <div className="space-y-3">
                     {formattedDisplayNumber && (
-                      <a href={`tel:${formattedDisplayNumber}`} className="flex items-center gap-3 p-2 lg:p-3 bg-slate-50/50 rounded-2xl hover:bg-slate-100 transition-all border border-slate-200/30">
-                        <div className="w-8 h-8 lg:w-10 lg:h-10 bg-rose-100 rounded-full flex items-center justify-center shadow-sm">
-                          <PhoneIcon className="w-4 h-4 text-rose-600" />
+                      <a href={`tel:${formattedDisplayNumber}`} className="flex items-center gap-3.5 p-3 bg-slate-50/50 dark:bg-gray-800/60 rounded-2xl hover:bg-slate-100 dark:hover:bg-gray-800 transition-all border border-slate-200/30 dark:border-gray-700">
+                        <div className="w-11 h-11 bg-rose-100 dark:bg-rose-950/60 rounded-full flex items-center justify-center shadow-sm">
+                          <PhoneIcon className="w-5 h-5 text-rose-600 dark:text-rose-400" />
                         </div>
                         <div>
-                          <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest">Phone</p>
-                          <p className="font-bold text-gray-900 dark:text-white text-sm lg:text-base tracking-tight">{formattedDisplayNumber}</p>
+                          <p className="text-xs font-bold uppercase text-gray-500 dark:text-gray-400 tracking-wider">Phone</p>
+                          <p className="font-bold text-gray-900 dark:text-white text-sm sm:text-base tracking-tight">{formattedDisplayNumber}</p>
                         </div>
                       </a>
                     )}
                     {displayEmail && (
-                      <a href={`mailto:${displayEmail}`} className="flex items-center gap-3 p-2 lg:p-3 bg-slate-50/50 rounded-2xl hover:bg-slate-100 transition-all border border-slate-200/30">
-                        <div className="w-8 h-8 lg:w-10 lg:h-10 bg-blue-100 rounded-full flex items-center justify-center shadow-sm">
-                          <EnvelopeIcon className="w-4 h-4 text-blue-600" />
+                      <a href={`mailto:${displayEmail}`} className="flex items-center gap-3.5 p-3 bg-slate-50/50 dark:bg-gray-800/60 rounded-2xl hover:bg-slate-100 dark:hover:bg-gray-800 transition-all border border-slate-200/30 dark:border-gray-700">
+                        <div className="w-11 h-11 bg-blue-100 dark:bg-blue-950/60 rounded-full flex items-center justify-center shadow-sm">
+                          <EnvelopeIcon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                         </div>
                         <div>
-                          <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest">Email</p>
-                          <p className="font-bold text-gray-900 dark:text-white text-sm lg:text-base tracking-tight">{displayEmail}</p>
+                          <p className="text-xs font-bold uppercase text-gray-500 dark:text-gray-400 tracking-wider">Email</p>
+                          <p className="font-bold text-gray-900 dark:text-white text-sm sm:text-base tracking-tight">{displayEmail}</p>
                         </div>
                       </a>
                     )}
                     {formattedDisplayNumber && (
                       <a href={`https://wa.me/${formatPhoneNumberForWhatsApp(formattedDisplayNumber)}`} target="_blank" rel="noopener noreferrer"
-                        className="flex items-center gap-3 p-2 lg:p-3 bg-green-50/50 rounded-2xl hover:bg-green-100 transition-all border border-green-200/30">
-                        <div className="w-8 h-8 lg:w-10 lg:h-10 bg-green-100 rounded-full flex items-center justify-center shadow-sm">
-                          <ChatBubbleLeftRightIcon className="w-5 h-5 text-green-600" />
+                        className="flex items-center gap-3.5 p-3 bg-green-50/50 dark:bg-emerald-950/40 rounded-2xl hover:bg-green-100 dark:hover:bg-emerald-950/70 transition-all border border-green-200/30 dark:border-emerald-900/50">
+                        <div className="w-11 h-11 bg-green-100 dark:bg-emerald-900/60 rounded-full flex items-center justify-center shadow-sm">
+                          <ChatBubbleLeftRightIcon className="w-6 h-6 text-green-600 dark:text-emerald-400" />
                         </div>
                         <div>
-                          <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest">WhatsApp</p>
-                          <p className="font-bold text-gray-900 dark:text-white text-sm lg:text-base tracking-tight">Message host</p>
+                          <p className="text-xs font-bold uppercase text-gray-500 dark:text-gray-400 tracking-wider">WhatsApp</p>
+                          <p className="font-bold text-gray-900 dark:text-white text-sm sm:text-base tracking-tight">Message host</p>
                         </div>
                       </a>
                     )}
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-3 py-4">
-                    <div className="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
-                      <UserIcon className="w-5 h-5 text-gray-400" />
+                    <div className="w-11 h-11 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
+                      <UserIcon className="w-6 h-6 text-gray-400" />
                     </div>
                     <p className="text-sm text-gray-500 dark:text-gray-400 text-center">Sign in to view host contact details</p>
                     <Link
@@ -2332,12 +2481,20 @@ export default function Listing() {
               </div>
 
               {/* Report Listing */}
-              <div className="flex items-center justify-center gap-2 text-gray-400 text-xs lg:text-sm pt-4">
-                <FlagIcon className="w-4 h-4" />
-                <button className="underline underline-offset-4 font-black uppercase tracking-widest text-[9px] hover:text-rose-500">Report this listing</button>
+              <div className="flex items-center justify-center gap-2 text-gray-500 dark:text-gray-400 text-xs pt-4">
+                <FlagIcon className="w-5 h-5" />
+                <button type="button" onClick={() => setShowReportModal(true)} className="underline underline-offset-4 font-semibold tracking-wide text-xs hover:text-rose-500 cursor-pointer">
+                  Report this listing
+                </button>
               </div>
             </div>
           </div>
+        </div>
+        <div className="mt-6 flex items-center justify-center gap-2 text-gray-500 dark:text-gray-400 lg:hidden">
+          <FlagIcon className="h-5 w-5" />
+          <button type="button" onClick={() => setShowReportModal(true)} className="underline underline-offset-4 font-semibold tracking-wide text-xs hover:text-rose-500">
+            Report this listing
+          </button>
         </div>
         <ListingWeatherForecast listing={listing} />
       </ListingDetailShell>
@@ -2370,6 +2527,14 @@ export default function Listing() {
         onClose={() => setShowContactModal(false)}
       />
 
+      <ReportListingModal
+        listing={listing}
+        user={currentUser}
+        isOpen={showReportModal}
+        onClose={() => setShowReportModal(false)}
+        onSubmitted={(msg) => showPageNotice(msg, 'success')}
+      />
+
       {/* Comments Side Panel */}
       {showCommentsPanel && (
         <CommentsSidePanel
@@ -2382,24 +2547,29 @@ export default function Listing() {
 
       {/* Mobile Bottom Bar */}
       <div className="fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 p-4 lg:hidden z-40 safe-area-bottom mobile-booking-bar">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div>
-            <span className="text-xl font-bold text-gray-900 dark:text-white">
-              R{isDailyStay ? (days > 0 ? grandTotal.toLocaleString() : listing.regularPrice.toLocaleString()) :
-                isHourlyRoom && totalHours > 0 ? totalPrice :
-                  listing.regularPrice.toLocaleString()}
-            </span>
-            <span className="text-gray-600 dark:text-gray-400 text-sm">
-              {isDailyStay ? (days > 0 ? ` (${days} day${days > 1 ? 's' : ''})` : ' / day') : 
-               isHourlyRoom ? (totalHours > 0 ? ` (${totalHours} hr)` : ' / hour') : 
-               isRent ? ' / month' : ` / ${pricePeriod}`}
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xl font-bold text-gray-900 dark:text-white">
+                R{isDailyStay ? (days > 0 ? grandTotal.toLocaleString('en-ZA') : displayedPrice.toLocaleString('en-ZA')) :
+                  isHourlyRoom && totalHours > 0 ? Number(totalPrice).toLocaleString('en-ZA') :
+                    displayedPrice.toLocaleString('en-ZA')}
+              </span>
+              {hasOfferPrice && days === 0 && (
+                <span className="text-xs text-gray-400 line-through">R{Number(listing.regularPrice).toLocaleString('en-ZA')}</span>
+              )}
+            </div>
+            <span className="text-gray-600 dark:text-gray-400 text-xs">
+              {isDailyStay ? (days > 0 ? `${days} ${pricePeriod}${days > 1 ? 's' : ''}` : `per ${pricePeriod}`) :
+               isHourlyRoom ? (totalHours > 0 ? `${totalHours} hr` : 'per hour') :
+               `per ${pricePeriod}`}
             </span>
           </div>
           <button
             onClick={handleQuickBooking}
-            className="px-8 py-3 bg-rose-500 hover:bg-rose-600 text-white font-bold rounded-lg transition-colors"
+            className="px-7 py-3 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl transition-colors"
           >
-            {isRent ? 'Inquire Now' : 'Book Now'}
+            {isRent ? 'Contact Host' : 'Reserve'}
           </button>
         </div>
       </div>

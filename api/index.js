@@ -133,7 +133,14 @@ app.use(helmet({
     crossOriginOpenerPolicy: false
 }));
 app.use(mongoSanitize());
-app.use(compression());
+app.use(compression({
+  filter: (req, res) => {
+    if (req.path?.endsWith('/stream') || req.headers.accept?.includes('text/event-stream')) {
+      return false;
+    }
+    return compression.filter(req, res);
+  },
+}));
 const isProduction = process.env.NODE_ENV === 'production';
 // General API limiter — 1 500 req / 5 min per IP. Adjust APP_RATE_LIMIT env var to override.
 const apiLimiter = rateLimit({

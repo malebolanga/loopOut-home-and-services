@@ -35,7 +35,11 @@ import {
   Trash2,
   Filter,
   Check,
-  ExternalLink
+  ExternalLink,
+  Navigation,
+  Power,
+  Radio,
+  Truck
 } from 'lucide-react';
 import { FaWhatsapp, FaPhone } from 'react-icons/fa';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -53,8 +57,18 @@ import {
   updateShop,
   updateMealInShop,
   deleteMealFromShop,
-  rateShop
+  rateShop,
+  getCourierAvailability,
+  setCourierAvailability,
+  getAvailableCouriers,
+  getCourierJobs,
+  claimCourierJob,
+  assignCourierToOrder,
+  updateCourierDeliveryStatus,
+  updateCourierLiveLocation
 } from '../services/lunchService';
+import DeliveryRouteTracker, { getDeliveryTrackingState } from '../components/food/DeliveryRouteTracker';
+import { geocodeAddress } from '../utils/geocoding';
 import { uploadFiles } from '../services/upload.service';
 import {
   FOOD_EMOJIS,
@@ -63,6 +77,26 @@ import {
 import { resolveApiUrl } from '../utils/apiBaseUrl';
 
 const formatPrice = (price) => `R${Number(price || 0).toFixed(2)}`;
+const formatCompactPrice = (price) => {
+  const num = Number(price || 0);
+  return `R${num.toFixed(2).replace(/\.00$/, '')}`;
+};
+const FOOD_BASKET_STORAGE_KEY = 'loopout_food_basket_v1';
+const loadSavedFoodBasket = () => {
+  if (typeof window === 'undefined') return { shopId: '', shopName: '', items: [] };
+  try {
+    const raw = localStorage.getItem(FOOD_BASKET_STORAGE_KEY);
+    if (!raw) return { shopId: '', shopName: '', items: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      shopId: String(parsed?.shopId || ''),
+      shopName: String(parsed?.shopName || ''),
+      items: Array.isArray(parsed?.items) ? parsed.items.filter((item) => item && item.id && Number(item.quantity) > 0) : [],
+    };
+  } catch {
+    return { shopId: '', shopName: '', items: [] };
+  }
+};
 const PORTION_SIZES = ['Small', 'Medium', 'Large', 'Full plate'];
 const getStartingMealPrice = (meal) => {
   const prices = (meal?.portions || []).map((portion) => Number(portion.price)).filter((price) => Number.isFinite(price) && price > 0);
@@ -691,6 +725,17 @@ export default function LunchComingSoon() {
   // Track whether we've auto-set the initial shop selection (prevents stale-closure reset)
   const hasInitializedShopRef = useRef(false);
 
+  // Hide side/internal scrollbars cleanly while keeping full vertical/horizontal touch & wheel scrolling
+  useEffect(() => {
+    const className = 'create-listing-scrollbars-hidden';
+    document.documentElement.classList.add(className);
+    document.body.classList.add(className);
+    return () => {
+      document.documentElement.classList.remove(className);
+      document.body.classList.remove(className);
+    };
+  }, []);
+
   // Ref for the horizontal meals/menu slider
   const menuSliderRef = useRef(null);
   const scrollMenu = (dir) => {
@@ -715,7 +760,7 @@ export default function LunchComingSoon() {
 
   // Customer state
   const [orderMode, setOrderMode] = useState('order'); // 'order' or 'table'
-  const [fulfilment] = useState('pickup');
+  const [fulfilment, setFulfilment] = useState('pickup');
   const [shops, setShops] = useState([]);
   // Authoritative list of this user's shops, fetched from the server using the JWT.
   // Used instead of client-side UID filtering to prevent ownership mismatches
@@ -723,8 +768,14 @@ export default function LunchComingSoon() {
   const [serverMyShops, setServerMyShops] = useState(null); // null = not yet loaded
   const [selectedShopId, setSelectedShopId] = useState('');
   const [allFoodSearch, setAllFoodSearch] = useState('');
+  const [shopQuickFilter, setShopQuickFilter] = useState('all');
+  const [shopCuisineFilter, setShopCuisineFilter] = useState('all');
   const [isShopDetailOpen, setIsShopDetailOpen] = useState(Boolean(location.state?.selectedShopId));
-  const [cart, setCart] = useState([]);
+  const initialSavedBasket = useMemo(() => loadSavedFoodBasket(), []);
+  const [cart, setCart] = useState(initialSavedBasket.items);
+  const [basketShopId, setBasketShopId] = useState(initialSavedBasket.shopId);
+  const [basketShopName, setBasketShopName] = useState(initialSavedBasket.shopName);
+  const [checkoutError, setCheckoutError] = useState('');
   const [selectedMealSides, setSelectedMealSides] = useState({});
   const [orders, setOrders] = useState([]);
   const [notice, setNotice] = useState(null);
@@ -751,6 +802,7 @@ export default function LunchComingSoon() {
     customerName: currentUser?.username || currentUser?.name || '',
     customerPhone: currentUser?.phone || '',
     deliveryAddress: currentUser?.address || '',
+    deliveryCoordinates: null,
     deliveryNotes: '',
     orderComments: '',
     scheduledFor: '',
@@ -776,7 +828,10 @@ export default function LunchComingSoon() {
       closeTime: '20:00',
       days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
     },
-    isOpen: true
+    isOpen: true,
+    deliveryEnabled: false,
+    deliveryFee: '',
+    deliveryRadiusKm: ''
   });
 
   const [showAddMealModal, setShowAddMealModal] = useState(false);
@@ -810,7 +865,10 @@ export default function LunchComingSoon() {
       closeTime: '20:00',
       days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
     },
-    isOpen: true
+    isOpen: true,
+    deliveryEnabled: false,
+    deliveryFee: '',
+    deliveryRadiusKm: ''
   });
 
   const [showEditMealModal, setShowEditMealModal] = useState(false);
@@ -852,6 +910,35 @@ export default function LunchComingSoon() {
   const [menuSearch, setMenuSearch] = useState('');
   const [menuTagFilter, setMenuTagFilter] = useState('All');
   const [selectedFoodCategory, setSelectedFoodCategory] = useState('all'); // 'all' | 'african' | 'light' | 'drinks' | 'fruits'
+
+  // Food courier dispatch, availability & active-job GPS states (separated strictly)
+  const isCourierEligible = Boolean(
+    currentUser && (
+      (currentUser.offeringType === 'shuttle' && currentUser.driverVerification?.status === 'verified')
+      || currentUser.isAdmin === true
+      || currentUser.role === 'admin'
+    )
+  );
+  const [courierAvailability, setCourierAvailabilityState] = useState({
+    available: false,
+    vehicleType: 'Car',
+    plateNumber: '',
+    busy: false,
+  });
+  const [courierJobs, setCourierJobs] = useState({ availableJobs: [], myJobs: [] });
+  const [availableCouriers, setAvailableCouriers] = useState([]);
+  const [courierAssignForm, setCourierAssignForm] = useState({
+    mode: 'verified',
+    courierId: '',
+    name: '',
+    phone: '',
+    vehicleType: 'Motorbike',
+    plateNumber: '',
+  });
+  const [courierGpsPaused, setCourierGpsPaused] = useState(false);
+  const [courierGpsStatus, setCourierGpsStatus] = useState('');
+  const [dispatchBusyId, setDispatchBusyId] = useState('');
+  const lastCourierWatchOrderIdRef = useRef('');
 
   const handleAiAutoFillMeal = (isEdit = false) => {
     const targetForm = isEdit ? editMealForm : newMealForm;
@@ -1005,6 +1092,152 @@ export default function LunchComingSoon() {
     };
   }, [currentUser?._id]);
 
+  // Keep active receipt order synced with live polling updates (courier assignment, route/GPS, status)
+  const liveReceiptOrder = useMemo(() => {
+    if (!activeReceiptOrder) return null;
+    const targetId = String(activeReceiptOrder.id || activeReceiptOrder._id || '');
+    return (
+      orders.find((o) => String(o.id || o._id || '') === targetId)
+      || (courierJobs.myJobs || []).find((o) => String(o.id || o._id || '') === targetId)
+      || activeReceiptOrder
+    );
+  }, [activeReceiptOrder, orders, courierJobs.myJobs]);
+
+  const mergeUpdatedOrder = (updatedOrder) => {
+    if (!updatedOrder) return;
+    const updatedId = String(updatedOrder.id || updatedOrder._id || '');
+    setOrders((prev) => {
+      const exists = prev.some((o) => String(o.id || o._id || '') === updatedId);
+      return exists
+        ? prev.map((o) => (String(o.id || o._id || '') === updatedId ? updatedOrder : o))
+        : [updatedOrder, ...prev];
+    });
+    setCourierJobs((prev) => ({
+      availableJobs: (prev.availableJobs || []).filter((o) => String(o.id || o._id || '') !== updatedId),
+      myJobs: (prev.myJobs || []).some((o) => String(o.id || o._id || '') === updatedId)
+        ? (prev.myJobs || []).map((o) => (String(o.id || o._id || '') === updatedId ? updatedOrder : o))
+        : updatedOrder.courier?.courierId === String(currentUser?._id || currentUser?.id || '')
+          ? [updatedOrder, ...(prev.myJobs || [])]
+          : (prev.myJobs || []),
+    }));
+    if (activeReceiptOrder && String(activeReceiptOrder.id || activeReceiptOrder._id || '') === updatedId) {
+      setActiveReceiptOrder(updatedOrder);
+    }
+  };
+
+  // Verified courier availability & open job polling (NEVER asks for GPS)
+  useEffect(() => {
+    if (!currentUser || !isCourierEligible) {
+      setCourierJobs({ availableJobs: [], myJobs: [] });
+      return undefined;
+    }
+    let active = true;
+    const refreshCourierData = async () => {
+      try {
+        const [availRes, jobsRes] = await Promise.all([
+          getCourierAvailability().catch(() => null),
+          getCourierJobs().catch(() => null),
+        ]);
+        if (!active) return;
+        if (availRes?.success) {
+          setCourierAvailabilityState((prev) => ({
+            ...prev,
+            available: availRes.available === true,
+            vehicleType: availRes.vehicleType || prev.vehicleType || 'Car',
+            plateNumber: availRes.plateNumber || prev.plateNumber || '',
+          }));
+        }
+        if (jobsRes?.success) {
+          setCourierJobs({
+            availableJobs: jobsRes.availableJobs || [],
+            myJobs: jobsRes.myJobs || [],
+          });
+        }
+      } catch {
+        // Non-blocking refresh
+      }
+    };
+    refreshCourierData();
+    const interval = window.setInterval(refreshCourierData, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [currentUser?._id, isCourierEligible]);
+
+  // Active delivery job owned/assigned to the current signed-in driver/courier
+  const activeCourierGpsOrder = useMemo(() => {
+    const uid = String(currentUser?._id || currentUser?.id || '');
+    if (!uid) return null;
+    const pool = [...(courierJobs.myJobs || []), ...orders];
+    return pool.find((order) => {
+      if (order.fulfilment !== 'delivery') return false;
+      if (['Completed', 'Cancelled'].includes(order.status)) return false;
+      if (String(order.courier?.courierId || '') !== uid) return false;
+      return ['assigned', 'picked_up', 'en_route', 'arrived'].includes(order.courier?.assignmentStatus);
+    }) || null;
+  }, [currentUser, courierJobs.myJobs, orders]);
+
+  // Ask driver for GPS permission ONLY during an active assigned delivery job
+  useEffect(() => {
+    const activeJobId = activeCourierGpsOrder ? String(activeCourierGpsOrder.id || activeCourierGpsOrder._id || '') : '';
+    if (!activeJobId || courierGpsPaused) {
+      if (lastCourierWatchOrderIdRef.current && courierGpsPaused) {
+        updateCourierLiveLocation(lastCourierWatchOrderIdRef.current, { isLive: false })
+          .then(mergeUpdatedOrder)
+          .catch(() => {});
+      }
+      lastCourierWatchOrderIdRef.current = '';
+      if (!activeJobId) setCourierGpsStatus('');
+      else setCourierGpsStatus('GPS paused for this job');
+      return undefined;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setCourierGpsStatus('Phone GPS is unavailable');
+      return undefined;
+    }
+
+    lastCourierWatchOrderIdRef.current = activeJobId;
+    setCourierGpsStatus('Requesting GPS for active delivery job…');
+    let lastSentAt = 0;
+
+    const watchId = navigator.geolocation.watchPosition(
+      async ({ coords }) => {
+        if (Date.now() - lastSentAt < 6000 || navigator.onLine === false) return;
+        if (!Number.isFinite(coords.accuracy) || coords.accuracy > 250) {
+          setCourierGpsStatus('Waiting for a clearer GPS fix…');
+          return;
+        }
+        lastSentAt = Date.now();
+        try {
+          const updated = await updateCourierLiveLocation(activeJobId, {
+            lat: coords.latitude,
+            lng: coords.longitude,
+            accuracy: Math.round(coords.accuracy),
+            heading: Number.isFinite(coords.heading) ? coords.heading : undefined,
+            isLive: true,
+          });
+          mergeUpdatedOrder(updated);
+          setCourierGpsStatus(`Live GPS active · #${activeCourierGpsOrder.orderCode}`);
+        } catch (err) {
+          setCourierGpsStatus(err?.message || 'GPS broadcast failed');
+        }
+      },
+      (gpsError) => {
+        setCourierGpsStatus(
+          gpsError.code === 1
+            ? 'Allow location access to share live delivery GPS'
+            : 'Phone GPS signal unavailable'
+        );
+      },
+      { enableHighAccuracy: true, maximumAge: 4000, timeout: 20000 }
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [activeCourierGpsOrder?.id, activeCourierGpsOrder?._id, activeCourierGpsOrder?.orderCode, courierGpsPaused]);
+
   // Sync default user details when available
   useEffect(() => {
     if (currentUser) {
@@ -1046,10 +1279,71 @@ export default function LunchComingSoon() {
     return shops.find((shop) => String(shop.id || shop._id) === String(selectedShopId)) || shops[0] || null;
   }, [shops, selectedShopId]);
 
+  const getShopCardMetrics = (shop) => {
+    const shopReviews = Array.isArray(shop.reviews) ? shop.reviews : [];
+    const reviewRatings = shopReviews
+      .map((review) => Number(review.shopRating ?? review.rating))
+      .filter((rating) => Number.isFinite(rating) && rating > 0 && rating <= 5);
+    const foodReviewRatings = shopReviews
+      .map((review) => Number(review.foodRating))
+      .filter((rating) => Number.isFinite(rating) && rating > 0 && rating <= 5);
+    const averageFoodRating = foodReviewRatings.length
+      ? foodReviewRatings.reduce((total, rating) => total + rating, 0) / foodReviewRatings.length
+      : null;
+    const rawRating = Number(shop.averageRating ?? shop.rating);
+    const shopRating = Number.isFinite(rawRating) && rawRating > 0
+      ? rawRating
+      : reviewRatings.length
+        ? reviewRatings.reduce((total, rating) => total + rating, 0) / reviewRatings.length
+        : null;
+    const shopReviewCount = Number(shop.reviewCount ?? shop.ratingsCount ?? shopReviews.length) || 0;
+    const meals = Array.isArray(shop.meals) ? shop.meals : [];
+    const mealCount = meals.length;
+    const isClosed = shop.isOpen === false;
+    const shopAddress = shop.address || shop.location || shop.distance;
+    return {
+      shopRating,
+      averageFoodRating,
+      shopReviewCount,
+      meals,
+      mealCount,
+      isClosed,
+      shopAddress,
+    };
+  };
+
+  const shopCuisineOptions = useMemo(() => {
+    const counts = new Map();
+    shops.forEach((shop) => {
+      const raw = String(shop.cuisine || '').trim();
+      if (!raw) return;
+      raw.split(/[,/|•]+/).forEach((part) => {
+        const clean = part.trim();
+        if (clean && clean.length <= 28) {
+          counts.set(clean, (counts.get(clean) || 0) + 1);
+        }
+      });
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 6)
+      .map(([name]) => name);
+  }, [shops]);
+
   const visibleShops = useMemo(() => {
     const query = shopSearch.trim().toLowerCase();
-    if (!query) return shops;
-    return shops.filter((shop) => {
+    const filtered = shops.filter((shop) => {
+      if (shopQuickFilter === 'open' && shop.isOpen === false) return false;
+      if (shopQuickFilter === 'delivery' && shop.deliveryEnabled !== true) return false;
+      if (shopQuickFilter === 'top-rated') {
+        const { shopRating } = getShopCardMetrics(shop);
+        if (!shopRating || shopRating < 4) return false;
+      }
+      if (shopCuisineFilter !== 'all') {
+        const cuisineText = String(shop.cuisine || '').toLowerCase();
+        if (!cuisineText.includes(shopCuisineFilter.toLowerCase())) return false;
+      }
+      if (!query) return true;
       const menuText = (shop.meals || []).map((meal) => `${meal.name || ''} ${meal.description || ''} ${meal.category || ''}`).join(' ');
       const searchableText = [shop.name, shop.cuisine, shop.description, shop.address, shop.location, shop.ownerName, menuText]
         .filter(Boolean)
@@ -1057,7 +1351,24 @@ export default function LunchComingSoon() {
         .toLowerCase();
       return searchableText.includes(query);
     });
-  }, [shops, shopSearch]);
+
+    return [...filtered].sort((a, b) => {
+      const aMetrics = getShopCardMetrics(a);
+      const bMetrics = getShopCardMetrics(b);
+      if (aMetrics.isClosed !== bMetrics.isClosed) {
+        return aMetrics.isClosed ? 1 : -1;
+      }
+      if (shopQuickFilter !== 'top-rated' && Boolean(a.isPromoted) !== Boolean(b.isPromoted)) {
+        return a.isPromoted ? -1 : 1;
+      }
+      const ratingDiff = (bMetrics.shopRating || 0) - (aMetrics.shopRating || 0);
+      if (Math.abs(ratingDiff) > 0.05) return ratingDiff;
+      if (bMetrics.shopReviewCount !== aMetrics.shopReviewCount) {
+        return bMetrics.shopReviewCount - aMetrics.shopReviewCount;
+      }
+      return bMetrics.mealCount - aMetrics.mealCount;
+    });
+  }, [shops, shopSearch, shopQuickFilter, shopCuisineFilter]);
 
   const allFoodItems = useMemo(() => {
     const query = allFoodSearch.trim().toLowerCase();
@@ -1098,6 +1409,42 @@ export default function LunchComingSoon() {
   const totalCartPrice = useMemo(() => {
     return cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   }, [cart]);
+  const checkoutDeliveryFee = fulfilment === 'delivery' ? Number(activeBasketShop?.deliveryFee || 0) : 0;
+  const checkoutTotal = totalCartPrice + checkoutDeliveryFee;
+
+  const totalCartCount = useMemo(() => {
+    return cart.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  }, [cart]);
+
+  const activeBasketShop = useMemo(() => {
+    const targetShopId = basketShopId || cart[0]?.shopId || '';
+    if (targetShopId) {
+      return shops.find((shop) => String(shop.id || shop._id) === String(targetShopId)) || currentShop;
+    }
+    return currentShop;
+  }, [shops, basketShopId, cart, currentShop]);
+
+  const isBasketShopClosed = activeBasketShop?.isOpen === false;
+
+  const basketSummaryLabel = totalCartCount > 0
+    ? `Basket · ${totalCartCount} ${totalCartCount === 1 ? 'item' : 'items'} · ${formatCompactPrice(totalCartPrice)}`
+    : 'Basket · 0 items · R0';
+
+  useEffect(() => {
+    try {
+      if (!cart.length) {
+        localStorage.removeItem(FOOD_BASKET_STORAGE_KEY);
+      } else {
+        localStorage.setItem(FOOD_BASKET_STORAGE_KEY, JSON.stringify({
+          shopId: basketShopId || cart[0]?.shopId || '',
+          shopName: activeBasketShop?.name || basketShopName || '',
+          items: cart,
+        }));
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [cart, basketShopId, basketShopName, activeBasketShop?.name]);
 
   // Shops that belong to the currently logged-in user
   const myShops = useMemo(() => {
@@ -1114,6 +1461,13 @@ export default function LunchComingSoon() {
 
   // Whether the current user owns at least one shop
   const isShopOwner = myShops.length > 0;
+
+  useEffect(() => {
+    if (!currentUser || !isShopOwner) return;
+    getAvailableCouriers()
+      .then((res) => setAvailableCouriers(res?.couriers || []))
+      .catch(() => {});
+  }, [currentUser?._id, isShopOwner, activeTab, activeReceiptOrder]);
 
   // The shop selected on the dashboard (only owner's shops if owner, else fallback to selected or first shop)
   const dashboardShop = useMemo(() => {
@@ -1387,15 +1741,25 @@ export default function LunchComingSoon() {
       ? { ...meal, price: Number(chosenPortion.price), portionName: chosenPortion.name }
       : { ...meal, portionName: '' };
 
+    const targetShopId = String(currentShop?.id || currentShop?._id || '');
+    const previousShopId = String(basketShopId || cart[0]?.shopId || '');
+    const switchingShops = Boolean(cart.length && previousShopId && targetShopId && previousShopId !== targetShopId);
+
     const cartKey = meal.id + (chosenPortion ? `-${chosenPortion.name}` : '') + (chosenSides.length ? '-' + chosenSides.slice().sort().join('-') : '');
 
+    setBasketShopId(targetShopId);
+    setBasketShopName(currentShop?.name || '');
     setCart((items) => {
-      const existingIndex = items.findIndex((item) => (item.cartKey && item.cartKey === cartKey) || (!item.cartKey && item.id === meal.id && item.portionName === orderedMeal.portionName && JSON.stringify(item.sides || []) === JSON.stringify(chosenSides)));
+      const baseItems = switchingShops ? [] : items;
+      const existingIndex = baseItems.findIndex((item) => (item.cartKey && item.cartKey === cartKey) || (!item.cartKey && item.id === meal.id && item.portionName === orderedMeal.portionName && JSON.stringify(item.sides || []) === JSON.stringify(chosenSides)));
       if (existingIndex > -1) {
-        return items.map((item, idx) => idx === existingIndex ? { ...item, quantity: item.quantity + 1 } : item);
+        return baseItems.map((item, idx) => idx === existingIndex ? { ...item, quantity: item.quantity + 1 } : item);
       }
-      return [...items, { ...orderedMeal, shopId: currentShop.id || currentShop._id, sides: chosenSides, cartKey, quantity: 1 }];
+      return [...baseItems, { ...orderedMeal, shopId: targetShopId, sides: chosenSides, cartKey, quantity: 1 }];
     });
+    if (switchingShops) {
+      setNotice({ type: 'info', message: `Started a new basket for ${currentShop.name}.` });
+    }
     // Auto-show basket preview popup
     setShowBasketPreview(true);
   };
@@ -1405,73 +1769,258 @@ export default function LunchComingSoon() {
     setSelectedFeaturedMeal(meal);
   };
 
-  const updateQuantity = (cartKeyOrId, change) => {
-    if (isCurrentShopClosed) return;
+  const clearBasket = () => {
+    setCart([]);
+    setBasketShopId('');
+    setBasketShopName('');
+    setShowBasketPreview(false);
+  };
 
-    setCart((items) =>
-      items
+  const updateQuantity = (cartKeyOrId, change) => {
+    if (isBasketShopClosed) return;
+
+    setCart((items) => {
+      const next = items
         .map((item) => {
           const isMatch = item.cartKey ? item.cartKey === cartKeyOrId : item.id === cartKeyOrId;
           return isMatch ? { ...item, quantity: item.quantity + change } : item;
         })
-        .filter((item) => item.quantity > 0)
-    );
+        .filter((item) => item.quantity > 0);
+      if (next.length === 0) {
+        setBasketShopId('');
+        setBasketShopName('');
+      }
+      return next;
+    });
   };
 
-  // Submit Food Order to Firestore
+  // Submit Food Order to API
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
-    if (!cart.length || !currentShop) return;
+    const orderShop = activeBasketShop || currentShop;
+    if (!cart.length || !orderShop) return;
     if (!currentUser) { navigate('/sign-in'); return; }
+    setCheckoutError('');
 
-    if (currentShop.isOpen === false) {
-      setNotice({ type: 'error', message: `${currentShop.name} is currently closed and cannot accept orders.` });
-      setShowCheckoutModal(false);
+    if (orderShop.isOpen === false) {
+      const closedMessage = `${orderShop.name} is currently closed and cannot accept orders.`;
+      setCheckoutError(closedMessage);
+      setNotice({ type: 'error', message: closedMessage });
       return;
     }
     const unavailableItem = cart.find((item) =>
-      currentShop.meals?.find((meal) => meal.id === item.id)?.isAvailable === false
+      orderShop.meals?.find((meal) => meal.id === item.id)?.isAvailable === false
     );
     if (unavailableItem) {
-      setNotice({ type: 'error', message: `${unavailableItem.name} is sold out. Remove it from your basket before ordering.` });
-      setShowCheckoutModal(false);
+      const soldOutMessage = `${unavailableItem.name} is sold out. Remove it from your basket before ordering.`;
+      setCheckoutError(soldOutMessage);
+      setNotice({ type: 'error', message: soldOutMessage });
       return;
     }
 
-    if (!checkoutData.customerPhone) {
-      alert("Please provide a contact phone number so the shop and delivery driver can reach you.");
+    if (!String(checkoutData.customerPhone || '').trim()) {
+      setCheckoutError('Please provide a contact phone number so the shop can notify or reach you.');
+      return;
+    }
+    if (fulfilment === 'delivery' && !String(checkoutData.deliveryAddress || '').trim()) {
+      setCheckoutError('Please provide a delivery address.');
       return;
     }
 
     try {
+      let resolvedDeliveryCoords = checkoutData.deliveryCoordinates;
+      if (fulfilment === 'delivery' && !resolvedDeliveryCoords && checkoutData.deliveryAddress.trim()) {
+        resolvedDeliveryCoords = await geocodeAddress(checkoutData.deliveryAddress.trim()).catch(() => null);
+      }
+
       const orderPayload = {
         customerName: checkoutData.customerName || 'Valued Customer',
-        customerPhone: checkoutData.customerPhone,
-        shopId: currentShop.id,
-        shopName: currentShop.name,
-        shopImage: currentShop.image || '🍱',
+        customerPhone: checkoutData.customerPhone.trim(),
+        shopId: orderShop.id || orderShop._id,
+        shopName: orderShop.name,
+        shopImage: orderShop.image || '🍱',
         items: cart,
-        total: totalCartPrice,
+        total: checkoutTotal,
         fulfilment,
+        deliveryAddress: fulfilment === 'delivery' ? checkoutData.deliveryAddress.trim() : '',
+        deliveryNotes: fulfilment === 'delivery' ? checkoutData.deliveryNotes.trim() : '',
+        ...(fulfilment === 'delivery' && resolvedDeliveryCoords ? { deliveryCoordinates: resolvedDeliveryCoords } : {}),
         orderComments: checkoutData.orderComments,
         scheduledFor: checkoutData.scheduledFor || null
       };
 
       const created = await createLunchOrder(orderPayload);
-      setCart([]);
-      setCheckoutData((previous) => ({ ...previous, orderComments: '' }));
+      clearBasket();
+      setCheckoutData((previous) => ({ ...previous, orderComments: '', scheduledFor: '', deliveryCoordinates: null }));
       setShowCheckoutModal(false);
       setActiveReceiptOrder(created);
 
       setNotice({
         type: 'success',
-        message: `Order #${created.orderCode} placed successfully! ${'Pay at the store counter upon pickup.'
-          }`
+        message: fulfilment === 'delivery'
+          ? `Order #${created.orderCode} placed! ${created.isScheduled ? 'Marked Scheduled — courier dispatch happens near your time.' : 'Route, ETA, and courier contact appear once a driver is assigned.'}`
+          : `Order #${created.orderCode} placed! Pay ${formatPrice(created.total ?? totalCartPrice)} at ${orderShop.name}'s counter on collection.`
       });
     } catch (err) {
-      console.error("Order error:", err);
-      alert("Failed to place order. Please try again.");
+      console.error('Order error:', err);
+      setCheckoutError(err?.message || 'Failed to place order. Please try again.');
     }
+  };
+
+  const renderOrderStateBadges = (order) => {
+    const state = getDeliveryTrackingState(order);
+    if (!state.isDelivery) {
+      return state.isScheduled || (order?.scheduledFor && new Date(order.scheduledFor) > new Date()) ? (
+        <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[9px] font-bold text-purple-800 dark:bg-purple-950/60 dark:text-purple-200">
+          Scheduled
+        </span>
+      ) : null;
+    }
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {state.isScheduled && (
+          <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[9px] font-bold text-purple-800 dark:bg-purple-950/60 dark:text-purple-200">
+            Scheduled
+          </span>
+        )}
+        {state.isAvailableForCourier && (
+          <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[9px] font-bold text-sky-800 dark:bg-sky-950/60 dark:text-sky-200">
+            Available
+          </span>
+        )}
+        {state.isAssigned && (
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold ${
+            state.liveGpsActive
+              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+              : 'bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-300'
+          }`}>
+            <Radio className={`h-2.5 w-2.5 ${state.liveGpsActive ? 'animate-pulse text-emerald-600' : 'text-gray-400'}`} />
+            {state.liveGpsActive ? 'Live GPS' : 'GPS off'}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const handleToggleCourierAvailable = async () => {
+    if (!isCourierEligible || courierAvailability.busy) return;
+    const nextAvailable = !courierAvailability.available;
+    setCourierAvailabilityState((prev) => ({ ...prev, busy: true }));
+    try {
+      const res = await setCourierAvailability({
+        available: nextAvailable,
+        vehicleType: courierAvailability.vehicleType || 'Car',
+        plateNumber: courierAvailability.plateNumber || '',
+      });
+      setCourierAvailabilityState((prev) => ({
+        ...prev,
+        available: res?.available === true,
+        vehicleType: res?.vehicleType || prev.vehicleType,
+        plateNumber: res?.plateNumber || prev.plateNumber,
+        busy: false,
+      }));
+      setNotice({
+        type: 'success',
+        message: res?.available
+          ? 'You are now Available for delivery requests. GPS will only be requested once you accept a job.'
+          : 'Courier availability paused.',
+      });
+    } catch (err) {
+      setCourierAvailabilityState((prev) => ({ ...prev, busy: false }));
+      setNotice({ type: 'error', message: err?.message || 'Could not update courier availability.' });
+    }
+  };
+
+  const handleClaimCourierJob = async (orderId) => {
+    if (!orderId || dispatchBusyId) return;
+    setDispatchBusyId(String(orderId));
+    try {
+      const updated = await claimCourierJob(orderId, {
+        vehicleType: courierAvailability.vehicleType,
+        plateNumber: courierAvailability.plateNumber,
+      });
+      setCourierGpsPaused(false);
+      mergeUpdatedOrder(updated);
+      setNotice({
+        type: 'success',
+        message: `Assigned to order #${updated.orderCode}. Active-job GPS can now run while you deliver.`,
+      });
+    } catch (err) {
+      setNotice({ type: 'error', message: err?.message || 'Could not claim this delivery job.' });
+    } finally {
+      setDispatchBusyId('');
+    }
+  };
+
+  const handleAssignCourier = async (event, orderId) => {
+    event.preventDefault();
+    if (!orderId || dispatchBusyId) return;
+    const payload = courierAssignForm.mode === 'verified'
+      ? { courierId: courierAssignForm.courierId }
+      : {
+          name: courierAssignForm.name.trim(),
+          phone: courierAssignForm.phone.trim(),
+          vehicleType: courierAssignForm.vehicleType.trim() || 'Shop courier',
+          plateNumber: courierAssignForm.plateNumber.trim(),
+        };
+    if (courierAssignForm.mode === 'verified' && !payload.courierId) {
+      setNotice({ type: 'error', message: 'Choose an available verified courier first.' });
+      return;
+    }
+    if (courierAssignForm.mode === 'shop' && (!payload.name || !payload.phone)) {
+      setNotice({ type: 'error', message: 'Enter your delivery driver’s name and phone number.' });
+      return;
+    }
+    setDispatchBusyId(String(orderId));
+    try {
+      const updated = await assignCourierToOrder(orderId, payload);
+      mergeUpdatedOrder(updated);
+      setCourierAssignForm((prev) => ({ ...prev, courierId: '', name: '', phone: '', plateNumber: '' }));
+      setNotice({ type: 'success', message: `Courier assigned to #${updated.orderCode}.` });
+    } catch (err) {
+      setNotice({ type: 'error', message: err?.message || 'Could not assign courier.' });
+    } finally {
+      setDispatchBusyId('');
+    }
+  };
+
+  const handleCourierStageUpdate = async (orderId, assignmentStatus) => {
+    if (!orderId || dispatchBusyId) return;
+    setDispatchBusyId(String(orderId));
+    try {
+      const updated = await updateCourierDeliveryStatus(orderId, assignmentStatus);
+      mergeUpdatedOrder(updated);
+      setNotice({
+        type: 'success',
+        message: assignmentStatus === 'delivered'
+          ? `Order #${updated.orderCode} delivered and completed.`
+          : `Delivery status updated for #${updated.orderCode}.`,
+      });
+    } catch (err) {
+      setNotice({ type: 'error', message: err?.message || 'Could not update delivery stage.' });
+    } finally {
+      setDispatchBusyId('');
+    }
+  };
+
+  const handlePinCheckoutLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setCheckoutError('Location services are unavailable on this device.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setCheckoutData((prev) => ({
+          ...prev,
+          deliveryCoordinates: { lat: coords.latitude, lng: coords.longitude },
+        }));
+        setNotice({ type: 'success', message: 'Delivery pin saved for your assigned courier route.' });
+      },
+      () => {
+        setCheckoutError('Allow location access to pin your drop-off, or enter your street address above.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   };
 
   // Submit Table Reservation
@@ -1524,7 +2073,7 @@ export default function LunchComingSoon() {
           .catch(() => {});
       }
       setNotice({ type: 'success', message: `Shop "${newShopForm.name.trim()}" created successfully!` });
-      setNewShopForm({ name: '', cuisine: '', distance: '1.5 km', time: '20–30 min', image: '🥙', address: '', phone: '', whatsapp: '' });
+      setNewShopForm({ name: '', cuisine: '', distance: '1.5 km', time: '20–30 min', image: '🥙', address: '', phone: '', whatsapp: '', operatingHours: { openTime: '08:00', closeTime: '20:00', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] }, deliveryEnabled: false, deliveryFee: '', deliveryRadiusKm: '' });
     } catch (err) {
       console.error("Create shop error:", err);
       setNotice({
@@ -1581,7 +2130,10 @@ export default function LunchComingSoon() {
       phone: shop.phone || '',
       whatsapp: shop.whatsapp || '',
       operatingHours: shop.operatingHours || { openTime: '08:00', closeTime: '20:00', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] },
-      isOpen: shop.isOpen !== false
+      isOpen: shop.isOpen !== false,
+      deliveryEnabled: shop.deliveryEnabled === true,
+      deliveryFee: shop.deliveryFee ?? '',
+      deliveryRadiusKm: shop.deliveryRadiusKm ?? ''
     });
     setShowEditShopModal(true);
   };
@@ -1764,61 +2316,90 @@ export default function LunchComingSoon() {
   const selectedFoodPortion = selectedFeaturedMeal?.portions?.find((portion) => portion.name === selectedPortionName);
   const selectedFoodPrice = selectedFoodPortion?.price ?? getStartingMealPrice(selectedFeaturedMeal);
 
+  const openStoreMenu = (shopId, { checkBasketConflict = false } = {}) => {
+    if (checkBasketConflict) {
+      const currentCartShopId = cart[0]?.shopId || basketShopId || currentShop?.id || currentShop?._id;
+      if (cart.length > 0 && String(currentCartShopId) !== String(shopId)) {
+        setNotice({ type: 'error', message: 'Finish or clear your current shop basket before switching shops.' });
+        return;
+      }
+    }
+    setSelectedShopId(shopId);
+    setSelectedFoodCategory('all');
+    setMenuSearch('');
+    setMenuTagFilter('All');
+    setIsShopDetailOpen(true);
+    setActiveTab('explore');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   return (
-    <main className={`app-safe-top min-h-screen app-safe-content-bottom ${cart.length > 0 ? 'pb-28 sm:pb-24' : 'pb-12 sm:pb-8'} bg-gray-50 dark:bg-gray-950 px-3 py-4 sm:px-6 w-full max-w-full overflow-x-hidden`}>
+    <main className={`app-safe-top min-h-screen app-safe-content-bottom ${cart.length > 0 ? 'pb-28 sm:pb-24' : 'pb-12 sm:pb-8'} bg-gray-50 dark:bg-gray-950 px-3 pt-6 pb-4 sm:px-6 sm:pt-7 w-full max-w-full overflow-x-hidden`}>
       <div className="mx-auto max-w-5xl w-full">
 
-        {/* ── CLEAN HEADER ── */}
-        <div className="mb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-            <button
-              type="button"
-              onClick={() => isShopDetailOpen ? setIsShopDetailOpen(false) : navigate(-1)}
-              aria-label={isShopDetailOpen && activeTab !== 'all-food' ? 'Back to all food shops' : 'Go back'}
-              className="inline-flex h-9 w-9 items-center justify-self-start justify-center rounded-full bg-white text-gray-600 shadow-sm ring-1 ring-gray-200 transition hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300 dark:ring-gray-700 dark:hover:bg-gray-700"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <div className="min-w-0 text-center">
-              {isShopDetailOpen && currentShop && activeTab !== 'all-food' ? (
-                <>
-                  <ShopImage image={currentShop.image} className="mx-auto mb-1 h-9 w-9 rounded-lg bg-amber-50 object-cover text-2xl dark:bg-gray-800" />
-                  <h1 className="truncate text-base font-bold text-gray-900 dark:text-white">{currentShop.name || 'Food shop'}</h1>
-                  {(currentShop.address || currentShop.location || currentShop.distance) && (
-                    <p className="mt-0.5 flex items-center justify-center gap-1 truncate text-[10px] text-gray-500 dark:text-gray-400">
-                      <MapPin className="h-3 w-3 shrink-0 text-amber-500" /> {currentShop.address || currentShop.location || currentShop.distance}
-                    </p>
-                  )}
-                  <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] text-gray-500 dark:text-gray-400">
-                    {(currentShop.contactName || currentShop.ownerName) && <span>Contact: {currentShop.contactName || currentShop.ownerName}</span>}
-                    {(currentShop.phone || currentShop.whatsapp) && (
-                      <button type="button" onClick={() => setShowContactCard(true)} className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400">
-                        <Phone className="h-3 w-3" /> Contact shop
-                      </button>
-                    )}
-                    <span className={isCurrentShopClosed ? 'font-semibold text-rose-600 dark:text-rose-400' : 'font-semibold text-emerald-700 dark:text-emerald-400'}>
-                      {isCurrentShopClosed ? 'Closed' : 'Open'}
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <h1 className="flex items-center justify-center gap-2 text-xl font-bold text-gray-900 dark:text-white">
-                    <UtensilsCrossed className="h-5 w-5 text-amber-500" /> Food Hub
-                  </h1>
-                  <p className="text-[11px] font-medium text-gray-400 dark:text-gray-500">Browse menus · Order food · Track orders</p>
-                </>
+        {/* ── TOP HEADER ── */}
+        <header className="relative z-10 mb-3 space-y-1.5 border-b border-gray-200/80 pb-3 dark:border-gray-800/80">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => (isShopDetailOpen && (activeTab === 'explore' || activeTab === 'other-shops')) ? setIsShopDetailOpen(false) : navigate(-1)}
+                aria-label={(isShopDetailOpen && (activeTab === 'explore' || activeTab === 'other-shops')) ? 'Back to all food stores' : 'Go back'}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-gray-700 shadow-sm ring-1 ring-gray-200 transition hover:bg-gray-100 sm:h-10 sm:w-10 dark:bg-gray-900 dark:text-gray-200 dark:ring-gray-700 dark:hover:bg-gray-800"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400">
+                  <UtensilsCrossed className="h-4 w-4" />
+                </span>
+                <h1 className="truncate text-base font-extrabold tracking-tight text-gray-900 dark:text-white sm:text-2xl">
+                  LoopOut Food
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (totalCartCount > 0) setShowBasketPreview(true);
+                  else setNotice({ type: 'info', message: 'Your basket is empty. Pick a store and add a meal to start your order.' });
+                }}
+                aria-label={basketSummaryLabel}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-[11px] font-bold shadow-sm transition sm:px-3.5 sm:text-xs ${
+                  totalCartCount > 0
+                    ? 'bg-gray-900 text-amber-300 hover:bg-gray-800 dark:bg-amber-500 dark:text-gray-950 dark:hover:bg-amber-400'
+                    : 'bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-200 dark:ring-gray-700'
+                }`}
+              >
+                <ShoppingBag className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span className="whitespace-nowrap sm:hidden">
+                  {totalCartCount > 0 ? `Basket · ${totalCartCount} · ${formatCompactPrice(totalCartPrice)}` : 'Basket'}
+                </span>
+                <span className="hidden whitespace-nowrap sm:inline">{basketSummaryLabel}</span>
+              </button>
+              {canCreateFor(currentUser, 'food') && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddShopModal(true)}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-2 text-[11px] font-bold text-white shadow-sm transition hover:bg-amber-600 sm:gap-1.5 sm:px-3.5 sm:text-xs"
+                >
+                  <PlusCircle className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                  <span className="whitespace-nowrap sm:hidden">Add Store</span>
+                  <span className="hidden whitespace-nowrap sm:inline">Register Store</span>
+                </button>
               )}
             </div>
-          {canCreateFor(currentUser, 'food') ? (
-            <button
-              type="button"
-              onClick={() => setShowAddShopModal(true)}
-              className="inline-flex items-center justify-self-end gap-1.5 rounded-full bg-amber-500 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600"
-            >
-              <PlusCircle className="h-3.5 w-3.5" /> Register Shop
-            </button>
-          ) : <span aria-hidden="true" className="w-9 justify-self-end" />}
-        </div>
+          </div>
+
+          <p className="pl-11 text-xs font-medium text-gray-500 dark:text-gray-400 sm:pl-12">
+            Order meals from local stores · Track live orders
+          </p>
+        </header>
 
         {/* ── NOTICE BANNER ── */}
         <AnimatePresence>
@@ -1847,35 +2428,56 @@ export default function LunchComingSoon() {
         </AnimatePresence>
 
         {/* ── TAB NAVIGATION ── */}
-        <div className="flex items-center gap-1.5 bg-white dark:bg-gray-900 rounded-xl p-1 shadow-sm ring-1 ring-gray-200 dark:ring-gray-800 mb-5 overflow-x-auto">
+        <nav
+          aria-label="Food navigation"
+          className={`mb-5 grid gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-gray-200/90 dark:bg-gray-900 dark:ring-gray-800 ${
+            isShopOwner && isCourierEligible
+              ? 'grid-cols-2 sm:grid-cols-5'
+              : (isShopOwner || isCourierEligible)
+                ? 'grid-cols-2 sm:grid-cols-4'
+                : 'grid-cols-3'
+          }`}
+        >
           {[
-            { key: 'explore', label: 'Browse Food', icon: <Store className="h-4 w-4" /> },
-            { key: 'all-food', label: 'All Food', icon: <UtensilsCrossed className="h-4 w-4" /> },
-            { key: 'orders', label: 'My Orders', icon: <ShoppingBag className="h-4 w-4" />, badge: myCustomerOrders.length || null },
-            ...(isShopOwner ? [{ key: 'my-shop', label: 'My Shop', icon: <ChefHat className="h-4 w-4" />, badge: liveKitchenQueue.length || null }] : [])
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition whitespace-nowrap ${
-                activeTab === tab.key
-                  ? 'bg-amber-500 text-white shadow-md'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800'
-              }`}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-              {tab.badge > 0 && (
-                <span className={`ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
-                  activeTab === tab.key ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-200'
-                }`}>
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+            { key: 'explore', label: 'Stores', icon: <Store className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> },
+            { key: 'all-food', label: 'All Dishes', icon: <UtensilsCrossed className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> },
+            { key: 'orders', label: 'My Orders', icon: <ShoppingBag className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />, badge: myCustomerOrders.length || null },
+            ...(isShopOwner ? [{ key: 'my-shop', label: 'My Store', icon: <ChefHat className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />, badge: liveKitchenQueue.length || null }] : []),
+            ...(isCourierEligible ? [{ key: 'courier', label: 'Courier', icon: <Truck className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />, badge: ((courierJobs.myJobs || []).filter((j) => !['Completed', 'Cancelled'].includes(j.status)).length + (courierJobs.availableJobs || []).length) || null }] : [])
+          ].map((tab) => {
+            const isTabActive = activeTab === tab.key || (tab.key === 'explore' && activeTab === 'other-shops');
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.key);
+                  if (tab.key === 'explore') {
+                    setIsShopDetailOpen(false);
+                  }
+                  if (typeof window !== 'undefined') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-[11px] font-bold transition whitespace-nowrap sm:gap-2 sm:px-4 sm:text-sm ${
+                  isTabActive
+                    ? 'bg-gray-900 text-white shadow-sm dark:bg-amber-500 dark:text-gray-950'
+                    : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100'
+                }`}
+              >
+                {tab.icon}
+                <span className="truncate">{tab.label}</span>
+                {tab.badge > 0 && (
+                  <span className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold ${
+                    isTabActive ? 'bg-white/20 text-white dark:bg-gray-950/20 dark:text-gray-950' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+                  }`}>
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
 
         {activeTab === 'all-food' && (
           <section aria-labelledby="all-food-heading" className="space-y-4">
@@ -1901,14 +2503,7 @@ export default function LunchComingSoon() {
                   const isClosed = shop.isOpen === false;
                   const shopId = String(shop.id || shop._id);
                   return (
-                    <button key={`${shopId}-${meal.id}`} type="button" onClick={() => {
-                      setSelectedShopId(shopId);
-                      setMenuSearch('');
-                      setSelectedFoodCategory('all');
-                      setMenuTagFilter('All');
-                      setIsShopDetailOpen(true);
-                      setActiveTab('explore');
-                    }} aria-label={`View ${meal.name} at ${shop.name}`} className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-xl bg-white p-3 text-left shadow-sm ring-1 ring-gray-200 transition hover:shadow-md focus:outline-none focus:ring-2 focus:ring-amber-400 dark:bg-gray-900 dark:ring-gray-800">
+                    <button key={`${shopId}-${meal.id}`} type="button" onClick={() => openStoreMenu(shopId)} aria-label={`View ${meal.name} at ${shop.name}`} className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-xl bg-white p-3 text-left shadow-sm ring-1 ring-gray-200 transition hover:shadow-md focus:outline-none focus:ring-2 focus:ring-amber-400 dark:bg-gray-900 dark:ring-gray-800">
                       <span className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800">
                         <FoodVisual visual={getItemVisual(meal)} alt={meal.name} className="h-full w-full object-cover" emojiClassName="flex h-full w-full items-center justify-center text-3xl" />
                       </span>
@@ -1942,150 +2537,257 @@ export default function LunchComingSoon() {
 
             {/* Browse shops first; opening a card shows only that shop's menu. */}
             {shops.length > 0 && !isShopDetailOpen && (
-              <section aria-labelledby="food-shops-heading">
-                <div className="mb-3">
-                  <h2 id="food-shops-heading" className="flex items-center gap-2 text-base font-bold text-gray-900 dark:text-white">
-                    <Store className="h-5 w-5 text-amber-500" /> Food shops near you
-                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-500 dark:bg-gray-800 dark:text-gray-400">{visibleShops.length}{shopSearch.trim() ? ` of ${shops.length}` : ''}</span>
-                  </h2>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Choose a shop to see its menu and place an order.</p>
+              <section aria-labelledby="food-shops-heading" className="space-y-4">
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h2 id="food-shops-heading" className="flex items-center gap-2 text-lg font-extrabold tracking-tight text-gray-900 dark:text-white">
+                      <Store className="h-5 w-5 text-amber-500" /> Stores near you
+                      <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-bold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                        {visibleShops.length}
+                        {(shopSearch.trim() || shopQuickFilter !== 'all' || shopCuisineFilter !== 'all') ? ` of ${shops.length}` : ''}
+                      </span>
+                    </h2>
+                    <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Browse menus, ratings, and delivery or collection times.</p>
+                  </div>
+                  {(shopSearch.trim() || shopQuickFilter !== 'all' || shopCuisineFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShopSearch('');
+                        setShopQuickFilter('all');
+                        setShopCuisineFilter('all');
+                      }}
+                      className="text-xs font-bold text-amber-600 hover:underline dark:text-amber-400"
+                    >
+                      Reset filters
+                    </button>
+                  )}
                 </div>
-                <label className="relative mb-3 block">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+
+                <label className="relative block">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                   <input
                     type="text"
                     value={shopSearch}
                     onChange={(event) => setShopSearch(event.target.value)}
-                    placeholder="Search shops, food or location..."
+                    placeholder="Search stores, dishes, cuisines or area..."
                     aria-label="Search food shops by name, menu or location"
-                    className="w-full rounded-xl border border-gray-200 bg-white py-3 pl-10 pr-10 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                    className="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-10 pr-10 text-sm text-gray-900 shadow-sm outline-none transition placeholder:text-gray-400 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
                   />
-                  {shopSearch && <button type="button" onClick={() => setShopSearch('')} aria-label="Clear shop search" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800"><X className="h-4 w-4" /></button>}
+                  {shopSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setShopSearch('')}
+                      aria-label="Clear shop search"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
                 </label>
-                <div className="space-y-2.5">
+
+                <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide no-scrollbar" role="toolbar" aria-label="Filter stores">
+                  {[
+                    { id: 'all', label: 'All stores' },
+                    { id: 'open', label: 'Open now' },
+                    { id: 'delivery', label: 'Delivery' },
+                    { id: 'top-rated', label: 'Top rated 4.0+' },
+                  ].map((chip) => {
+                    const active = shopQuickFilter === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setShopQuickFilter(chip.id)}
+                        className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition ${
+                          active
+                            ? 'bg-gray-900 text-white shadow-sm dark:bg-white dark:text-gray-900'
+                            : 'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                  {shopCuisineOptions.map((cuisineName) => {
+                    const active = shopCuisineFilter === cuisineName;
+                    return (
+                      <button
+                        key={cuisineName}
+                        type="button"
+                        onClick={() => setShopCuisineFilter(active ? 'all' : cuisineName)}
+                        className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+                          active
+                            ? 'bg-amber-500 text-white shadow-sm'
+                            : 'border border-gray-200 bg-white text-gray-600 hover:border-amber-300 hover:bg-amber-50/60 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800'
+                        }`}
+                      >
+                        {cuisineName}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {visibleShops.map((shop) => {
                     const shopId = shop.id || shop._id;
-                    const isClosed = shop.isOpen === false;
-                    const mealCount = Array.isArray(shop.meals) ? shop.meals.length : 0;
-                    const shopAddress = shop.address || shop.location || shop.distance;
-                    const shopContactName = shop.contactName || shop.ownerName;
-                    const shopContactNumber = shop.phone || shop.whatsapp;
-                    const shopReviews = Array.isArray(shop.reviews) ? shop.reviews : [];
-                    const reviewRatings = shopReviews
-                      .map((review) => Number(review.shopRating ?? review.rating))
-                      .filter((rating) => Number.isFinite(rating) && rating > 0 && rating <= 5);
-                    const foodReviewRatings = shopReviews
-                      .map((review) => Number(review.foodRating))
-                      .filter((rating) => Number.isFinite(rating) && rating > 0 && rating <= 5);
-                    const averageFoodRating = foodReviewRatings.length
-                      ? foodReviewRatings.reduce((total, rating) => total + rating, 0) / foodReviewRatings.length
-                      : null;
-                    const rawRating = Number(shop.averageRating ?? shop.rating);
-                    const shopRating = Number.isFinite(rawRating) && rawRating > 0
-                      ? rawRating
-                      : reviewRatings.length
-                        ? reviewRatings.reduce((total, rating) => total + rating, 0) / reviewRatings.length
-                        : null;
-                    const shopReviewCount = Number(shop.reviewCount ?? shop.ratingsCount ?? shopReviews.length) || 0;
+                    const {
+                      shopRating,
+                      averageFoodRating,
+                      shopReviewCount,
+                      meals,
+                      mealCount,
+                      isClosed,
+                      shopAddress,
+                    } = getShopCardMetrics(shop);
                     const uid = String(currentUser?._id || currentUser?.id || '');
                     const canManageThisShop = Boolean(
                       myShops.some((ownedShop) => String(ownedShop.id || ownedShop._id) === String(shopId)) ||
                       (uid && String(shop.ownerId || '') === uid) ||
                       currentUser?.isAdmin || currentUser?.role === 'admin'
                     );
+                    const prepWindow = shop.time && String(shop.time).trim() ? String(shop.time).trim() : null;
+                    const popularDishes = meals
+                      .slice(0, 3)
+                      .map((meal) => meal.name)
+                      .filter(Boolean)
+                      .join(' · ');
+
                     return (
-                      <div key={shopId} className="flex w-full items-center gap-2 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm transition hover:border-amber-300 hover:shadow-md dark:border-gray-800 dark:bg-gray-900 dark:hover:border-amber-700">
+                      <article
+                        key={shopId}
+                        className={`group flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md dark:border-gray-800 dark:bg-gray-900 dark:hover:border-amber-700 ${isClosed ? 'opacity-80' : ''}`}
+                      >
                         <button
                           type="button"
-                          onClick={() => {
-                            const currentCartShopId = cart[0]?.shopId || currentShop?.id || currentShop?._id;
-                            if (cart.length > 0 && String(currentCartShopId) !== String(shopId)) {
-                              setNotice({ type: 'error', message: 'Finish or clear your current shop basket before switching shops.' });
-                              return;
-                            }
-                            setSelectedShopId(shopId);
-                            setSelectedFoodCategory('all');
-                            setMenuSearch('');
-                            setMenuTagFilter('All');
-                            setIsShopDetailOpen(true);
-                          }}
-                          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-amber-400"
+                          onClick={() => openStoreMenu(shopId, { checkBasketConflict: true })}
+                          className="flex flex-1 flex-col text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-amber-400"
                           aria-label={`Open ${shop.name || 'food shop'} menu`}
                         >
-                          <ShopImage image={shop.image} className="h-16 w-16 shrink-0 rounded-xl bg-amber-50 object-cover text-3xl dark:bg-gray-800" />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center justify-between gap-2">
-                              <span className="truncate text-sm font-bold text-gray-900 dark:text-white">{shop.name || 'Food shop'}</span>
-                              <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-bold ${isClosed ? 'bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'}`}>
-                                {isClosed ? 'Closed' : 'Open'}
+                          <div className="relative h-40 w-full overflow-hidden bg-gradient-to-br from-amber-100 via-orange-50 to-amber-50 dark:from-amber-950/40 dark:via-gray-900 dark:to-gray-800">
+                            <ShopImage
+                              image={shop.image}
+                              className={`flex h-full w-full items-center justify-center text-6xl transition duration-300 group-hover:scale-105 ${isClosed ? 'grayscale-[40%]' : ''}`}
+                            />
+                            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent" />
+
+                            <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
+                              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold shadow-sm backdrop-blur-sm ${isClosed ? 'bg-gray-900/85 text-red-200' : 'bg-emerald-600/95 text-white'}`}>
+                                {isClosed ? 'Closed' : 'Open now'}
                               </span>
-                            </span>
-                            <span className="mt-1 block truncate text-xs text-gray-500 dark:text-gray-400">
-                              {shop.cuisine || shop.description || 'Local food and favourites'}
-                            </span>
-                            {shopAddress && (
-                              <span className="mt-1 flex min-w-0 items-center gap-1 text-[10px] text-gray-500 dark:text-gray-400">
-                                <MapPin className="h-3 w-3 shrink-0 text-amber-500" />
-                                <span className="truncate">{shopAddress}</span>
-                              </span>
-                            )}
-                            {(shopContactName || shopContactNumber) && (
-                              <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-gray-500 dark:text-gray-400">
-                                {shopContactName && <span className="truncate">Owner: <span className="font-semibold text-gray-700 dark:text-gray-200">{shopContactName}</span></span>}
-                                {shopContactNumber && <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3 shrink-0" />{shopContactNumber}</span>}
-                              </span>
-                            )}
-                            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-semibold text-gray-600 dark:text-gray-300">
-                              <span className="inline-flex items-center gap-1">
-                                <Star className={`h-3.5 w-3.5 ${shopRating ? 'fill-amber-400 text-amber-400' : 'text-gray-400 dark:text-gray-500'}`} />
-                                <span className="text-gray-900 dark:text-white">{shopRating ? shopRating.toFixed(1) : 'New'}</span>
-                                <span className="font-medium text-gray-500 dark:text-gray-400">Shop</span>
-                              </span>
-                              {averageFoodRating && (
-                                <span className="inline-flex items-center gap-1">
-                                  <UtensilsCrossed className="h-3 w-3 text-amber-500" />
-                                  <span className="text-gray-900 dark:text-white">{averageFoodRating.toFixed(1)}</span>
-                                  <span className="font-medium text-gray-500 dark:text-gray-400">Food</span>
+                              {shop.isPromoted && !isClosed && (
+                                <span className="rounded-full bg-amber-400 px-2.5 py-1 text-[11px] font-extrabold text-gray-950 shadow-sm">
+                                  Featured
                                 </span>
                               )}
-                              <span className="font-medium text-gray-500 dark:text-gray-400">
-                                {shopReviewCount ? `(${shopReviewCount} ${shopReviewCount === 1 ? 'review' : 'reviews'})` : 'No reviews yet'}
+                            </div>
+
+                            {prepWindow && (
+                              <span className="absolute bottom-3 left-3 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-gray-900 shadow-sm dark:bg-gray-950/90 dark:text-white">
+                                {prepWindow}
                               </span>
+                            )}
+
+                            <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-extrabold text-gray-900 shadow-sm dark:bg-gray-950/90 dark:text-white">
+                              <Star className={`h-3.5 w-3.5 ${shopRating ? 'fill-amber-400 text-amber-400' : 'text-gray-400 dark:text-gray-500'}`} />
+                              <span>{shopRating ? shopRating.toFixed(1) : 'New'}</span>
+                              {shopReviewCount > 0 && (
+                                <span className="font-medium text-gray-500 dark:text-gray-400">({shopReviewCount})</span>
+                              )}
                             </span>
-                            <span className="mt-1 block text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                              {mealCount} menu item{mealCount === 1 ? '' : 's'} · Tap to view menu
-                            </span>
-                          </span>
+                          </div>
+
+                          <div className="flex flex-1 flex-col p-4">
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="line-clamp-1 text-base font-extrabold tracking-tight text-gray-900 dark:text-white">
+                                {shop.name || 'Food shop'}
+                              </h3>
+                            </div>
+
+                            <p className="mt-1 line-clamp-1 text-xs font-medium text-gray-600 dark:text-gray-300">
+                              {shop.cuisine || shop.description || 'Local kitchen & freshly made favourites'}
+                            </p>
+
+                            <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-gray-700 dark:text-gray-200">
+                              <span className={shop.deliveryEnabled === true ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-700 dark:text-gray-200'}>
+                                {shop.deliveryEnabled === true
+                                  ? Number(shop.deliveryFee) > 0
+                                    ? `Delivery · R${Number(shop.deliveryFee).toFixed(0)}`
+                                    : 'Free delivery'
+                                  : 'Collection'}
+                              </span>
+                              {shop.deliveryEnabled === true && Number(shop.deliveryRadiusKm) > 0 && (
+                                <span className="text-gray-400 dark:text-gray-500">· up to {shop.deliveryRadiusKm} km</span>
+                              )}
+                              {averageFoodRating && (
+                                <span className="inline-flex items-center gap-1 text-gray-600 dark:text-gray-300">
+                                  · <UtensilsCrossed className="h-3 w-3 text-amber-500" /> {averageFoodRating.toFixed(1)}
+                                </span>
+                              )}
+                            </div>
+
+                            {shopAddress && (
+                              <p className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                                <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                                <span className="truncate">{shopAddress}</span>
+                              </p>
+                            )}
+
+                            {popularDishes && (
+                              <p className="mt-2 line-clamp-1 text-xs text-gray-500 dark:text-gray-400">
+                                Popular: {popularDishes}
+                              </p>
+                            )}
+
+                            <div className="mt-auto flex items-center justify-between border-t border-gray-100 pt-3 mt-3 text-xs font-bold text-amber-700 dark:border-gray-800 dark:text-amber-400">
+                              <span>{mealCount} menu item{mealCount === 1 ? '' : 's'}</span>
+                              <span className="group-hover:translate-x-0.5 transition-transform">View menu →</span>
+                            </div>
+                          </div>
                         </button>
+
                         {canManageThisShop && (
-                          <div className="flex shrink-0 flex-col gap-1.5">
+                          <div className="flex items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/80 px-4 py-2.5 dark:border-gray-800 dark:bg-gray-900/60">
                             <button
                               type="button"
                               onClick={() => openShopEditor(shop)}
                               aria-label={`Edit ${shop.name || 'shop'}`}
-                              className="inline-flex min-h-8 items-center justify-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 text-[10px] font-bold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                              className="inline-flex min-h-8 items-center justify-center gap-1 rounded-full border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
                             >
-                              <Edit3 className="h-3 w-3" /> Edit
+                              <Edit3 className="h-3.5 w-3.5" /> Edit store
                             </button>
                             <button
                               type="button"
                               onClick={() => handleToggleShopOpen(shop)}
                               aria-label={`${isClosed ? 'Open' : 'Close'} ${shop.name || 'shop'}`}
-                              className={`inline-flex min-h-8 items-center justify-center rounded-full px-2.5 text-[10px] font-bold text-white shadow-sm transition ${isClosed ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                              className={`inline-flex min-h-8 items-center justify-center rounded-full px-3 text-xs font-bold text-white shadow-sm transition ${isClosed ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                             >
-                              {isClosed ? 'Open shop' : 'Close shop'}
+                              {isClosed ? 'Open store' : 'Close store'}
                             </button>
                           </div>
                         )}
-                      </div>
+                      </article>
                     );
                   })}
                 </div>
+
                 {visibleShops.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-gray-300 px-4 py-8 text-center dark:border-gray-700">
-                    <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">No shops match “{shopSearch.trim()}”</p>
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Try a shop name, dish, cuisine or area.</p>
-                    <button type="button" onClick={() => setShopSearch('')} className="mt-3 rounded-full bg-amber-500 px-4 py-2 text-xs font-bold text-white hover:bg-amber-600">Clear search</button>
+                  <div className="rounded-2xl border border-dashed border-gray-300 px-4 py-10 text-center dark:border-gray-700">
+                    <p className="text-sm font-bold text-gray-800 dark:text-gray-200">
+                      {shopSearch.trim() ? `No stores match “${shopSearch.trim()}”` : 'No stores match the selected filters'}
+                    </p>
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Try clearing a filter or searching by store name, dish, or area.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShopSearch('');
+                        setShopQuickFilter('all');
+                        setShopCuisineFilter('all');
+                      }}
+                      className="mt-3 rounded-full bg-amber-500 px-4 py-2 text-xs font-bold text-white hover:bg-amber-600"
+                    >
+                      Show all stores
+                    </button>
                   </div>
                 )}
               </section>
@@ -2112,6 +2814,78 @@ export default function LunchComingSoon() {
                 )}
               </div>
             )}
+
+            {/* Selected Store Header Card (cleanly placed below navigation tabs) */}
+            {currentShop && isShopDetailOpen && (() => {
+              const { shopRating, shopReviewCount, shopAddress } = getShopCardMetrics(currentShop);
+              return (
+                <section aria-label={`${currentShop.name || 'Selected store'} details`} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsShopDetailOpen(false)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-700 transition hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" /> All stores
+                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-extrabold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                        <Star className={`h-3.5 w-3.5 ${shopRating ? 'fill-amber-400 text-amber-400' : 'text-gray-400'}`} />
+                        {shopRating ? shopRating.toFixed(1) : 'New'}
+                        {shopReviewCount > 0 ? ` (${shopReviewCount})` : ''}
+                      </span>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${isCurrentShopClosed ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'}`}>
+                        {isCurrentShopClosed ? 'Closed' : 'Open now'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <ShopImage
+                      image={currentShop.image}
+                      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-amber-50 object-cover text-3xl ring-1 ring-gray-200 dark:bg-gray-800 dark:ring-gray-700"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-lg font-extrabold tracking-tight text-gray-900 dark:text-white">
+                        {currentShop.name || 'Food shop'}
+                      </h2>
+                      {(currentShop.cuisine || currentShop.description) && (
+                        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                          {currentShop.cuisine || currentShop.description}
+                        </p>
+                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                          {currentShop.deliveryEnabled === true
+                            ? Number(currentShop.deliveryFee) > 0
+                              ? `Delivery · R${Number(currentShop.deliveryFee).toFixed(0)}`
+                              : 'Free delivery'
+                            : 'Collection'}
+                        </span>
+                        {currentShop.time && (
+                          <span className="font-semibold text-gray-700 dark:text-gray-200">· {currentShop.time}</span>
+                        )}
+                        {shopAddress && (
+                          <span className="inline-flex min-w-0 items-center gap-1 text-gray-500 dark:text-gray-400">
+                            <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                            <span className="truncate">{shopAddress}</span>
+                          </span>
+                        )}
+                        {(currentShop.phone || currentShop.whatsapp) && (
+                          <button
+                            type="button"
+                            onClick={() => setShowContactCard(true)}
+                            className="inline-flex shrink-0 items-center gap-1 font-bold text-amber-700 hover:underline dark:text-amber-400"
+                          >
+                            <Phone className="h-3 w-3" /> Contact store
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
 
             {/* Popular food from the selected shop */}
             {currentShop && isShopDetailOpen && (
@@ -2221,7 +2995,7 @@ export default function LunchComingSoon() {
                       : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 ring-1 ring-gray-200 dark:ring-gray-800 hover:bg-gray-50'
                   }`}
                 >
-                  🍔 Order Food
+                  🍔 Order Food{totalCartCount > 0 ? ` (${totalCartCount} · ${formatCompactPrice(totalCartPrice)})` : ''}
                 </button>
                 <button
                   type="button"
@@ -2552,6 +3326,7 @@ export default function LunchComingSoon() {
                       <div className="mt-2 text-[10px] text-gray-400 flex items-center gap-1">
                         <Clock3 className="h-3 w-3" /> {collectionInfo.label}: {collectionInfo.full}
                       </div>
+                      {renderOrderStateBadges(order)}
                       {order.status === 'Ready for Collection' && (
                         <div className="mt-3 space-y-2 border-t border-gray-100 pt-3 dark:border-gray-800">
                           <p className="text-[10px] text-gray-500 dark:text-gray-400">
@@ -2708,7 +3483,10 @@ export default function LunchComingSoon() {
                           phone: dashboardShop.phone || '',
                           whatsapp: dashboardShop.whatsapp || '',
                           operatingHours: dashboardShop.operatingHours || { openTime: '08:00', closeTime: '20:00', days: ['Mon','Tue','Wed','Thu','Fri'] },
-                          isOpen: dashboardShop.isOpen !== false
+                          isOpen: dashboardShop.isOpen !== false,
+                          deliveryEnabled: dashboardShop.deliveryEnabled === true,
+                          deliveryFee: dashboardShop.deliveryFee ?? '',
+                          deliveryRadiusKm: dashboardShop.deliveryRadiusKm ?? ''
                         });
                         setShowEditShopModal(true);
                       }
@@ -2786,7 +3564,7 @@ export default function LunchComingSoon() {
               </div>
 
               {/* Filter Tabs */}
-              <div className="flex gap-1 mb-3 overflow-x-auto">
+              <div className="flex gap-1 mb-3 overflow-x-auto scrollbar-hide no-scrollbar">
                 {[
                   { key: 'all', label: 'All', count: activeShopOrders.length },
                   { key: 'pending', label: 'Pending', count: pendingOrdersCount },
@@ -2815,7 +3593,7 @@ export default function LunchComingSoon() {
                   {(showAllKitchenQueue ? filteredShopOrders : filteredShopOrders.slice(0, 8)).map((order) => {
                     const statusConfig = {
                       'Pending': { color: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200', next: 'Preparing', label: 'Start Preparing' },
-                      'Preparing': { color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200', next: 'Ready for Collection', label: order.fulfilment === 'delivery' ? 'Ready for delivery' : 'Ready for pickup' },
+                      'Preparing': { color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200', next: 'Ready for Collection', label: order.fulfilment === 'delivery' ? 'Ready — arrange delivery' : 'Ready for pickup' },
                       'Ready for Collection': { color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200', next: null, label: 'Waiting for customer' },
                       'Completed': { color: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400', next: null, label: 'Done' }
                     };
@@ -2833,6 +3611,7 @@ export default function LunchComingSoon() {
                             <p className="text-[10px] text-gray-400">
                               {(order.items || []).map(i => i.name).join(', ')} · {formatPrice(order.total)}
                             </p>
+                            {renderOrderStateBadges(order)}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -2999,6 +3778,231 @@ export default function LunchComingSoon() {
         )}
 
         {/* ══════════════════════════════════════════════════════ */}
+        {/* TAB: COURIER DISPATCH (Verified drivers only)        */}
+        {/* ══════════════════════════════════════════════════════ */}
+        {activeTab === 'courier' && isCourierEligible && (
+          <div className="space-y-5">
+            {/* Courier Availability Card (strictly separate from live GPS) */}
+            <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-extrabold text-gray-900 dark:text-white">
+                    <Truck className="h-5 w-5 text-amber-500" /> Courier Dispatch
+                  </h2>
+                  <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    “Available” lets shops assign you. Phone GPS is only requested while you have an active delivery job.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleCourierAvailable}
+                  disabled={courierAvailability.busy}
+                  aria-pressed={courierAvailability.available}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold shadow-sm transition disabled:opacity-60 ${
+                    courierAvailability.available
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'bg-gray-200 text-gray-800 hover:bg-gray-300 dark:bg-gray-800 dark:text-gray-200'
+                  }`}
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  {courierAvailability.busy ? 'Saving…' : courierAvailability.available ? 'Available' : 'Paused'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={courierAvailability.vehicleType}
+                  onChange={(e) => setCourierAvailabilityState((prev) => ({ ...prev, vehicleType: e.target.value }))}
+                  placeholder="Vehicle type (e.g. Motorbike, Car)"
+                  className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs dark:border-gray-700 dark:bg-gray-800"
+                />
+                <input
+                  type="text"
+                  value={courierAvailability.plateNumber}
+                  onChange={(e) => setCourierAvailabilityState((prev) => ({ ...prev, plateNumber: e.target.value }))}
+                  placeholder="Number plate (optional)"
+                  className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs uppercase dark:border-gray-700 dark:bg-gray-800"
+                />
+              </div>
+
+              {/* Separate State Legend */}
+              <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2.5 text-[11px] dark:border-gray-800">
+                <span className="rounded-full bg-purple-100 px-2.5 py-0.5 font-bold text-purple-800 dark:bg-purple-950/50 dark:text-purple-200">
+                  Scheduled = future order time
+                </span>
+                <span className={`rounded-full px-2.5 py-0.5 font-bold ${courierAvailability.available ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-200' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'}`}>
+                  Available = {courierAvailability.available ? 'On duty (no GPS)' : 'Off duty'}
+                </span>
+                <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold ${activeCourierGpsOrder && !courierGpsPaused ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'}`}>
+                  <Radio className="h-3 w-3" />
+                  Live GPS = {activeCourierGpsOrder ? (courierGpsPaused ? 'Paused on active job' : 'Active job streaming') : 'Inactive (no active job)'}
+                </span>
+              </div>
+            </section>
+
+            {/* Active-Job GPS Control (ONLY rendered when an active assigned delivery exists) */}
+            {activeCourierGpsOrder && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gray-900 px-4 py-3 text-white shadow-md">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+                    <Navigation className="h-4 w-4 shrink-0" />
+                    Active Delivery Job · #{activeCourierGpsOrder.orderCode}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-gray-300">
+                    {courierGpsStatus || (courierGpsPaused ? 'Live GPS paused' : 'Sharing live GPS for this order only')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCourierGpsPaused((prev) => !prev)}
+                  className="rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-extrabold text-gray-950 hover:bg-amber-400"
+                >
+                  {courierGpsPaused ? 'Resume live GPS' : 'Pause live GPS'}
+                </button>
+              </div>
+            )}
+
+            {/* Assigned Jobs for this Courier */}
+            <section className="space-y-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                My Assigned Deliveries ({(courierJobs.myJobs || []).filter((job) => !['Completed', 'Cancelled'].includes(job.status)).length})
+              </h3>
+              {(courierJobs.myJobs || []).filter((job) => !['Completed', 'Cancelled'].includes(job.status)).length > 0 ? (
+                (courierJobs.myJobs || [])
+                  .filter((job) => !['Completed', 'Cancelled'].includes(job.status))
+                  .map((job) => {
+                    const jobId = job.id || job._id;
+                    const stage = job.courier?.assignmentStatus || 'assigned';
+                    return (
+                      <article key={jobId} className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-extrabold text-gray-900 dark:text-white">
+                              #{job.orderCode} · {job.shopName}
+                            </p>
+                            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                              Drop-off: {job.deliveryAddress || 'Address provided'}
+                            </p>
+                            {job.deliveryNotes && (
+                              <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">Note: {job.deliveryNotes}</p>
+                            )}
+                            {renderOrderStateBadges(job)}
+                          </div>
+                          {job.customerPhone && (
+                            <a
+                              href={`tel:${job.customerPhone}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              <Phone className="h-3.5 w-3.5" /> Call customer
+                            </a>
+                          )}
+                        </div>
+
+                        <DeliveryRouteTracker order={job} />
+
+                        <div className="flex flex-wrap gap-2">
+                          {stage === 'assigned' && (
+                            <button
+                              type="button"
+                              disabled={Boolean(dispatchBusyId)}
+                              onClick={() => handleCourierStageUpdate(jobId, 'picked_up')}
+                              className="rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-600"
+                            >
+                              Mark Picked Up
+                            </button>
+                          )}
+                          {['assigned', 'picked_up'].includes(stage) && (
+                            <button
+                              type="button"
+                              disabled={Boolean(dispatchBusyId)}
+                              onClick={() => handleCourierStageUpdate(jobId, 'en_route')}
+                              className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                            >
+                              Start Delivery (On the way)
+                            </button>
+                          )}
+                          {['picked_up', 'en_route'].includes(stage) && (
+                            <button
+                              type="button"
+                              disabled={Boolean(dispatchBusyId)}
+                              onClick={() => handleCourierStageUpdate(jobId, 'arrived')}
+                              className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                            >
+                              Mark Arrived
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={Boolean(dispatchBusyId)}
+                            onClick={() => handleCourierStageUpdate(jobId, 'delivered')}
+                            className="rounded-xl bg-gray-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900"
+                          >
+                            Confirm Delivered
+                          </button>
+                          {stage === 'assigned' && (
+                            <button
+                              type="button"
+                              disabled={Boolean(dispatchBusyId)}
+                              onClick={() => handleCourierStageUpdate(jobId, 'unassigned')}
+                              className="rounded-xl border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:text-gray-300"
+                            >
+                              Release job
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })
+              ) : (
+                <p className="rounded-xl border border-dashed border-gray-300 px-4 py-6 text-center text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                  No active delivery jobs assigned to you right now.
+                </p>
+              )}
+            </section>
+
+            {/* Open Available Delivery Jobs */}
+            <section className="space-y-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                Available Delivery Jobs ({(courierJobs.availableJobs || []).length})
+              </h3>
+              {(courierJobs.availableJobs || []).length > 0 ? (
+                <div className="space-y-2.5">
+                  {(courierJobs.availableJobs || []).map((job) => (
+                    <article key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-extrabold text-gray-900 dark:text-white">
+                          #{job.orderCode} · {job.shopName}
+                        </p>
+                        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                          Pickup: {job.shopAddress || job.shopName} → Drop-off: {job.deliveryAddress}
+                        </p>
+                        <p className="mt-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                          {job.itemCount} item{job.itemCount === 1 ? '' : 's'} · {formatPrice(job.total)}
+                        </p>
+                        {renderOrderStateBadges(job)}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(dispatchBusyId)}
+                        onClick={() => handleClaimCourierJob(job.id)}
+                        className="shrink-0 rounded-full bg-amber-500 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-amber-600 disabled:opacity-50"
+                      >
+                        {dispatchBusyId === String(job.id) ? 'Claiming…' : 'Accept Job'}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-dashed border-gray-300 px-4 py-6 text-center text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                  No unassigned delivery orders waiting for pickup right now.
+                </p>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* ══════════════════════════════════════════════════════ */}
         {/* MODALS                                                */}
         {/* ══════════════════════════════════════════════════════ */}
 
@@ -3011,17 +4015,52 @@ export default function LunchComingSoon() {
               className="w-full max-w-md max-h-[85vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-2xl shadow-2xl ring-1 ring-gray-200 dark:ring-gray-800"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="sticky top-0 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
-                <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                  <ShoppingBag className="h-4 w-4 text-amber-500" /> Checkout
-                </h3>
+              <div className="sticky top-0 z-20 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    <ShoppingBag className="h-4 w-4 text-amber-500" /> Review &amp; Confirm Order
+                  </h3>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">Review items, fulfilment, and total before placing order</p>
+                </div>
                 <button type="button" onClick={() => setShowCheckoutModal(false)} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800">
                   <X className="h-5 w-5 text-gray-400" />
                 </button>
               </div>
               <form onSubmit={handlePlaceOrder} className="p-4 space-y-4">
+                {/* Transparent Shop & Pickup Details */}
+                <div className="rounded-xl border border-gray-200 bg-gray-50/80 p-3 text-xs dark:border-gray-800 dark:bg-gray-800/60 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{fulfilment === 'delivery' ? 'Delivery shop' : 'Pickup location'}</p>
+                      <p className="font-bold text-gray-900 dark:text-white truncate">{activeBasketShop?.name || basketShopName || 'Selected Shop'}</p>
+                      {activeBasketShop?.address && (
+                        <p className="text-[11px] text-gray-600 dark:text-gray-300 flex items-center gap-1 mt-0.5">
+                          <MapPin className="h-3 w-3 shrink-0 text-amber-500" />
+                          <span className="truncate">{activeBasketShop.address}</span>
+                        </p>
+                      )}
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${isBasketShopClosed ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'}`}>
+                      {isBasketShopClosed ? 'Closed' : 'Open'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-gray-200/80 pt-2 dark:border-gray-700">
+                    <span className="font-semibold text-gray-600 dark:text-gray-300 flex items-center gap-1">
+                      <Clock3 className="h-3.5 w-3.5 text-amber-500" /> {fulfilment === 'delivery' ? 'Preparation timing' : 'Collection timing'}
+                    </span>
+                    <span className="font-bold text-gray-900 dark:text-white">
+                      {checkoutData.scheduledFor
+                        ? new Date(checkoutData.scheduledFor).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+                        : `ASAP · Est. ${activeBasketShop?.time || '20–30 min'}`}
+                    </span>
+                  </div>
+                </div>
+
                 {/* Cart Items */}
                 <div className="space-y-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Your Items ({totalCartCount})
+                  </p>
                   {cart.map((item) => (
                     <div key={item.cartKey || item.id} className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-2.5 space-y-1.5">
                       <div className="flex items-center justify-between gap-3">
@@ -3031,7 +4070,7 @@ export default function LunchComingSoon() {
                           </div>
                           <div className="min-w-0">
                             <p className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">{item.name}{item.portionName ? ` · ${item.portionName}` : ''}</p>
-                            <p className="text-[10px] text-gray-400">{formatPrice(item.price)} × {item.quantity}</p>
+                            <p className="text-[11px] text-gray-500 dark:text-gray-400">{formatPrice(item.price)} × {item.quantity} = <span className="font-semibold text-gray-800 dark:text-gray-200">{formatPrice(item.price * item.quantity)}</span></p>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -3056,14 +4095,40 @@ export default function LunchComingSoon() {
                       )}
                     </div>
                   ))}
-                  <div className="flex justify-between items-center pt-2 border-t border-gray-200 dark:border-gray-800">
-                    <span className="text-sm font-bold text-gray-700 dark:text-gray-300">Total</span>
-                    <span className="text-lg font-bold text-amber-600">{formatPrice(totalCartPrice)}</span>
+                </div>
+
+                {/* Transparent Price & Fee Summary */}
+                <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3.5 space-y-1.5 text-xs dark:border-amber-900/40 dark:bg-amber-950/20">
+                  <div className="flex justify-between text-gray-600 dark:text-gray-300">
+                    <span>Items subtotal ({totalCartCount} {totalCartCount === 1 ? 'item' : 'items'})</span>
+                    <span className="font-semibold">{formatPrice(totalCartPrice)}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-600 dark:text-gray-300">
+                    <span>{fulfilment === 'delivery' ? 'Shop delivery fee' : 'Collection at counter'}</span>
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">{fulfilment === 'delivery' ? formatPrice(checkoutDeliveryFee) : 'Free'}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-600 dark:text-gray-300">
+                    <span>Service &amp; booking fee</span>
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">R0.00</span>
+                  </div>
+                  <div className="flex justify-between items-center pt-2 border-t border-amber-200/80 dark:border-amber-900/40">
+                    <span className="text-sm font-bold text-gray-900 dark:text-white">Total {fulfilment === 'delivery' ? 'to arrange with shop' : 'due at counter'}</span>
+                    <span className="text-lg font-black text-amber-600 dark:text-amber-400">{formatPrice(checkoutTotal)}</span>
                   </div>
                 </div>
 
                 {/* Customer Details */}
                 <div className="space-y-3">
+                  {activeBasketShop?.deliveryEnabled === true && (
+                    <fieldset className="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+                      <legend className="px-1 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-200">How would you like to receive it?</legend>
+                      <div className="mt-1 grid grid-cols-2 gap-2">
+                        <button type="button" onClick={() => setFulfilment('pickup')} className={`rounded-lg px-3 py-2 text-xs font-bold transition ${fulfilment === 'pickup' ? 'bg-amber-500 text-white' : 'bg-white text-gray-700 ring-1 ring-amber-200 dark:bg-gray-900 dark:text-gray-200'}`}>Collection</button>
+                        <button type="button" onClick={() => setFulfilment('delivery')} className={`rounded-lg px-3 py-2 text-xs font-bold transition ${fulfilment === 'delivery' ? 'bg-amber-500 text-white' : 'bg-white text-gray-700 ring-1 ring-amber-200 dark:bg-gray-900 dark:text-gray-200'}`}>Shop delivery</button>
+                      </div>
+                      {fulfilment === 'delivery' && <p className="mt-2 text-[10px] leading-relaxed text-amber-900 dark:text-amber-100">Delivery fee: {formatPrice(checkoutDeliveryFee)}. Route line, ETA, arrival alert, and driver contact unlock once a courier is assigned.</p>}
+                    </fieldset>
+                  )}
                   <div>
                     <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Your Name</label>
                     <input
@@ -3085,9 +4150,24 @@ export default function LunchComingSoon() {
                       placeholder="0XX XXX XXXX"
                     />
                   </div>
-                  <p className="rounded-lg bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-                    We’ll notify you in LoopOut when your order is ready for collection.
-                  </p>
+                  {fulfilment === 'delivery' ? <>
+                    <div><label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Delivery address *</label><input type="text" required value={checkoutData.deliveryAddress} onChange={(e) => setCheckoutData({...checkoutData, deliveryAddress: e.target.value, deliveryCoordinates: null})} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2 text-xs ring-1 ring-gray-200 dark:ring-gray-700 focus:ring-amber-400 focus:outline-none" placeholder="Street address and area" /></div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={handlePinCheckoutLocation}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        {checkoutData.deliveryCoordinates ? 'Location pinned for courier' : 'Pin drop-off location'}
+                      </button>
+                      {checkoutData.deliveryCoordinates && (
+                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">Drop-off pin saved</span>
+                      )}
+                    </div>
+                    <div><label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Delivery notes (optional)</label><input type="text" value={checkoutData.deliveryNotes} onChange={(e) => setCheckoutData({...checkoutData, deliveryNotes: e.target.value})} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2 text-xs ring-1 ring-gray-200 dark:ring-gray-700 focus:ring-amber-400 focus:outline-none" placeholder="Gate code, building, or instructions" /></div>
+                    <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Route line, ETA, arrival alert, and driver contact appear only after a courier is assigned.</p>
+                  </> : <p className="rounded-lg bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">We’ll notify you in LoopOut when your order is ready for collection.</p>}
                   <div>
                     <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Order Notes (Optional)</label>
                     <textarea
@@ -3110,17 +4190,23 @@ export default function LunchComingSoon() {
                 </div>
 
                 <div className="bg-amber-50 dark:bg-amber-950/30 rounded-lg p-3 text-center">
-                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center justify-center gap-1.5">
-                    <CreditCard className="h-3.5 w-3.5" /> Pay at counter when you collect
+                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center justify-center gap-1.5">
+                    <CreditCard className="h-3.5 w-3.5" /> {fulfilment === 'delivery' ? 'Payment is arranged directly with the shop' : 'Pay at counter when you collect · No online charge now'}
                   </p>
                 </div>
 
+                {checkoutError && (
+                  <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                    {checkoutError}
+                  </p>
+                )}
+
                 <button
                   type="submit"
-                  disabled={!cart.length || isCurrentShopClosed}
+                  disabled={!cart.length || isBasketShopClosed}
                   className="w-full rounded-xl bg-amber-500 hover:bg-amber-600 disabled:bg-gray-300 disabled:cursor-not-allowed py-3 text-sm font-bold text-white shadow-md transition"
                 >
-                  {isCurrentShopClosed ? 'Shop is Closed' : `Place Order · ${formatPrice(totalCartPrice)}`}
+                  {isBasketShopClosed ? 'Shop is Closed' : `Place Order · ${formatPrice(checkoutTotal)}`}
                 </button>
               </form>
             </motion.div>
@@ -3137,7 +4223,7 @@ export default function LunchComingSoon() {
               onClick={(e) => e.stopPropagation()}
             >
               {(() => {
-                const ord = activeReceiptOrder;
+                const ord = liveReceiptOrder || activeReceiptOrder;
                 const ordId = ord.id || ord._id;
                 const collectionInfo = formatCollectionDateTime(ord);
                 const statusColors = {
@@ -3146,8 +4232,11 @@ export default function LunchComingSoon() {
                   'Ready for Collection': 'bg-emerald-100 text-emerald-800',
                   'Completed': 'bg-gray-200 text-gray-600',
                 };
-                const isMyOrder = currentUser && String(ord.customerId || ord.userId || '') === String(currentUser._id || currentUser.id || '');
+                const uid = String(currentUser?._id || currentUser?.id || '');
+                const isMyOrder = Boolean(uid && String(ord.customerId || ord.userId || '') === uid);
                 const ownsShopOrder = isCurrentShopOwner && String(ord.shopId || '') === String(dashboardShop?.id || dashboardShop?._id || '');
+                const isAssignedCourierForOrd = Boolean(uid && ord.courier?.courierId && String(ord.courier.courierId) === uid);
+                const ordTracking = getDeliveryTrackingState(ord);
 
                 return (
                   <div className="p-5 space-y-4">
@@ -3227,6 +4316,144 @@ export default function LunchComingSoon() {
                       </div>
                     )}
 
+                    {/* Live Delivery Assignment, Route, ETA, Arrival Alert & Contact (post-assignment only) */}
+                    {ord.fulfilment === 'delivery' && (
+                      <DeliveryRouteTracker order={ord} />
+                    )}
+
+                    {/* Shop Owner Courier Assignment & Active Job Controls */}
+                    {ownsShopOrder && ord.fulfilment === 'delivery' && !['Completed', 'Cancelled'].includes(ord.status) && (
+                      <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/20">
+                        <p className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                          {ordTracking.isAssigned ? 'Courier Dispatch Controls' : 'Assign Real Driver / Courier'}
+                        </p>
+
+                        {!ordTracking.isAssigned ? (
+                          <form onSubmit={(event) => handleAssignCourier(event, ordId)} className="space-y-2.5">
+                            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white p-1 ring-1 ring-amber-200 dark:bg-gray-900 dark:ring-amber-900/50">
+                              <button
+                                type="button"
+                                onClick={() => setCourierAssignForm((prev) => ({ ...prev, mode: 'verified' }))}
+                                className={`rounded-lg py-1.5 text-[11px] font-bold transition ${courierAssignForm.mode === 'verified' ? 'bg-amber-500 text-white' : 'text-gray-600 dark:text-gray-300'}`}
+                              >
+                                Available couriers ({availableCouriers.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCourierAssignForm((prev) => ({ ...prev, mode: 'shop' }))}
+                                className={`rounded-lg py-1.5 text-[11px] font-bold transition ${courierAssignForm.mode === 'shop' ? 'bg-amber-500 text-white' : 'text-gray-600 dark:text-gray-300'}`}
+                              >
+                                Shop driver
+                              </button>
+                            </div>
+
+                            {courierAssignForm.mode === 'verified' ? (
+                              availableCouriers.length > 0 ? (
+                                <select
+                                  value={courierAssignForm.courierId}
+                                  onChange={(e) => setCourierAssignForm((prev) => ({ ...prev, courierId: e.target.value }))}
+                                  className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-semibold text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                                >
+                                  <option value="">Select an available verified courier…</option>
+                                  {availableCouriers.map((courier) => (
+                                    <option key={courier.id} value={courier.id}>
+                                      {courier.name} · {courier.vehicleType}{courier.plateNumber ? ` (${courier.plateNumber})` : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                                  No external verified couriers marked Available right now. Switch to “Shop driver” to assign your own driver.
+                                </p>
+                              )
+                            ) : (
+                              <div className="space-y-2">
+                                <input
+                                  type="text"
+                                  value={courierAssignForm.name}
+                                  onChange={(e) => setCourierAssignForm((prev) => ({ ...prev, name: e.target.value }))}
+                                  placeholder="Driver full name *"
+                                  className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs dark:border-gray-700 dark:bg-gray-900"
+                                />
+                                <input
+                                  type="tel"
+                                  value={courierAssignForm.phone}
+                                  onChange={(e) => setCourierAssignForm((prev) => ({ ...prev, phone: e.target.value }))}
+                                  placeholder="Driver contact number *"
+                                  className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs dark:border-gray-700 dark:bg-gray-900"
+                                />
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input
+                                    type="text"
+                                    value={courierAssignForm.vehicleType}
+                                    onChange={(e) => setCourierAssignForm((prev) => ({ ...prev, vehicleType: e.target.value }))}
+                                    placeholder="Vehicle (e.g. Bike)"
+                                    className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs dark:border-gray-700 dark:bg-gray-900"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={courierAssignForm.plateNumber}
+                                    onChange={(e) => setCourierAssignForm((prev) => ({ ...prev, plateNumber: e.target.value }))}
+                                    placeholder="Plate (optional)"
+                                    className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs dark:border-gray-700 dark:bg-gray-900"
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            <button
+                              type="submit"
+                              disabled={Boolean(dispatchBusyId) || (courierAssignForm.mode === 'verified' && availableCouriers.length === 0)}
+                              className="w-full rounded-xl bg-gray-900 py-2 text-xs font-bold text-amber-300 transition hover:bg-gray-800 disabled:opacity-50"
+                            >
+                              {dispatchBusyId === String(ordId) ? 'Assigning…' : 'Assign Courier'}
+                            </button>
+                          </form>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {['picked_up', 'en_route', 'arrived', 'delivered'].map((stage) => (
+                              <button
+                                key={stage}
+                                type="button"
+                                disabled={Boolean(dispatchBusyId)}
+                                onClick={() => handleCourierStageUpdate(ordId, stage)}
+                                className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-gray-800 ring-1 ring-amber-200 transition hover:bg-amber-100 dark:bg-gray-900 dark:text-gray-100 dark:ring-amber-800"
+                              >
+                                {stage === 'picked_up' ? 'Picked up' : stage === 'en_route' ? 'On the way' : stage === 'arrived' ? 'Mark arrived' : 'Mark delivered'}
+                              </button>
+                            ))}
+                            {ordTracking.assignmentStatus === 'assigned' && (
+                              <button
+                                type="button"
+                                disabled={Boolean(dispatchBusyId)}
+                                onClick={() => handleCourierStageUpdate(ordId, 'unassigned')}
+                                className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200"
+                              >
+                                Unassign
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Assigned Courier Active-Job GPS Toggle inside modal */}
+                    {isAssignedCourierForOrd && ord.fulfilment === 'delivery' && !['Completed', 'Cancelled'].includes(ord.status) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs text-white">
+                        <span className="inline-flex items-center gap-1.5 font-bold">
+                          <Navigation className="h-3.5 w-3.5 text-amber-400" />
+                          {courierGpsStatus || (courierGpsPaused ? 'GPS paused' : 'Active delivery job')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setCourierGpsPaused((prev) => !prev)}
+                          className="rounded-full bg-amber-500 px-3 py-1 text-[11px] font-extrabold text-gray-950"
+                        >
+                          {courierGpsPaused ? 'Resume GPS' : 'Pause GPS'}
+                        </button>
+                      </div>
+                    )}
+
                     {/* Status Update Buttons (Shop Owner) */}
                     {ownsShopOrder && ord.status !== 'Completed' && (
                       <div className="flex gap-2">
@@ -3237,7 +4464,7 @@ export default function LunchComingSoon() {
                         )}
                         {ord.status === 'Preparing' && (
                           <button type="button" onClick={() => handleStatusUpdate(ordId, 'Ready for Collection')} className="flex-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 py-2 text-xs font-bold text-white shadow transition">
-                            {ord.fulfilment === 'delivery' ? 'Ready for delivery' : 'Ready for pickup'}
+                            {ord.fulfilment === 'delivery' ? 'Ready — arrange delivery' : 'Ready for pickup'}
                           </button>
                         )}
                         {ord.status === 'Ready for Collection' && (
@@ -3359,7 +4586,7 @@ export default function LunchComingSoon() {
               className="w-full max-w-md max-h-[85vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-2xl shadow-2xl ring-1 ring-gray-200 dark:ring-gray-800"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="sticky top-0 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+              <div className="sticky top-0 z-20 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
                 <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-amber-500" /> Register Food Shop
                 </h3>
@@ -3403,6 +4630,18 @@ export default function LunchComingSoon() {
                     <input type="text" value={newShopForm.time} onChange={(e) => setNewShopForm({...newShopForm, time: e.target.value})} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2 text-xs ring-1 ring-gray-200 dark:ring-gray-700 focus:ring-amber-400 focus:outline-none" placeholder="e.g. 20-30 min" />
                   </div>
                 </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-gray-700 dark:bg-gray-800/60">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-300">Opening hours</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2"><input type="time" value={newShopForm.operatingHours?.openTime || '08:00'} onChange={(e) => setNewShopForm({ ...newShopForm, operatingHours: { ...(newShopForm.operatingHours || {}), openTime: e.target.value } })} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-900" aria-label="Opening time" /><input type="time" value={newShopForm.operatingHours?.closeTime || '20:00'} onChange={(e) => setNewShopForm({ ...newShopForm, operatingHours: { ...(newShopForm.operatingHours || {}), closeTime: e.target.value } })} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-900" aria-label="Closing time" /></div>
+                  <input type="text" value={(newShopForm.operatingHours?.days || []).join(', ')} onChange={(e) => setNewShopForm({ ...newShopForm, operatingHours: { ...(newShopForm.operatingHours || {}), days: e.target.value.split(',').map((day) => day.trim()).filter(Boolean) } })} placeholder="Open days, e.g. Mon, Tue, Wed" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-900" />
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+                  <label className="flex items-start gap-2 text-xs font-semibold text-amber-950 dark:text-amber-100">
+                    <input type="checkbox" checked={newShopForm.deliveryEnabled === true} onChange={(e) => setNewShopForm({ ...newShopForm, deliveryEnabled: e.target.checked })} className="mt-0.5" />
+                    <span>Offer delivery as well as collection</span>
+                  </label>
+                  {newShopForm.deliveryEnabled === true && <div className="mt-3 grid grid-cols-2 gap-2"><input type="number" min="0" step="0.01" value={newShopForm.deliveryFee} onChange={(e) => setNewShopForm({ ...newShopForm, deliveryFee: e.target.value })} placeholder="Fee (R)" className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-xs dark:bg-gray-900" /><input type="number" min="1" max="100" value={newShopForm.deliveryRadiusKm} onChange={(e) => setNewShopForm({ ...newShopForm, deliveryRadiusKm: e.target.value })} placeholder="Radius (km)" className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-xs dark:bg-gray-900" /></div>}
+                </div>
                 <button type="submit" className="w-full rounded-xl bg-amber-500 hover:bg-amber-600 py-3 text-sm font-bold text-white shadow-md transition">
                   Register Shop
                 </button>
@@ -3420,7 +4659,7 @@ export default function LunchComingSoon() {
               className="w-full max-w-md max-h-[85vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-2xl shadow-2xl ring-1 ring-gray-200 dark:ring-gray-800"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="sticky top-0 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+              <div className="sticky top-0 z-20 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
                 <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
                   <UtensilsCrossed className="h-4 w-4 text-amber-500" /> Add Menu Item
                 </h3>
@@ -3505,7 +4744,7 @@ export default function LunchComingSoon() {
               className="w-full max-w-md max-h-[85vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-2xl shadow-2xl ring-1 ring-gray-200 dark:ring-gray-800"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="sticky top-0 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+              <div className="sticky top-0 z-20 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
                 <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
                   <Edit3 className="h-4 w-4 text-amber-500" /> Edit Shop
                 </h3>
@@ -3549,6 +4788,16 @@ export default function LunchComingSoon() {
                     <input type="text" value={editShopForm.time} onChange={(e) => setEditShopForm({...editShopForm, time: e.target.value})} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2 text-xs ring-1 ring-gray-200 dark:ring-gray-700 focus:ring-amber-400 focus:outline-none" />
                   </div>
                 </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-gray-700 dark:bg-gray-800/60">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-300">Opening hours</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2"><input type="time" value={editShopForm.operatingHours?.openTime || '08:00'} onChange={(e) => setEditShopForm({ ...editShopForm, operatingHours: { ...(editShopForm.operatingHours || {}), openTime: e.target.value } })} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-900" aria-label="Opening time" /><input type="time" value={editShopForm.operatingHours?.closeTime || '20:00'} onChange={(e) => setEditShopForm({ ...editShopForm, operatingHours: { ...(editShopForm.operatingHours || {}), closeTime: e.target.value } })} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-900" aria-label="Closing time" /></div>
+                  <input type="text" value={(editShopForm.operatingHours?.days || []).join(', ')} onChange={(e) => setEditShopForm({ ...editShopForm, operatingHours: { ...(editShopForm.operatingHours || {}), days: e.target.value.split(',').map((day) => day.trim()).filter(Boolean) } })} placeholder="Open days, e.g. Mon, Tue, Wed" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-900" />
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+                  <label className="flex items-start gap-2 text-xs font-semibold text-amber-950 dark:text-amber-100"><input type="checkbox" checked={editShopForm.deliveryEnabled === true} onChange={(e) => setEditShopForm({ ...editShopForm, deliveryEnabled: e.target.checked })} className="mt-0.5" /><span>Offer delivery as well as collection</span></label>
+                  {editShopForm.deliveryEnabled === true && <div className="mt-3 grid grid-cols-2 gap-2"><input type="number" min="0" step="0.01" value={editShopForm.deliveryFee} onChange={(e) => setEditShopForm({ ...editShopForm, deliveryFee: e.target.value })} placeholder="Fee (R)" className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-xs dark:bg-gray-900" /><input type="number" min="1" max="100" value={editShopForm.deliveryRadiusKm} onChange={(e) => setEditShopForm({ ...editShopForm, deliveryRadiusKm: e.target.value })} placeholder="Radius (km)" className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-xs dark:bg-gray-900" /></div>}
+                  <p className="mt-2 text-[10px] leading-relaxed text-amber-900 dark:text-amber-100">The shop arranges delivery. Route, ETA, and live location appear only after an assigned courier is actively sharing GPS.</p>
+                </div>
                 <button type="submit" className="w-full rounded-xl bg-amber-500 hover:bg-amber-600 py-3 text-sm font-bold text-white shadow-md transition">
                   Save Changes
                 </button>
@@ -3566,7 +4815,7 @@ export default function LunchComingSoon() {
               className="w-full max-w-md max-h-[85vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-2xl shadow-2xl ring-1 ring-gray-200 dark:ring-gray-800"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="sticky top-0 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+              <div className="sticky top-0 z-20 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
                 <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
                   <Edit3 className="h-4 w-4 text-amber-500" /> Edit Meal
                 </h3>
@@ -3865,22 +5114,29 @@ export default function LunchComingSoon() {
               </div>
 
               {/* Header */}
-              <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-gray-100 dark:border-gray-800">
-                <div className="flex items-center gap-2">
-                  <div className="relative">
+              <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-gray-100 dark:border-gray-800 gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="relative shrink-0">
                     <ShoppingBag className="h-5 w-5 text-amber-500" />
                     <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-white text-[9px] font-black min-w-[16px] h-[16px] rounded-full flex items-center justify-center">
-                      {cart.reduce((s, i) => s + i.quantity, 0)}
+                      {totalCartCount}
                     </span>
                   </div>
-                  <h3 className="text-sm font-black text-gray-900 dark:text-white">Your Basket</h3>
-                  {currentShop && (
-                    <span className="text-[10px] text-gray-400 font-semibold">· {currentShop.name}</span>
-                  )}
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-black text-gray-900 dark:text-white truncate">{basketSummaryLabel}</h3>
+                    {activeBasketShop?.name && (
+                      <span className="block text-[11px] text-gray-500 dark:text-gray-400 font-semibold truncate">Pickup at {activeBasketShop.name}</span>
+                    )}
+                  </div>
                 </div>
-                <button onClick={() => setShowBasketPreview(false)} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800">
-                  <X className="h-4 w-4 text-gray-400" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onClick={clearBasket} className="rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40">
+                    Clear
+                  </button>
+                  <button type="button" onClick={() => setShowBasketPreview(false)} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800">
+                    <X className="h-4 w-4 text-gray-400" />
+                  </button>
+                </div>
               </div>
 
               {/* Cart items list */}
@@ -3923,21 +5179,28 @@ export default function LunchComingSoon() {
 
               {/* Total + Confirm button */}
               <div className="px-5 pb-6 pt-3 border-t border-gray-100 dark:border-gray-800">
-                <div className="flex items-center justify-between mb-4">
-                  <span className="text-sm font-bold text-gray-600 dark:text-gray-400">Total</span>
-                  <span className="text-xl font-black text-amber-600">{formatPrice(totalCartPrice)}</span>
+                <div className="space-y-1 text-xs mb-3">
+                  <div className="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                    <span>{totalCartCount} {totalCartCount === 1 ? 'item' : 'items'} · Pickup at counter</span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">No service fee</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-gray-600 dark:text-gray-400">Total</span>
+                    <span className="text-xl font-black text-amber-600">{formatPrice(totalCartPrice)}</span>
+                  </div>
                 </div>
                 <button
                   type="button"
-                  disabled={isCurrentShopClosed}
+                  disabled={isBasketShopClosed}
                   onClick={() => {
                     setShowBasketPreview(false);
+                    setCheckoutError('');
                     currentUser ? setShowCheckoutModal(true) : navigate('/sign-in');
                   }}
                   className="w-full rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-white py-3.5 text-sm font-black shadow-lg hover:from-amber-600 hover:to-orange-600 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   <ShoppingBag className="h-4 w-4" />
-                  {isCurrentShopClosed ? 'Shop Closed' : currentUser ? `Confirm Order · ${formatPrice(totalCartPrice)}` : 'Sign in to Order'}
+                  {isBasketShopClosed ? 'Shop Closed' : currentUser ? `Review & Checkout · ${formatCompactPrice(totalCartPrice)}` : 'Sign in to Order'}
                 </button>
                 <button
                   type="button"
@@ -3980,31 +5243,33 @@ export default function LunchComingSoon() {
           )}
         </AnimatePresence>
 
-      {/* ── FLOATING CART BAR ── */}
-      {cart.length > 0 && (activeTab === 'explore' || activeTab === 'other-shops') && (
+      {/* ── PERSISTENT FLOATING BASKET BAR ── */}
+      {cart.length > 0 && activeTab !== 'my-shop' && (
         <div className="fixed bottom-0 left-0 right-0 z-40 p-3 bg-gradient-to-t from-gray-950/90 to-transparent backdrop-blur-md safe-area-bottom mobile-booking-bar">
           <div className="mx-auto max-w-3xl rounded-2xl bg-amber-500 p-3 text-white shadow-xl flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="relative bg-white/20 p-2 rounded-xl backdrop-blur-md">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative bg-white/20 p-2 rounded-xl backdrop-blur-md shrink-0">
                 <ShoppingBag className="h-5 w-5 text-white" />
                 <span className="absolute -top-1.5 -right-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-gray-900 text-[10px] font-bold text-amber-300 shadow">
-                  {cart.reduce((sum, i) => sum + i.quantity, 0)}
+                  {totalCartCount}
                 </span>
               </div>
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-100 block">Your Basket</span>
-                <span className="text-base font-bold">{formatPrice(totalCartPrice)}</span>
+              <div className="min-w-0">
+                <span className="text-sm sm:text-base font-black text-white block truncate">{basketSummaryLabel}</span>
+                <span className="text-[11px] font-semibold text-amber-50/90 block truncate">
+                  {activeBasketShop?.name ? `${activeBasketShop.name} · Pickup at counter` : 'Saved basket ready'}
+                </span>
               </div>
             </div>
             <button
               type="button"
-              disabled={isCurrentShopClosed}
+              disabled={isBasketShopClosed}
               onClick={() => {
                 currentUser ? setShowBasketPreview(true) : navigate('/sign-in');
               }}
-              className="rounded-xl bg-gray-900 px-4 py-2.5 text-xs font-bold text-amber-300 hover:bg-gray-800 transition shadow-lg flex items-center gap-1.5 disabled:bg-gray-600 disabled:text-gray-300 disabled:cursor-not-allowed"
+              className="shrink-0 rounded-xl bg-gray-900 px-4 py-2.5 text-xs font-bold text-amber-300 hover:bg-gray-800 transition shadow-lg flex items-center gap-1.5 disabled:bg-gray-600 disabled:text-gray-300 disabled:cursor-not-allowed"
             >
-              <span>{isCurrentShopClosed ? 'Closed' : currentUser ? 'View Basket' : 'Sign in'}</span>
+              <span>{isBasketShopClosed ? 'Closed' : currentUser ? 'View Basket' : 'Sign in'}</span>
               <span>→</span>
             </button>
           </div>

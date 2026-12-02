@@ -3,6 +3,7 @@ import app from '../index.js';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import Notification from '../models/notification.model.js';
+import User from '../models/user.model.js';
 import { connectTestDatabase, disconnectTestDatabase } from './testDatabase.js';
 
 describe('Notifications API', () => {
@@ -12,8 +13,17 @@ describe('Notifications API', () => {
 
   beforeAll(async () => {
     await connectTestDatabase();
-    // Generate a temporary user and token
+    // Auth now validates that the token belongs to an active account, so the
+    // notification fixture must create a real account as well as its token.
     userId = new mongoose.Types.ObjectId().toString();
+    await User.create({
+      _id: userId,
+      username: `notification-user-${userId.slice(-6)}`,
+      email: `notification-${userId.slice(-6)}@example.com`,
+      password: 'test-password-hash',
+      isVerified: true,
+      offeringType: 'viewer',
+    });
     token = jwt.sign({ id: userId }, process.env.JWT_SECRET || 'secret');
 
     // Create a mock notification in the DB
@@ -30,6 +40,7 @@ describe('Notifications API', () => {
     // Clean up mock notifications created by the tests
     if (userId) {
       await Notification.deleteMany({ userId });
+      await User.deleteOne({ _id: userId });
     }
     await disconnectTestDatabase();
   });

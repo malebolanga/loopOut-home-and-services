@@ -107,6 +107,10 @@ export default function UpcomingBookings() {
               proPhone: b.phone || targetItem.phone || targetItem.contact || '',
               address: b.address || targetItem.address || targetItem.location || 'Polokwane, Limpopo',
               price: b.totalPrice || b.totalAmount || b.price || targetItem.price || null,
+              paymentMethod: b.paymentMethod || 'Arrange directly with provider',
+              paymentStatus: b.paymentStatus || 'Not paid in LoopOut',
+              paymentConfirmedBy: b.paymentConfirmedBy || 'Provider confirms receipt directly',
+              refundPolicy: b.refundPolicy || 'No automatic refund. Contact the provider or LoopOut support if there is a dispute.',
               notes: b.notes || b.specialInstructions || '',
               selectedPerformer: b.selectedPerformer || null,
               performerImage: b.performerImage || targetItem.performers?.find((performer) => performer.name === b.selectedPerformer)?.image || null,
@@ -580,6 +584,16 @@ export default function UpcomingBookings() {
                     </div>
                   </div>
                 )}
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-gray-400">Payment and cancellation</p>
+                  <dl className="mt-3 space-y-2 text-slate-700 dark:text-gray-200">
+                    <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Payment method</dt><dd className="text-right font-bold">{selectedBooking.paymentMethod}</dd></div>
+                    <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Payment status</dt><dd className="text-right font-bold">{selectedBooking.paymentStatus}</dd></div>
+                    <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Confirmation</dt><dd className="text-right font-bold">{selectedBooking.paymentConfirmedBy}</dd></div>
+                  </dl>
+                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Cancellation and refunds:</strong> Customers can cancel up to 48 hours before the scheduled start. LoopOut does not automatically hold or refund direct payments; contact the provider or LoopOut support if there is a dispute.</p>
+                </div>
 
                 {/* Work Completion Banner for Client Closure */}
                 {selectedBooking.status === 'work_completed' && (

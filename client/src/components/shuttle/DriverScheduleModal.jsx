@@ -1,4 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
+import {
+  buildEditableRouteStops,
+  deriveRoutePricePerSeat,
+  normalizeRouteStopsList,
+  toPositiveFare,
+} from '../../utils/shuttleRouteUtils';
 import { 
   X, 
   Clock, 
@@ -62,6 +68,7 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
   // Route fields
   const [originCity, setOriginCity] = useState(shuttle.originCity || '');
   const [destinationCity, setDestinationCity] = useState(shuttle.destinationCity || '');
+  const [routeStops, setRouteStops] = useState(() => buildEditableRouteStops(shuttle.routeStops));
   const [originCoordinates, setOriginCoordinates] = useState(shuttle.originCoordinates || null);
   const [destinationCoordinates, setDestinationCoordinates] = useState(shuttle.destinationCoordinates || null);
   const [departureProvince, setDepartureProvince] = useState(shuttle.departureProvince || 'Gauteng');
@@ -106,6 +113,7 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
     if (shuttle) {
       setOriginCity(shuttle.originCity || '');
       setDestinationCity(shuttle.destinationCity || '');
+      setRouteStops(buildEditableRouteStops(shuttle.routeStops));
       setOriginCoordinates(shuttle.originCoordinates || null);
       setDestinationCoordinates(shuttle.destinationCoordinates || null);
       setDepartureProvince(shuttle.departureProvince || 'Gauteng');
@@ -362,6 +370,16 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
       setError('Set map pins for the route start and destination so GPS can detect arrival.');
       return;
     }
+    if (routeStops.some((stop) => stop.city.trim() && !toPositiveFare(stop.pricePerSeat))) {
+      setError('Enter a fare greater than zero for every pitstop you added.');
+      return;
+    }
+    const normalizedStops = normalizeRouteStopsList(routeStops).filter((stop) => stop.pricePerSeat !== null);
+    const derivedSeatFare = deriveRoutePricePerSeat(normalizedStops, destinationCity.trim() || shuttle.destinationCity, pricePerSeat || shuttle.pricePerSeat);
+    if (!derivedSeatFare) {
+      setError('Enter a fare for at least one pitstop or direct route destination.');
+      return;
+    }
     setLoading(true);
     setError(null);
     setSuccessMsg(null);
@@ -371,13 +389,14 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
         // Route updates
         originCity: originCity.trim() || shuttle.originCity,
         destinationCity: destinationCity.trim() || shuttle.destinationCity,
+        routeStops: normalizedStops,
         originCoordinates,
         destinationCoordinates,
         departureProvince,
         destinationProvince,
         pickupStation: pickupStation.trim() || shuttle.pickupStation,
         dropoffStation: dropoffStation.trim() || shuttle.dropoffStation,
-        pricePerSeat: Number(pricePerSeat) || shuttle.pricePerSeat,
+        pricePerSeat: derivedSeatFare,
         isHouseToHouse,
         dropoffType: isHouseToHouse ? 'house_to_house' : 'station',
         // Schedule & Leave time updates
@@ -407,8 +426,12 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
       });
 
       if (res.data?.success) {
-        setSuccessMsg('✓ Shuttle route, departure schedule & live GPS saved successfully!');
         if (onUpdated) onUpdated(res.data.shuttle);
+        if (normalizedStops.length > 0 && (!Array.isArray(res.data?.shuttle?.routeStops) || res.data.shuttle.routeStops.length === 0)) {
+          setError('Changes saved without Stop 1–4 because the connected API server needs a restart/redeploy to store pitstops.');
+          return;
+        }
+        setSuccessMsg('✓ Shuttle route, departure schedule & live GPS saved successfully!');
         setTimeout(() => onClose(), 1100);
       }
     } catch (err) {
@@ -532,42 +555,51 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
               </div>
             </div>
 
+            <div className="rounded-xl border border-dashed border-teal-200 bg-white/70 p-3 dark:border-teal-900 dark:bg-gray-900/50">
+              <p className="text-xs font-bold text-gray-800 dark:text-gray-100">Pitstops & fares on the way <span className="font-normal text-gray-500">(up to 4 stops)</span></p>
+              <p className="mt-0.5 text-[11px] text-gray-500">Enter places and each pitstop&apos;s seat fare in travel order. They appear on the map and let passengers pick their exact stop.</p>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">{routeStops.map((stop, index) => <div key={index} className="grid grid-cols-[1fr_92px] gap-2"><label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">Stop {index + 1}<input maxLength={100} value={stop.city} onChange={(event) => setRouteStops((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, city: event.target.value } : item))} placeholder={index === 0 ? 'e.g. Pretoria' : `Optional stop ${index + 1}`} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm dark:border-gray-700 dark:bg-gray-800" /></label><label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">Fare (R)<input type="number" min="1" step="0.01" value={stop.pricePerSeat} onChange={(event) => setRouteStops((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, pricePerSeat: event.target.value } : item))} disabled={!stop.city.trim()} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800" /></label></div>)}</div>
+              {normalizeRouteStopsList(routeStops).filter((stop) => stop.pricePerSeat !== null).length === 0 ? (
+                <div className="mt-3">
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                    Direct route fare to {destinationCity.trim() || shuttle.destinationCity || 'destination'} (ZAR)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-sm font-bold text-gray-400">R</span>
+                    <input
+                      type="number"
+                      min="10"
+                      max="5000"
+                      value={pricePerSeat}
+                      onChange={(e) => setPricePerSeat(e.target.value)}
+                      className="w-full pl-8 pr-3 py-2 text-sm font-bold rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-teal-500"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-2.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                  Route pricing uses your pitstop fares above (destination fare: R{deriveRoutePricePerSeat(routeStops, destinationCity.trim() || shuttle.destinationCity, pricePerSeat)}).
+                </p>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <ShuttleDestinationPicker value={originCoordinates} onChange={setOriginCoordinates} destinationName={originCity || 'route starting city'} />
               <ShuttleDestinationPicker value={destinationCoordinates} onChange={setDestinationCoordinates} destinationName={destinationCity || 'destination city'} />
             </div>
 
-            {/* Pickup Station & Price per Seat */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                  Pickup Coverage Area
-                </label>
-                <input
-                  type="text"
-                  value={pickupStation}
-                  onChange={(e) => setPickupStation(e.target.value)}
-                  placeholder={`House-to-house near ${originCity || 'the starting city'}`}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                  Price per Seat (ZAR)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-sm font-bold text-gray-400">R</span>
-                  <input
-                    type="number"
-                    min="10"
-                    max="5000"
-                    value={pricePerSeat}
-                    onChange={(e) => setPricePerSeat(e.target.value)}
-                    className="w-full pl-8 pr-3 py-2 text-sm font-bold rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
-              </div>
+            {/* Pickup Coverage Area */}
+            <div className="pt-1">
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                Pickup Coverage Area
+              </label>
+              <input
+                type="text"
+                value={pickupStation}
+                onChange={(e) => setPickupStation(e.target.value)}
+                placeholder={`House-to-house near ${originCity || 'the starting city'}`}
+                className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-teal-500"
+              />
             </div>
           </div>
 

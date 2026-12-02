@@ -11,7 +11,9 @@ import User from '../models/user.model.js';
 import Notification from '../models/notification.model.js';
 import Withdrawal from '../models/withdrawal.model.js';
 import PaymentIntent from '../models/paymentIntent.model.js';
+import ShuttleBooking from '../models/shuttleBooking.model.js';
 import { generatePayfastData, isValidPayfastItn } from '../utils/payfast.js';
+import { emitUserShuttleEvent } from '../utils/shuttleRealtime.js';
 
 const router = express.Router();
 
@@ -74,7 +76,13 @@ router.post('/escrow', verifyToken, async (req, res) => {
     if (!item) return res.status(404).json({ success: false, message: 'Item not found.' });
 
     const providerId = item.userRef || item.creator;
-    const itemPrice = Number(item.regularPrice ?? item.price);
+    const basePrice = Number(item.regularPrice ?? item.price);
+    const hasOffer = itemType === 'listing' && item.offer && Number(item.discountPrice) > 0 && Number(item.discountPrice) < basePrice;
+    const unitPrice = hasOffer ? Number(item.discountPrice) : basePrice;
+    const requestedQty = parseInt(req.body?.quantity, 10);
+    const supportsDurationQty = itemType === 'listing' && !['rent', 'rent-long', 'rent-short', 'sale'].includes(item.type) && item.pricePeriod !== 'month';
+    const quantity = supportsDurationQty && Number.isFinite(requestedQty) ? Math.min(90, Math.max(1, requestedQty)) : 1;
+    const itemPrice = Number((unitPrice * quantity).toFixed(2));
     if (!providerId || !Number.isFinite(itemPrice) || itemPrice < 5) {
       return res.status(400).json({ success: false, message: 'This item cannot be purchased.' });
     }
@@ -178,6 +186,42 @@ router.post('/itn', async (req, res) => {
         listing.isPromoted = true;
         listing.promotionPackage = promotionPackage;
         await listing.save();
+      } else if (paymentId.startsWith('shuttle-')) {
+        const shuttleBookingId = paymentId.slice('shuttle-'.length);
+        const shuttleBooking = await ShuttleBooking.findById(shuttleBookingId).populate('shuttleRef');
+        if (!shuttleBooking) return res.status(404).send('Shuttle booking not found');
+        if (shuttleBooking.status === 'paid') return res.status(200).send('OK');
+        if (Number(itnData.amount_gross) !== Number(shuttleBooking.totalPrice)) {
+          return res.status(400).send('Unexpected shuttle payment amount');
+        }
+
+        shuttleBooking.status = 'paid';
+        shuttleBooking.paidAt = new Date();
+        shuttleBooking.paymentMethod = 'PayFast Card / Instant EFT';
+        await shuttleBooking.save();
+
+        await Promise.all([
+          Notification.create({
+            userId: shuttleBooking.passengerRef,
+            type: 'shuttle',
+            title: '🎉 Payment Confirmed via PayFast!',
+            message: `Your payment of R${shuttleBooking.totalPrice} for ${shuttleBooking.shuttleRef?.originCity || ''} → ${shuttleBooking.shuttleRef?.destinationCity || ''} succeeded. Ticket ${shuttleBooking.ticketCode} is active!`,
+            data: { bookingId: shuttleBooking._id, shuttleId: shuttleBooking.shuttleRef?._id, ticketCode: shuttleBooking.ticketCode, route: '/shuttles?tab=my-tickets' },
+          }),
+          Notification.create({
+            userId: shuttleBooking.driverRef,
+            type: 'shuttle',
+            title: '✅ Passenger Paid Online',
+            message: `${shuttleBooking.passengerName} paid R${shuttleBooking.totalPrice} via PayFast for ticket ${shuttleBooking.ticketCode}. Seat confirmed.`,
+            data: { bookingId: shuttleBooking._id, shuttleId: shuttleBooking.shuttleRef?._id, route: `/shuttles?tab=driver-desk&bookingId=${shuttleBooking._id}` },
+          }),
+        ]).catch(() => {});
+
+        emitUserShuttleEvent([shuttleBooking.passengerRef, shuttleBooking.driverRef], 'booking:updated', {
+          bookingId: String(shuttleBooking._id),
+          shuttleId: String(shuttleBooking.shuttleRef?._id || shuttleBooking.shuttleRef),
+          status: 'paid',
+        });
       }
     }
 

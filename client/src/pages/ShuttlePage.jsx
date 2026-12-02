@@ -17,11 +17,13 @@ import {
   Sparkles,
   CheckCircle2,
   Phone,
-  Truck
+  Truck,
+  Power
 } from 'lucide-react';
 import { useSelector } from 'react-redux';
 import axios from 'axios';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
+import { subscribeAuthenticatedSse, subscribePublicSse } from '../utils/sseClient';
 import ShuttleMap from '../components/shuttle/ShuttleMap';
 import UberDriverCard from '../components/shuttle/UberDriverCard';
 import PickupRequestSheet from '../components/shuttle/PickupRequestSheet';
@@ -43,6 +45,8 @@ const POPULAR_CORRIDORS = [
   { label: 'JHB ➔ Nelspruit', serviceType: 'interprovincial', origin: 'Johannesburg', dest: 'Mbombela' },
   { label: 'Polokwane Local', serviceType: 'local', origin: 'Polokwane', dest: '' },
 ];
+
+let driverStatusEndpointSupported = true;
 
 const hasExplicitShuttleSchedule = (shuttle) => {
   if (!shuttle?.departureDate) return false;
@@ -90,92 +94,6 @@ const movingDistanceKm = (first, second) => {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
-const SPOTTED_MOKOPANE_SHUTTLES = [
-  {
-    _id: 'spotted-mok-pta',
-    title: 'Mokopane ⇄ Pretoria Live Shuttle',
-    originCity: 'Mokopane',
-    destinationCity: 'Pretoria',
-    departureDate: new Date().toISOString(),
-    departureTime: '14:30',
-    currentCoordinates: { lat: -24.1944, lng: 29.0097, isLive: true, address: 'Mokopane Taxi Rank' },
-    pricePerSeat: 180,
-    availableSeats: 5,
-    totalSeats: 14,
-    currentStatus: 'boarding',
-    isSpotted: true,
-    carType: 'Toyota Quantum',
-    driverName: 'Sello M.',
-  },
-  {
-    _id: 'spotted-mok-plk',
-    title: 'Mokopane ⇄ Polokwane Express',
-    originCity: 'Mokopane',
-    destinationCity: 'Polokwane',
-    departureDate: new Date().toISOString(),
-    departureTime: '15:15',
-    currentCoordinates: { lat: -24.1780, lng: 29.0220, isLive: true, address: 'N1 Northbound Mokopane' },
-    pricePerSeat: 65,
-    availableSeats: 3,
-    totalSeats: 14,
-    currentStatus: 'en_route',
-    isSpotted: true,
-    carType: 'Toyota Quantum',
-    driverName: 'Kagiso T.',
-  },
-  {
-    _id: 'spotted-mok-jhb',
-    title: 'Mokopane ⇄ Johannesburg Direct',
-    originCity: 'Mokopane',
-    destinationCity: 'Johannesburg',
-    departureDate: new Date().toISOString(),
-    departureTime: '16:00',
-    currentCoordinates: { lat: -24.2080, lng: 28.9980, isLive: true, address: 'Mokopane Central' },
-    pricePerSeat: 220,
-    availableSeats: 7,
-    totalSeats: 15,
-    currentStatus: 'boarding',
-    isSpotted: true,
-    carType: 'Mercedes Sprinter',
-    driverName: 'Thabo N.',
-  },
-];
-
-const SPOTTED_GENERAL_SHUTTLES = [
-  {
-    _id: 'spotted-jhb-pta',
-    title: 'Johannesburg ⇄ Pretoria Express',
-    originCity: 'Johannesburg',
-    destinationCity: 'Pretoria',
-    departureDate: new Date().toISOString(),
-    departureTime: '14:00',
-    currentCoordinates: { lat: -26.2041, lng: 28.0473, isLive: true, address: 'Park Station' },
-    pricePerSeat: 95,
-    availableSeats: 4,
-    totalSeats: 14,
-    currentStatus: 'boarding',
-    isSpotted: true,
-    carType: 'Toyota Quantum',
-    driverName: 'Johannesburg Shuttle',
-  },
-  {
-    _id: 'spotted-pta-plk',
-    title: 'Pretoria ⇄ Polokwane via Mokopane',
-    originCity: 'Pretoria',
-    destinationCity: 'Polokwane',
-    departureDate: new Date().toISOString(),
-    departureTime: '15:00',
-    currentCoordinates: { lat: -25.7479, lng: 28.2293, isLive: true, address: 'Bosman Station' },
-    pricePerSeat: 210,
-    availableSeats: 6,
-    totalSeats: 14,
-    currentStatus: 'en_route',
-    isSpotted: true,
-    carType: 'Toyota Quantum',
-    driverName: 'Limpopo Liner',
-  },
-];
-
 const normalizeCityQuery = (raw) => {
   const val = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!val) return '';
@@ -205,7 +123,7 @@ const parseShuttleSearchQuery = (qParam) => {
 
 const ShuttlePage = () => {
   const { currentUser } = useSelector((state) => state.user);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   // Search and filter states with URL params support (e.g. ?q=Pretoria+to+Mokopane)
   const initialQ = searchParams.get('q') || searchParams.get('searchTerm') || '';
@@ -233,6 +151,7 @@ const ShuttlePage = () => {
   const [selectedShuttleForBooking, setSelectedShuttleForBooking] = useState(null);
   const [shuttleForScheduleModal, setShuttleForScheduleModal] = useState(null);
   const [highlightedShuttle, setHighlightedShuttle] = useState(null);
+  const [routeMetrics, setRouteMetrics] = useState(null);
   const [isCardOpen, setIsCardOpen] = useState(false);
   const [selectedMapVehicleType, setSelectedMapVehicleType] = useState(() => (
     searchParams.get('vehicleType') === 'moving' ? 'moving' : 'shuttle'
@@ -293,12 +212,6 @@ const ShuttlePage = () => {
   const availableShuttles = shuttles.filter((shuttle) => (
     hasExplicitShuttleSchedule(shuttle) && !hasShuttleDeparturePassed(shuttle, mapClock)
   ));
-  // User requested: "Please show the result of the cars, even if there's no car, like no shuttle available."
-  const effectiveAvailableShuttles = useMemo(() => {
-    if (availableShuttles.length > 0) return availableShuttles;
-    const isMokopaneQuery = /mokopane|muko\s*pane|mukopane|mkwapane|muko/i.test(`${searchTerm} ${originFilter} ${destFilter}`);
-    return isMokopaneQuery ? SPOTTED_MOKOPANE_SHUTTLES : SPOTTED_GENERAL_SHUTTLES;
-  }, [availableShuttles, searchTerm, originFilter, destFilter]);
 
   const mapMovingVehicles = movingVehicles.map((vehicle) => {
     const trackedVehicle = movingTracking?.request?.vehicleRef;
@@ -309,7 +222,7 @@ const ShuttlePage = () => {
   if (trackedVehicle && !mapMovingVehicles.some((vehicle) => String(vehicle._id) === String(trackedVehicle._id))) {
     mapMovingVehicles.push({ ...trackedVehicle, vehicleCategory: 'moving', bookingStatus: 'booked', ...(movingTracking.liveCoordinates ? { currentCoordinates: movingTracking.liveCoordinates } : {}) });
   }
-  const mapVehicles = [...effectiveAvailableShuttles, ...mapMovingVehicles];
+  const mapVehicles = [...availableShuttles, ...mapMovingVehicles];
   const visibleMapVehicles = mapVehicles.filter((vehicle) => (
     vehicle.vehicleCategory === 'moving' ? selectedMapVehicleType === 'moving' : selectedMapVehicleType === 'shuttle'
   ));
@@ -327,24 +240,30 @@ const ShuttlePage = () => {
     return visibleMapVehicles.filter((vehicle) => {
       const vOrigin = normalizeCityQuery(vehicle.originCity);
       const vDest = normalizeCityQuery(vehicle.destinationCity);
+      const vStops = (Array.isArray(vehicle.routeStops) ? vehicle.routeStops : [])
+        .map((stop) => normalizeCityQuery(typeof stop === 'string' ? stop : stop?.city))
+        .filter(Boolean)
+        .join(' ');
+      const vDestAndStops = `${vDest} ${vStops}`.trim();
       const vText = [
         vOrigin,
-        vDest,
+        vDestAndStops,
         String(vehicle.title || '').toLowerCase(),
         String(vehicle.currentCoordinates?.address || '').toLowerCase(),
       ].join(' ');
 
       if (normOrigin && normDest) {
         return (
-          (vOrigin.includes(normOrigin) && vDest.includes(normDest)) ||
-          (vOrigin.includes(normDest) && vDest.includes(normOrigin))
+          (vOrigin.includes(normOrigin) && vDestAndStops.includes(normDest)) ||
+          (vOrigin.includes(normDest) && vDestAndStops.includes(normOrigin)) ||
+          (vText.includes(normOrigin) && vText.includes(normDest))
         );
       }
       if (normOrigin) {
-        return vOrigin.includes(normOrigin) || vDest.includes(normOrigin) || vText.includes(normOrigin);
+        return vOrigin.includes(normOrigin) || vDestAndStops.includes(normOrigin) || vText.includes(normOrigin);
       }
       if (normDest) {
-        return vDest.includes(normDest) || vOrigin.includes(normDest) || vText.includes(normDest);
+        return vDestAndStops.includes(normDest) || vOrigin.includes(normDest) || vText.includes(normDest);
       }
       if (normSearch) {
         const tokens = normSearch
@@ -398,6 +317,8 @@ const ShuttlePage = () => {
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
   const [myDriverShuttles, setMyDriverShuttles] = useState([]);
   const [driverMovingRequests, setDriverMovingRequests] = useState([]);
+  const [driverOnline, setDriverOnline] = useState(true);
+  const [driverStatusBusy, setDriverStatusBusy] = useState(false);
   const [driverGpsStatus, setDriverGpsStatus] = useState('');
   const driverMovingVehicleIds = [...new Set(driverMovingRequests
     .filter((request) => ['accepted', 'in_progress'].includes(request.status))
@@ -419,8 +340,8 @@ const ShuttlePage = () => {
   }, []);
 
   useEffect(() => {
-    if (selectedMapVehicleType !== 'moving') return;
-    if (!userLocation || !Number.isFinite(Number(userLocation.lat)) || !Number.isFinite(Number(userLocation.lng))) return;
+    if (selectedMapVehicleType !== 'moving') return undefined;
+    if (!userLocation || !Number.isFinite(Number(userLocation.lat)) || !Number.isFinite(Number(userLocation.lng))) return undefined;
     let cancelled = false;
     let endpointSupported = true;
 
@@ -437,12 +358,16 @@ const ShuttlePage = () => {
     };
 
     loadNearbyMovingVehicles();
-    const refreshInterval = window.setInterval(loadNearbyMovingVehicles, 30000);
-    return () => { cancelled = true; window.clearInterval(refreshInterval); };
+    const unsubscribe = subscribePublicSse('/api/shuttles/stream', {
+      'moving:updated': loadNearbyMovingVehicles,
+    }, {
+      fallbackPoll: loadNearbyMovingVehicles,
+      fallbackIntervalMs: 30000,
+    });
+    return () => { cancelled = true; unsubscribe(); };
   }, [selectedMapVehicleType, userLocation?.lat, userLocation?.lng]);
 
-  // Show a confirmed customer's truck live location on their map. The endpoint
-  // is private to the requester/driver and only returns fresh coordinates.
+  // Show a confirmed customer's truck live location on their map via SSE real-time updates.
   useEffect(() => {
     if (!currentUser) {
       setMovingTracking(null);
@@ -468,8 +393,23 @@ const ShuttlePage = () => {
       }
     };
     refreshTracking();
-    const timer = window.setInterval(refreshTracking, 5000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    const unsubscribe = subscribeAuthenticatedSse('/api/shuttle-bookings/stream', {
+      'moving:location': (payload) => {
+        if (cancelled) return;
+        if (payload?.liveCoordinates) {
+          setMovingTracking((prev) => (prev?.request && String(prev.request._id) === String(payload.requestId)
+            ? { ...prev, liveCoordinates: payload.liveCoordinates }
+            : prev));
+        } else {
+          refreshTracking();
+        }
+      },
+      'moving:updated': refreshTracking,
+    }, {
+      fallbackPoll: refreshTracking,
+      fallbackIntervalMs: 25000,
+    });
+    return () => { cancelled = true; unsubscribe(); };
   }, [currentUser?._id, userLocation?.lat, userLocation?.lng]);
 
   useEffect(() => {
@@ -526,6 +466,8 @@ const ShuttlePage = () => {
     movingArrivalAlertedRef.current = String(requestId);
     setMovingArrival({ requestId, driver: movingTracking.request.vehicleRef?.driverName || 'Your driver' });
     try {
+      const hasUserActivation = navigator.userActivation ? navigator.userActivation.hasBeenActive : true;
+      if (!hasUserActivation) return;
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         const context = new AudioCtx();
@@ -541,7 +483,9 @@ const ShuttlePage = () => {
         });
       }
       if (navigator.vibrate) navigator.vibrate([180, 90, 180, 90, 260]);
-    } catch {}
+    } catch {
+      // AudioContext/vibrate may be blocked before user gesture
+    }
   }, [movingTracking?.request?._id, movingTracking?.liveCoordinates?.lat, movingTracking?.liveCoordinates?.lng, movingTracking?.pickupCoordinates?.lat, movingTracking?.pickupCoordinates?.lng]);
 
   // When a customer has an accepted moving request, share their current pickup
@@ -608,19 +552,83 @@ const ShuttlePage = () => {
     }
   };
 
-  // Keep active trips tracked when the schedule modal is closed. Browser GPS
-  // requires this page to remain open and location permission to stay enabled.
+  // Keep active driver trips synced via SSE and load initial Driver Online/Offline status.
   useEffect(() => {
     if (!canOfferTransport) return undefined;
+    let cancelled = false;
     fetchMyDriverShuttles();
-    const refreshId = window.setInterval(fetchMyDriverShuttles, 30000);
-    return () => window.clearInterval(refreshId);
+    if (driverStatusEndpointSupported) {
+      axios.get(resolveApiUrl('/api/shuttles/driver-status'), {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      }).then((res) => {
+        if (!cancelled && typeof res.data?.online === 'boolean') {
+          setDriverOnline(res.data.online);
+        }
+      }).catch((err) => {
+        if (err?.response?.status === 404) {
+          driverStatusEndpointSupported = false;
+        }
+      });
+    }
+
+    const unsubscribe = subscribeAuthenticatedSse('/api/shuttle-bookings/stream', {
+      'booking:updated': fetchMyDriverShuttles,
+      'driver:status': (payload) => {
+        if (!cancelled && typeof payload?.online === 'boolean') setDriverOnline(payload.online);
+      },
+    }, {
+      fallbackPoll: fetchMyDriverShuttles,
+      fallbackIntervalMs: 30000,
+    });
+    const unsubscribePublic = subscribePublicSse('/api/shuttles/stream', {
+      'shuttle:updated': fetchMyDriverShuttles,
+      'shuttle:created': fetchMyDriverShuttles,
+      'shuttle:deleted': fetchMyDriverShuttles,
+    }, {
+      fallbackPoll: fetchMyDriverShuttles,
+      fallbackIntervalMs: 30000,
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      unsubscribePublic();
+    };
   }, [canOfferTransport]);
+
+  const handleToggleDriverOnline = async () => {
+    if (!canOfferTransport || driverStatusBusy) return;
+    const nextOnline = !driverOnline;
+    setDriverStatusBusy(true);
+    try {
+      const res = await axios.put(
+        resolveApiUrl('/api/shuttles/driver-status'),
+        { online: nextOnline },
+        { headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` } }
+      );
+      if (res.data?.success) {
+        driverStatusEndpointSupported = true;
+        setDriverOnline(Boolean(res.data.online));
+        setDriverGpsStatus(res.data.online ? '' : 'Offline · GPS paused');
+        fetchShuttles();
+        fetchMyDriverShuttles();
+      }
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        driverStatusEndpointSupported = false;
+        setDriverGpsStatus('Live driver toggle awaits backend deploy');
+      } else {
+        setDriverGpsStatus('Could not update Online/Offline status');
+      }
+    } finally {
+      setDriverStatusBusy(false);
+    }
+  };
 
   useEffect(() => {
     const activeTrips = myDriverShuttles.filter((shuttle) => shuttle.currentStatus === 'en_route' && shuttle.vehicleCategory !== 'moving');
-    if (!activeTrips.length) {
-      setDriverGpsStatus('');
+    if (!driverOnline || !activeTrips.length) {
+      if (!driverOnline) setDriverGpsStatus('Offline · GPS paused');
+      else setDriverGpsStatus('');
       return undefined;
     }
     if (!navigator.geolocation) {
@@ -650,7 +658,7 @@ const ShuttlePage = () => {
       setDriverGpsStatus(gpsError.code === 1 ? 'Allow location access to share GPS' : 'Phone GPS signal unavailable');
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [myDriverShuttles]);
+  }, [myDriverShuttles, driverOnline]);
 
   useEffect(() => {
     if (!canOfferTransport) {
@@ -669,8 +677,14 @@ const ShuttlePage = () => {
       }
     };
     refreshMovingRequests();
-    const timer = window.setInterval(refreshMovingRequests, 10000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    const unsubscribe = subscribeAuthenticatedSse('/api/shuttle-bookings/stream', {
+      'moving:updated': refreshMovingRequests,
+      'moving:pickup-location': refreshMovingRequests,
+    }, {
+      fallbackPoll: refreshMovingRequests,
+      fallbackIntervalMs: 25000,
+    });
+    return () => { cancelled = true; unsubscribe(); };
   }, [canOfferTransport]);
 
   // Share the driver's position only while they have an accepted/in-progress
@@ -734,7 +748,7 @@ const ShuttlePage = () => {
     }
   }, [showDriverDeskModal]);
 
-  const fetchShuttles = async () => {
+  const fetchShuttles = async (overrideFilters = null) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setError('No internet connection. Connect to load current shuttle listings.');
       setLoading(false);
@@ -743,11 +757,16 @@ const ShuttlePage = () => {
     setLoading(true);
     setError(null);
     try {
+      const effectiveService = overrideFilters?.serviceType ?? serviceType;
+      const effectiveOrigin = overrideFilters?.origin !== undefined ? overrideFilters.origin : originFilter;
+      const effectiveDest = overrideFilters?.dest !== undefined ? overrideFilters.dest : destFilter;
+      const effectiveSearch = overrideFilters?.search !== undefined ? overrideFilters.search : searchTerm;
+
       const params = {};
-      if (serviceType !== 'all') params.serviceType = serviceType;
-      if (originFilter.trim()) params.originCity = originFilter.trim();
-      if (destFilter.trim()) params.destinationCity = destFilter.trim();
-      if (searchTerm.trim()) params.searchTerm = searchTerm.trim();
+      if (effectiveService !== 'all') params.serviceType = effectiveService;
+      if (effectiveOrigin.trim()) params.originCity = effectiveOrigin.trim();
+      if (effectiveDest.trim()) params.destinationCity = effectiveDest.trim();
+      if (effectiveSearch.trim()) params.searchTerm = effectiveSearch.trim();
 
       const res = await axios.get(resolveApiUrl('/api/shuttles/get'), { params });
       if (!res.data?.success) throw new Error(res.data?.message || 'Could not load shuttle listings.');
@@ -785,6 +804,16 @@ const ShuttlePage = () => {
     fetchShuttles();
   };
 
+  const handleClearRouteSearch = () => {
+    setOriginFilter('');
+    setDestFilter('');
+    setSearchTerm('');
+    setIsCardOpen(false);
+    setHighlightedShuttle(null);
+    setSearchParams({}, { replace: true });
+    fetchShuttles({ origin: '', dest: '', search: '' });
+  };
+
   const handleSwapRoute = () => {
     const temp = originFilter;
     setOriginFilter(destFilter);
@@ -797,9 +826,12 @@ const ShuttlePage = () => {
     setDestFilter(corridor.dest);
     setSearchTerm('');
     setShowSearchModal(false);
-    setTimeout(() => {
-      fetchShuttles();
-    }, 50);
+    fetchShuttles({
+      serviceType: corridor.serviceType,
+      origin: corridor.origin,
+      dest: corridor.dest,
+      search: '',
+    });
   };
 
   // Live GPS poll callback — called by ShuttleMap every 10s when drivers broadcast
@@ -830,6 +862,8 @@ const ShuttlePage = () => {
   // Web Audio Proximity Alert Chime (880Hz ➔ 1174Hz sine chime) + Haptics
   const playTripAlertChime = useCallback(() => {
     try {
+      const hasUserActivation = navigator.userActivation ? navigator.userActivation.hasBeenActive : true;
+      if (!hasUserActivation) return;
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
@@ -847,7 +881,9 @@ const ShuttlePage = () => {
       if (navigator.vibrate) {
         navigator.vibrate([250, 100, 250]);
       }
-    } catch (e) {}
+    } catch {
+      // AudioContext/vibrate may be blocked before user gesture
+    }
   }, []);
 
   // 2km Proximity Alert Callback from map
@@ -915,6 +951,23 @@ const ShuttlePage = () => {
               <span className="hidden md:inline">My Passes</span>
             </button>
 
+            {canOfferTransport && (
+              <button
+                type="button"
+                onClick={handleToggleDriverOnline}
+                disabled={driverStatusBusy}
+                aria-pressed={driverOnline}
+                className={`flex h-12 shrink-0 snap-start items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold transition shadow-sm sm:h-auto sm:rounded-full sm:px-3 sm:py-1.5 disabled:opacity-60 ${
+                  driverOnline
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
+                }`}
+                title={driverOnline ? 'Available for new transport work — tap to pause' : 'Unavailable for new transport work — tap to become available'}
+              >
+                <Power className="h-4 w-4 shrink-0" />
+                <span>{driverStatusBusy ? 'Saving…' : driverOnline ? 'Available' : 'Paused'}</span>
+              </button>
+            )}
             {canOfferTransport && (myDriverShuttles.some((shuttle) => shuttle.currentStatus === 'en_route' && shuttle.vehicleCategory !== 'moving') || driverMovingRequests.some((request) => ['accepted', 'in_progress'].includes(request.status))) && (
               <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800 dark:bg-blue-950/40 dark:text-blue-200" title="Location updates require this page to stay open and phone location permission">
               <MapPin className="h-5 w-5 shrink-0" /><span className="hidden md:inline">{driverGpsStatus || 'Starting GPS…'}</span>
@@ -942,18 +995,48 @@ const ShuttlePage = () => {
 
       {/* ── Main Uber Layout: 100% Full Width Map Edge-to-Edge with 100% Bottom Card ── */}
       <main className="flex-1 w-full h-full relative overflow-hidden flex flex-col">
+        {hasActiveRouteSearch && (
+          <div className="pointer-events-none absolute left-3 right-20 top-3 z-[1050] flex justify-start sm:left-4">
+            <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-yellow-400/80 bg-gray-950/90 px-3 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur">
+              <Search className="h-3.5 w-3.5 shrink-0 text-yellow-400" />
+              <span className="truncate">
+                {originFilter && destFilter
+                  ? `${originFilter} → ${destFilter}`
+                  : originFilter || destFilter || searchTerm}
+              </span>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                matchedShuttles.length > 0
+                  ? 'bg-yellow-400 text-black'
+                  : 'bg-gray-700 text-gray-200'
+              }`}>
+                {matchedShuttles.length > 0 ? `${matchedShuttles.length} spotted` : 'No exact match'}
+              </span>
+              <button
+                type="button"
+                onClick={handleClearRouteSearch}
+                aria-label="Clear shuttle search"
+                title="Clear search"
+                className="ml-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        )}
         {mapControlsVisible && <div aria-label="Filter map vehicles" className="absolute bottom-[5.25rem] left-1/2 z-[1100] flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-gray-200 bg-white/95 p-0.5 shadow-lg backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
           <span className="hidden px-1.5 text-[9px] font-semibold text-gray-500 sm:inline">Show</span>
           <button type="button" aria-pressed={selectedMapVehicleType === 'shuttle'} onClick={() => setSelectedMapVehicleType('shuttle')} className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${selectedMapVehicleType === 'shuttle' ? 'bg-teal-700 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}><Bus className="mr-1 inline h-3 w-3" />Shuttle</button>
           <button type="button" aria-pressed={selectedMapVehicleType === 'moving'} onClick={() => setSelectedMapVehicleType('moving')} className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${selectedMapVehicleType === 'moving' ? 'bg-amber-500 text-gray-950' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}><Truck className="mr-1 inline h-3 w-3" />Moving delivery</button>
         </div>}
-        {(loading || error || (!visibleMapVehicles.length && !loading)) && <div className="pointer-events-none absolute left-3 right-20 top-3 z-20 flex justify-center sm:left-3 sm:right-20 sm:top-16">
+        {(loading || error || (!visibleMapVehicles.length && !loading) || (hasActiveRouteSearch && matchedShuttles.length === 0 && !loading && visibleMapVehicles.length > 0)) && <div className="pointer-events-none absolute left-3 right-20 top-3 z-20 flex justify-center sm:left-3 sm:right-20 sm:top-16">
           <div role={error ? 'alert' : 'status'} className="pointer-events-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 text-center shadow-lg backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
             {loading ? <p className="text-sm text-slate-600 dark:text-slate-300">Loading available transport…</p>
               : error ? <><p className="text-sm font-medium text-rose-700 dark:text-rose-300">{error}</p><button type="button" onClick={fetchShuttles} className="mt-2 text-xs font-bold text-teal-700 underline dark:text-teal-300">Try again</button></>
+                : hasActiveRouteSearch && matchedShuttles.length === 0
+                  ? <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No shuttle available for this route.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">No live drivers matched {originFilter && destFilter ? `${originFilter} → ${destFilter}` : originFilter || destFilter || searchTerm}.</p><div className="mt-3 flex flex-wrap items-center justify-center gap-2"><button type="button" onClick={handleClearRouteSearch} className="rounded-full bg-teal-700 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-teal-800">Show all vehicles</button><button type="button" onClick={() => setShowSearchModal(true)} className="rounded-full border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Search another route</button></div></>
                 : selectedMapVehicleType === 'moving'
                   ? <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No approved moving vehicles within 300 km.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Allow location access and make sure your phone GPS is on, or check again later.</p></>
-                  : <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No upcoming shuttle departures are available.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Only routes with a departure date and time appear here.</p><div className="mt-3 flex flex-wrap items-center justify-center gap-2"><button type="button" onClick={() => setShowSearchModal(true)} className="rounded-full border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Search routes</button>{canOfferTransport && <button type="button" onClick={() => { setProviderIntent('shuttle'); setShowDriverVerificationGate(true); }} className="rounded-full bg-amber-400 px-3 py-2 text-xs font-bold text-gray-950 transition hover:bg-amber-300">Add a shuttle route</button>}</div></>}
+                  : <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No shuttle available right now.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Only active online drivers with an upcoming departure appear here.</p><div className="mt-3 flex flex-wrap items-center justify-center gap-2"><button type="button" onClick={() => setShowSearchModal(true)} className="rounded-full border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Search routes</button>{canOfferTransport && <button type="button" onClick={() => { setProviderIntent('shuttle'); setShowDriverVerificationGate(true); }} className="rounded-full bg-amber-400 px-3 py-2 text-xs font-bold text-gray-950 transition hover:bg-amber-300">Add a shuttle route</button>}</div></>}
           </div>
         </div>}
         {/* ── 2km Trip Proximity Alert Banner ── */}
@@ -1037,6 +1120,7 @@ const ShuttlePage = () => {
               if (!shuttle?.vehicleCategory) setSelectedShuttleForBooking(shuttle);
             }}
             onLiveRefresh={handleLiveRefresh}
+            onRouteMetrics={setRouteMetrics}
             userLocation={userLocation}
             movingTracking={movingTracking}
             onUserLocationChange={(loc) => setUserLocation(loc)}
@@ -1068,17 +1152,14 @@ const ShuttlePage = () => {
                 key={highlightedShuttle._id}
                 shuttle={highlightedShuttle}
                 allShuttles={matchedShuttles.length > 0 ? matchedShuttles : visibleMapVehicles}
+                routeMetrics={routeMetrics}
                 onSelectShuttle={handleSelectShuttle}
                 onRequestPickup={(s) => setSelectedShuttleForBooking(s)}
                 currentUser={currentUser}
                 userLocation={userLocation}
-                onUpdateSchedule={(shuttle) => {
-                  setShuttleForScheduleModal(shuttle);
+                onOpenDriverWorkspace={() => {
                   setIsCardOpen(false);
-                }}
-                onTripFinished={() => {
-                  fetchShuttles();
-                  fetchMyDriverShuttles();
+                  setShowDriverDeskModal(true);
                 }}
                 onClose={() => setIsCardOpen(false)}
               />

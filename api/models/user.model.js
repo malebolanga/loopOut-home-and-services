@@ -59,6 +59,12 @@ const userSchema = new mongoose.Schema({
         serviceTypes: [{ type: String }],
         updatedAt: { type: Date },
     },
+    foodCourierStatus: {
+        available: { type: Boolean, default: false },
+        vehicleType: { type: String, default: '' },
+        plateNumber: { type: String, default: '' },
+        updatedAt: { type: Date, default: null },
+    },
     bio: {
         type: String,
         default: "",

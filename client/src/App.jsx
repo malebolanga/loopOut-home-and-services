@@ -507,6 +507,7 @@ function AppContent() {
     '/settings',
     '/notifications',
     '/my-orders',
+    '/my-food-orders',
     '/food-orders',
     '/my-loopout',
     '/messages',
@@ -553,6 +554,7 @@ function AppContent() {
     '/gigs',
     '/neighborhood-gigs',
     '/my-orders',
+    '/my-food-orders',
     '/food-orders',
     '/my-loopout',
     '/messages',
@@ -569,13 +571,14 @@ function AppContent() {
   const isCreateListingPage = location.pathname.includes('create-listing');
   // Hide header on /:userId/listings and /:userId/list (dynamic user listing pages)
   const isUserListingsPage = /^\/[a-f0-9]{24}\/(listings|list)(\/.*)?$/.test(location.pathname);
+  const isUserProfilePage = location.pathname.startsWith('/user/') || location.pathname.startsWith('/user-profile/');
   const isFoodPage = location.pathname.startsWith('/food') || location.pathname.startsWith('/lunch');
   const isInboxPage = location.pathname.startsWith('/messages') || location.pathname.startsWith('/inbox');
   const isAdminPage = location.pathname.startsWith('/admin');
   const isShuttlePage = location.pathname.startsWith('/shuttle') || location.pathname.startsWith('/transport');
   const isMyLoopOutPage = location.pathname === '/my-loopout';
   const isHomePage = location.pathname === '/';
-  const hideHeader = hideHeaderPaths.includes(location.pathname) || isSpecializedPage || isStoragePage || isCreateListingPage || isUserListingsPage || isFoodPage || isInboxPage || isAdminPage || isShuttlePage;
+  const hideHeader = hideHeaderPaths.includes(location.pathname) || isSpecializedPage || isStoragePage || isCreateListingPage || isUserListingsPage || isUserProfilePage || isFoodPage || isInboxPage || isAdminPage || isShuttlePage;
   // Footer carries required legal links (Privacy, Terms) — keep it reachable
   // even on specialized detail pages, which only suppress the top Header.
   const isListingsPage = location.pathname.startsWith('/listings') || isUserListingsPage;

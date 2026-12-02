@@ -31,6 +31,7 @@ describe('Auth API', () => {
     password: 'TestPassword123!',
     phone: '+27123456789',
     location: 'Cape Town, South Africa',
+    offeringType: 'viewer',
     acceptedTerms: true,
   };
 

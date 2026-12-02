@@ -354,7 +354,7 @@ h3 {
     border-radius: 10px;
     border: 1px solid #e5e7eb;
     /* Light gray */
-    font-family: 'Inter', sans-serif;
+    font-family: inherit;
     font-size: 14px;
     color: #374151;
     /* Dark gray */
@@ -446,10 +446,6 @@ h3 {
     --airbnb-light-gray: #EBEBEB;
 }
 
-body {
-    font-family: 'Airbnb Cereal App', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-}
-
 .bg-airbnb-red {
     background-color: var(--airbnb-red);
 }
@@ -518,7 +514,7 @@ body {
 /* styles/loader.css */
 
 .loupe-loader {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    font-family: inherit;
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
@@ -888,13 +884,6 @@ body {
 
 
 /* --- ListingDetails.scss Styling Principles --- */
-
-// Basic Resets / Global styles (if not using a full reset like Tailwind's base)
-body {
-    font-family: 'Inter', sans-serif; // Or 'Roboto', 'Open Sans', etc.
-    color: #333; // Darker gray for primary text
-    background-color: #f8f9fa; // Light background
-}
 
 // Swiper Customizations
 .main-swiper {

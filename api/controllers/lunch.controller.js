@@ -7,12 +7,105 @@ import TableBooking from '../models/tableBooking.model.js';
 import Notification from '../models/notification.model.js';
 
 const ORDER_STATUSES = ['Pending', 'Preparing', 'Ready for Collection', 'Completed', 'Cancelled'];
+const ACTIVE_COURIER_STATUSES = ['assigned', 'picked_up', 'en_route', 'arrived'];
+const COURIER_LIVE_GPS_STALE_MS = 5 * 60 * 1000;
 const requireDatabase = (res) => {
   if (mongoose.connection.readyState === 1) return true;
   res.status(503).json({ success: false, message: 'Lunch ordering is temporarily unavailable. Please try again later.' });
   return false;
 };
 const format = (document) => ({ id: document._id.toString(), ...document.toObject() });
+const validCoords = (point) => {
+  if (!point || typeof point !== 'object') return false;
+  const lat = Number(point.lat);
+  const lng = Number(point.lng);
+  return point.lat !== null && point.lat !== undefined && point.lat !== ''
+    && point.lng !== null && point.lng !== undefined && point.lng !== ''
+    && Number.isFinite(lat) && Number.isFinite(lng)
+    && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+};
+const sanitizeCoords = (point) => (
+  validCoords(point) ? { lat: Number(point.lat), lng: Number(point.lng) } : undefined
+);
+const haversineDistanceKm = (a, b) => {
+  if (!validCoords(a) || !validCoords(b)) return null;
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const dLat = rad(Number(b.lat) - Number(a.lat));
+  const dLng = rad(Number(b.lng) - Number(a.lng));
+  const val = Math.sin(dLat / 2) ** 2
+    + Math.cos(rad(Number(a.lat))) * Math.cos(rad(Number(b.lat))) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(val), Math.sqrt(1 - val));
+};
+const isVerifiedCourierUser = (user) => Boolean(
+  user && user.accountStatus !== 'suspended' && (
+    (user.offeringType === 'shuttle' && user.driverVerification?.status === 'verified')
+    || user.isAdmin === true
+    || user.role === 'admin'
+  )
+);
+const formatOrder = (document) => {
+  const formatted = format(document);
+  const rawCourier = formatted.courier || {};
+  const assignmentStatus = rawCourier.assignmentStatus || 'unassigned';
+  const isAssigned = Boolean(rawCourier.courierId && assignmentStatus !== 'unassigned');
+  const scheduledTs = formatted.scheduledFor ? new Date(formatted.scheduledFor).getTime() : 0;
+  const isScheduled = Boolean(
+    scheduledTs > Date.now() && !['Completed', 'Cancelled'].includes(formatted.status)
+  );
+  const scheduleState = isScheduled ? 'scheduled' : 'immediate';
+  let availabilityState = 'pickup';
+  if (formatted.fulfilment === 'delivery') {
+    if (['Completed', 'Cancelled'].includes(formatted.status)) availabilityState = 'closed';
+    else if (isAssigned) availabilityState = 'assigned';
+    else if (['Preparing', 'Ready for Collection'].includes(formatted.status)) availabilityState = 'available';
+    else availabilityState = 'preparing';
+  }
+  const liveUpdatedAt = rawCourier.liveLocation?.updatedAt
+    ? new Date(rawCourier.liveLocation.updatedAt).getTime()
+    : 0;
+  const hasLiveCoords = validCoords(rawCourier.liveLocation);
+  const liveGpsActive = Boolean(
+    isAssigned
+    && ACTIVE_COURIER_STATUSES.includes(assignmentStatus)
+    && hasLiveCoords
+    && rawCourier.liveLocation?.isLive === true
+    && liveUpdatedAt > 0
+    && (Date.now() - liveUpdatedAt) <= COURIER_LIVE_GPS_STALE_MS
+  );
+  return {
+    ...formatted,
+    isAssigned,
+    isScheduled,
+    scheduleState,
+    availabilityState,
+    liveGpsActive,
+    courier: isAssigned
+      ? {
+          courierId: rawCourier.courierId,
+          name: rawCourier.name || 'Assigned Courier',
+          phone: rawCourier.phone || '',
+          vehicleType: rawCourier.vehicleType || '',
+          plateNumber: rawCourier.plateNumber || '',
+          assignmentStatus,
+          assignedAt: rawCourier.assignedAt || null,
+          assignedBy: rawCourier.assignedBy || '',
+          pickedUpAt: rawCourier.pickedUpAt || null,
+          arrivedAt: rawCourier.arrivedAt || null,
+          deliveredAt: rawCourier.deliveredAt || null,
+          liveLocation: hasLiveCoords
+            ? {
+                lat: Number(rawCourier.liveLocation.lat),
+                lng: Number(rawCourier.liveLocation.lng),
+                accuracy: rawCourier.liveLocation.accuracy ?? null,
+                heading: rawCourier.liveLocation.heading ?? null,
+                isLive: liveGpsActive,
+                updatedAt: rawCourier.liveLocation.updatedAt || null,
+              }
+            : { isLive: false },
+        }
+      : { assignmentStatus: 'unassigned' },
+  };
+};
 const formatShop = (shop) => {
   const formatted = format(shop);
   const ratings = (formatted.reviews || []).map((review) => Number(review.shopRating)).filter((rating) => Number.isFinite(rating) && rating >= 1 && rating <= 5);
@@ -159,7 +252,11 @@ export const createShop = async (req, res, next) => {
     const phone = cleanText(req.body.phone, 30);
     if (!name || !address || !phone) return res.status(400).json({ success: false, message: 'Shop name, address, and phone are required.' });
     if (await Shop.exists({ name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') })) return res.status(409).json({ success: false, message: 'A shop with that name already exists.' });
-    const shop = await Shop.create({ name, address, phone, cuisine: cleanText(req.body.cuisine, 60) || 'General', image: cleanImage(req.body.image, '🏪') || '🏪', whatsapp: cleanText(req.body.whatsapp, 30), ownerId: userId(req), ownerName: cleanText(req.body.ownerName, 80) || 'Shop owner', isOpen: false, meals: [] });
+    const deliveryEnabled = req.body.deliveryEnabled === true;
+    const deliveryFee = Number(req.body.deliveryFee);
+    const deliveryRadiusKm = Number(req.body.deliveryRadiusKm);
+    const coordinates = sanitizeCoords(req.body.coordinates);
+    const shop = await Shop.create({ name, address, ...(coordinates ? { coordinates } : {}), phone, cuisine: cleanText(req.body.cuisine, 60) || 'General', image: cleanImage(req.body.image, '🏪') || '🏪', whatsapp: cleanText(req.body.whatsapp, 30), ownerId: userId(req), ownerName: cleanText(req.body.ownerName, 80) || 'Shop owner', isOpen: false, deliveryEnabled, deliveryFee: deliveryEnabled && Number.isFinite(deliveryFee) && deliveryFee >= 0 ? deliveryFee : 0, deliveryRadiusKm: deliveryEnabled && Number.isFinite(deliveryRadiusKm) && deliveryRadiusKm > 0 ? Math.min(deliveryRadiusKm, 100) : 0, meals: [] });
     return res.status(201).json(format(shop));
   } catch (error) { return next(error); }
 };
@@ -171,8 +268,23 @@ export const updateShop = async (req, res, next) => {
     for (const key of ['name', 'cuisine', 'address', 'phone', 'whatsapp']) if (req.body[key] !== undefined) shop[key] = cleanText(req.body[key], key === 'address' ? 180 : 80);
     if (req.body.image !== undefined) shop.image = cleanImage(req.body.image, shop.image || '🏪');
     if (typeof req.body.isOpen === 'boolean') shop.isOpen = req.body.isOpen;
+    if (typeof req.body.deliveryEnabled === 'boolean') shop.deliveryEnabled = req.body.deliveryEnabled;
+    if (req.body.deliveryFee !== undefined) {
+      const fee = Number(req.body.deliveryFee);
+      if (!Number.isFinite(fee) || fee < 0) return res.status(400).json({ success: false, message: 'Delivery fee must be a valid amount.' });
+      shop.deliveryFee = fee;
+    }
+    if (req.body.deliveryRadiusKm !== undefined) {
+      const radius = Number(req.body.deliveryRadiusKm);
+      if (!Number.isFinite(radius) || radius < 0 || radius > 100) return res.status(400).json({ success: false, message: 'Delivery radius must be between 0 and 100 km.' });
+      shop.deliveryRadiusKm = radius;
+    }
     if (typeof req.body.isPromoted === 'boolean') shop.isPromoted = req.body.isPromoted;
     if (req.body.operatingHours && typeof req.body.operatingHours === 'object') shop.operatingHours = req.body.operatingHours;
+    if (req.body.coordinates !== undefined) {
+      const coordinates = sanitizeCoords(req.body.coordinates);
+      if (coordinates) shop.coordinates = coordinates;
+    }
     await shop.save(); return res.json(format(shop));
   } catch (error) { return next(error); }
 };
@@ -236,16 +348,23 @@ export const getOrders = async (req, res, next) => {
   try {
     if (!requireDatabase(res)) return;
     await autoCompletePickupOrders();
-    const ownedShops = await Shop.find({ ownerId: userId(req) }).select('_id');
-    const orders = await FoodOrder.find({ $or: [{ customerId: userId(req) }, { shopId: { $in: ownedShops.map((shop) => shop._id.toString()) } }] }).sort({ createdAt: -1 });
-    return res.json(orders.map(format));
+    const currentUid = userId(req);
+    const ownedShops = await Shop.find({ ownerId: currentUid }).select('_id');
+    const orders = await FoodOrder.find({
+      $or: [
+        { customerId: currentUid },
+        { shopId: { $in: ownedShops.map((shop) => shop._id.toString()) } },
+        { 'courier.courierId': currentUid },
+      ],
+    }).sort({ createdAt: -1 });
+    return res.json(orders.map(formatOrder));
   } catch (error) { return next(error); }
 };
 
 export const createOrder = async (req, res, next) => {
   try {
     if (!requireDatabase(res)) return;
-    const { shopId, items, customerPhone, customerName, orderComments, scheduledFor, fulfilment, deliveryAddress, deliveryNotes } = req.body;
+    const { shopId, items, customerPhone, customerName, orderComments, scheduledFor, fulfilment, deliveryAddress, deliveryNotes, deliveryCoordinates } = req.body;
     if (!validId(shopId) || !Array.isArray(items) || !items.length) return res.status(400).json({ success: false, message: 'Choose a shop and at least one meal.' });
     const shop = await Shop.findById(shopId); if (!shop || !shop.isOpen) return res.status(409).json({ success: false, message: 'This shop is not accepting orders.' });
     const normalizedItems = items.map((item) => {
@@ -279,13 +398,39 @@ export const createOrder = async (req, res, next) => {
     const phone = cleanText(customerPhone, 30); if (!phone) return res.status(400).json({ success: false, message: 'A contact phone number is required.' });
     const requestedFulfilment = fulfilment === 'delivery' ? 'delivery' : 'pickup';
     const cleanDeliveryAddress = cleanText(deliveryAddress, 180);
+    if (requestedFulfilment === 'delivery' && shop.deliveryEnabled !== true) return res.status(409).json({ success: false, message: 'This shop currently offers collection only.' });
     if (requestedFulfilment === 'delivery' && !cleanDeliveryAddress) return res.status(400).json({ success: false, message: 'A delivery address is required for delivery orders.' });
-    const total = normalizedItems.reduce((sum, item) => sum + item.price * item.quantity + item.addOns.reduce((addOnSum, addOn) => addOnSum + addOn.price * addOn.quantity, 0), 0);
+    const subtotal = normalizedItems.reduce((sum, item) => sum + item.price * item.quantity + item.addOns.reduce((addOnSum, addOn) => addOnSum + addOn.price * addOn.quantity, 0), 0);
+    const deliveryFee = requestedFulfilment === 'delivery' ? Number(shop.deliveryFee || 0) : 0;
+    const total = subtotal + deliveryFee;
     const requestedTime = scheduledFor ? new Date(scheduledFor) : null;
     if (requestedTime && (Number.isNaN(requestedTime.getTime()) || requestedTime <= new Date())) return res.status(400).json({ success: false, message: 'Choose a future collection time.' });
-    const order = await FoodOrder.create({ orderCode: `LNCH-${crypto.randomInt(100000, 1000000)}`, customerId: userId(req), customerName: cleanText(customerName, 100) || 'Customer', customerPhone: phone, shopId: shop._id.toString(), shopName: shop.name, shopImage: shop.image, items: normalizedItems, total: Math.round(total * 100) / 100, fulfilment: requestedFulfilment, deliveryAddress: cleanDeliveryAddress, deliveryNotes: cleanText(deliveryNotes, 500), orderComments: cleanText(orderComments, 500), scheduledFor: requestedTime || undefined, paymentMethod: 'counter', paymentStatus: requestedFulfilment === 'delivery' ? 'Delivery payment pending' : 'Pay at Counter', status: 'Pending' });
+    const cleanDeliveryCoords = requestedFulfilment === 'delivery' ? sanitizeCoords(deliveryCoordinates) : undefined;
+    const cleanShopCoords = sanitizeCoords(shop.coordinates);
+    const order = await FoodOrder.create({
+      orderCode: `LNCH-${crypto.randomInt(100000, 1000000)}`,
+      customerId: userId(req),
+      customerName: cleanText(customerName, 100) || 'Customer',
+      customerPhone: phone,
+      shopId: shop._id.toString(),
+      shopName: shop.name,
+      shopImage: shop.image,
+      items: normalizedItems,
+      total: Math.round(total * 100) / 100,
+      fulfilment: requestedFulfilment,
+      deliveryAddress: cleanDeliveryAddress,
+      deliveryNotes: cleanText(deliveryNotes, 500),
+      ...(cleanDeliveryCoords ? { deliveryCoordinates: cleanDeliveryCoords } : {}),
+      ...(cleanShopCoords ? { shopCoordinates: cleanShopCoords } : {}),
+      courier: { assignmentStatus: 'unassigned' },
+      orderComments: cleanText(orderComments, 500),
+      scheduledFor: requestedTime || undefined,
+      paymentMethod: 'counter',
+      paymentStatus: requestedFulfilment === 'delivery' ? 'Delivery payment pending' : 'Pay at Counter',
+      status: 'Pending',
+    });
     await Promise.allSettled([createNotification(userId(req), 'Food order received', `Your order #${order.orderCode} has been sent to ${shop.name}.`, { orderId: order._id, status: order.status }), createNotification(shop.ownerId, 'New food order', `Order #${order.orderCode} is waiting for your confirmation.`, { orderId: order._id, status: order.status })]);
-    return res.status(201).json(format(order));
+    return res.status(201).json(formatOrder(order));
   } catch (error) { return next(error); }
 };
 
@@ -318,18 +463,28 @@ export const updateOrderStatus = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'You do not manage this order.' });
     }
     const statusChanged = order.status !== status;
-    if (!statusChanged) return res.json(format(order));
+    if (!statusChanged) return res.json(formatOrder(order));
     order.status = status;
     if (status === 'Ready for Collection') order.pickupReadyAt = new Date();
     else if (status !== 'Completed') order.pickupReadyAt = undefined;
+    if (status === 'Completed' || status === 'Cancelled') {
+      if (order.courier?.liveLocation) order.courier.liveLocation.isLive = false;
+      if (status === 'Completed' && order.fulfilment === 'delivery' && order.courier?.courierId && order.courier.assignmentStatus !== 'delivered') {
+        order.courier.assignmentStatus = 'delivered';
+        order.courier.deliveredAt = new Date();
+      }
+    }
     await order.save();
     const isReady = status === 'Ready for Collection';
+    const hasCourier = Boolean(order.courier?.courierId && order.courier?.assignmentStatus !== 'unassigned');
     const notificationTitle = isReady
-      ? (order.fulfilment === 'delivery' ? 'Your food order is ready for delivery' : 'Your food is ready for collection')
+      ? (order.fulfilment === 'delivery' ? 'Your food order is ready for delivery dispatch' : 'Your food is ready for collection')
       : 'Food order update';
     const notificationMessage = isReady
       ? (order.fulfilment === 'delivery'
-        ? `Order #${order.orderCode} from ${order.shopName} is ready for delivery.`
+        ? hasCourier
+          ? `Order #${order.orderCode} from ${order.shopName} is ready for ${order.courier.name}. You can follow courier updates once live delivery starts.`
+          : `Order #${order.orderCode} from ${order.shopName} is ready and awaiting courier assignment. Route, ETA, and courier contact appear once a driver is assigned.`
         : `Order #${order.orderCode} from ${order.shopName} is ready. You can collect it now.`)
       : `Order #${order.orderCode} is now ${status}.`;
     await createNotification(order.customerId, notificationTitle, notificationMessage, {
@@ -338,7 +493,7 @@ export const updateOrderStatus = async (req, res, next) => {
       status,
       link: '/food',
     }, 'food_order');
-    return res.json(format(order));
+    return res.json(formatOrder(order));
   } catch (error) { return next(error); }
 };
 
@@ -423,5 +578,443 @@ export const rateShop = async (req, res, next) => {
     }
 
     return res.json({ success: true, review });
+  } catch (error) { return next(error); }
+};
+
+export const getCourierAvailability = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    const currentUid = userId(req);
+    if (!currentUid) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const user = await User.findById(currentUid).select('offeringType driverVerification foodCourierStatus accountStatus').lean();
+    if (!user) return res.status(404).json({ success: false, message: 'Account not found.' });
+    return res.json({
+      success: true,
+      eligible: isVerifiedCourierUser(user),
+      available: user.foodCourierStatus?.available === true,
+      vehicleType: user.foodCourierStatus?.vehicleType || '',
+      plateNumber: user.foodCourierStatus?.plateNumber || '',
+      updatedAt: user.foodCourierStatus?.updatedAt || null,
+    });
+  } catch (error) { return next(error); }
+};
+
+export const setCourierAvailability = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    const currentUid = userId(req);
+    if (!currentUid) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const user = await User.findById(currentUid).select('offeringType driverVerification isAdmin role accountStatus foodCourierStatus');
+    if (!isVerifiedCourierUser(user)) {
+      return res.status(403).json({ success: false, message: 'Only verified LoopOut drivers can go available for food deliveries.' });
+    }
+    const available = req.body.available === true;
+    const vehicleType = req.body.vehicleType !== undefined
+      ? cleanText(req.body.vehicleType, 40)
+      : (user.foodCourierStatus?.vehicleType || 'Car');
+    const plateNumber = req.body.plateNumber !== undefined
+      ? cleanText(req.body.plateNumber, 24).toUpperCase()
+      : (user.foodCourierStatus?.plateNumber || '');
+    user.foodCourierStatus = {
+      available,
+      vehicleType,
+      plateNumber,
+      updatedAt: new Date(),
+    };
+    await user.save();
+    return res.json({
+      success: true,
+      eligible: true,
+      available: user.foodCourierStatus.available,
+      vehicleType: user.foodCourierStatus.vehicleType,
+      plateNumber: user.foodCourierStatus.plateNumber,
+      updatedAt: user.foodCourierStatus.updatedAt,
+    });
+  } catch (error) { return next(error); }
+};
+
+export const getAvailableCouriers = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    const currentUid = userId(req);
+    if (!currentUid) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const actor = await User.findById(currentUid).select('offeringType isAdmin role').lean();
+    if (!actor || (actor.offeringType !== 'food' && actor.isAdmin !== true && actor.role !== 'admin')) {
+      return res.status(403).json({ success: false, message: 'Only food shop managers can view available couriers.' });
+    }
+    const couriers = await User.find({
+      accountStatus: { $ne: 'suspended' },
+      offeringType: 'shuttle',
+      'driverVerification.status': 'verified',
+      'foodCourierStatus.available': true,
+    })
+      .select('username name phone foodCourierStatus')
+      .sort({ 'foodCourierStatus.updatedAt': -1 })
+      .limit(30)
+      .lean();
+    return res.json({
+      success: true,
+      couriers: couriers.map((courier) => ({
+        id: courier._id.toString(),
+        name: cleanText(courier.name || courier.username || 'Verified Driver', 80),
+        vehicleType: cleanText(courier.foodCourierStatus?.vehicleType || 'Vehicle', 40),
+        plateNumber: cleanText(courier.foodCourierStatus?.plateNumber || '', 24),
+        hasPhone: Boolean(courier.phone),
+        updatedAt: courier.foodCourierStatus?.updatedAt || null,
+      })),
+    });
+  } catch (error) { return next(error); }
+};
+
+export const getCourierJobs = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    const currentUid = userId(req);
+    if (!currentUid) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const user = await User.findById(currentUid).select('offeringType driverVerification isAdmin role accountStatus').lean();
+    if (!isVerifiedCourierUser(user)) {
+      return res.status(403).json({ success: false, message: 'Only verified LoopOut drivers can view courier delivery jobs.' });
+    }
+    const [openOrders, assignedOrders] = await Promise.all([
+      FoodOrder.find({
+        fulfilment: 'delivery',
+        status: { $in: ['Preparing', 'Ready for Collection'] },
+        'courier.assignmentStatus': { $in: ['unassigned', null] },
+      }).sort({ createdAt: -1 }).limit(30),
+      FoodOrder.find({
+        fulfilment: 'delivery',
+        'courier.courierId': currentUid,
+      }).sort({ updatedAt: -1 }).limit(30),
+    ]);
+    const shopIds = [...new Set([...openOrders, ...assignedOrders].map((ord) => ord.shopId).filter((id) => validId(id)))];
+    const shops = shopIds.length ? await Shop.find({ _id: { $in: shopIds } }).select('name address phone coordinates').lean() : [];
+    const shopById = new Map(shops.map((shop) => [shop._id.toString(), shop]));
+
+    const availableJobs = openOrders.map((order) => {
+      const formatted = formatOrder(order);
+      const shop = shopById.get(formatted.shopId);
+      return {
+        id: formatted.id,
+        orderCode: formatted.orderCode,
+        shopId: formatted.shopId,
+        shopName: formatted.shopName,
+        shopImage: formatted.shopImage,
+        shopAddress: shop?.address || '',
+        shopCoordinates: formatted.shopCoordinates || sanitizeCoords(shop?.coordinates) || null,
+        deliveryAddress: formatted.deliveryAddress,
+        deliveryNotes: formatted.deliveryNotes,
+        deliveryCoordinates: formatted.deliveryCoordinates || null,
+        itemCount: Array.isArray(formatted.items) ? formatted.items.length : 0,
+        total: formatted.total,
+        status: formatted.status,
+        scheduledFor: formatted.scheduledFor || null,
+        isScheduled: formatted.isScheduled,
+        scheduleState: formatted.scheduleState,
+        availabilityState: formatted.availabilityState,
+        createdAt: formatted.createdAt,
+      };
+    });
+
+    const myJobs = assignedOrders.map((order) => {
+      const formatted = formatOrder(order);
+      const shop = shopById.get(formatted.shopId);
+      return {
+        ...formatted,
+        shopAddress: shop?.address || '',
+        shopPhone: shop?.phone || '',
+        shopCoordinates: formatted.shopCoordinates || sanitizeCoords(shop?.coordinates) || null,
+      };
+    });
+
+    return res.json({ success: true, availableJobs, myJobs });
+  } catch (error) { return next(error); }
+};
+
+export const claimCourierJob = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    const currentUid = userId(req);
+    if (!currentUid || !validId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid delivery job request.' });
+    const driver = await User.findById(currentUid).select('username name phone offeringType driverVerification foodCourierStatus isAdmin role accountStatus').lean();
+    if (!isVerifiedCourierUser(driver)) {
+      return res.status(403).json({ success: false, message: 'Only verified LoopOut drivers can claim delivery jobs.' });
+    }
+    const driverPhone = cleanText(driver.phone, 30);
+    if (!driverPhone) {
+      return res.status(400).json({ success: false, message: 'Add a contact phone number to your profile before accepting deliveries.' });
+    }
+    const driverName = cleanText(driver.name || driver.username || 'Verified Courier', 80);
+    const vehicleType = cleanText(req.body.vehicleType || driver.foodCourierStatus?.vehicleType || 'Vehicle', 40);
+    const plateNumber = cleanText(req.body.plateNumber || driver.foodCourierStatus?.plateNumber || '', 24).toUpperCase();
+
+    const claimed = await FoodOrder.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        fulfilment: 'delivery',
+        status: { $in: ['Preparing', 'Ready for Collection'] },
+        $or: [
+          { 'courier.assignmentStatus': 'unassigned' },
+          { 'courier.assignmentStatus': { $exists: false } },
+          { courier: { $exists: false } },
+        ],
+      },
+      {
+        $set: {
+          courier: {
+            courierId: currentUid,
+            name: driverName,
+            phone: driverPhone,
+            vehicleType,
+            plateNumber,
+            assignmentStatus: 'assigned',
+            assignedAt: new Date(),
+            assignedBy: currentUid,
+            liveLocation: { isLive: false },
+          },
+        },
+      },
+      { new: true }
+    );
+    if (!claimed) {
+      return res.status(409).json({ success: false, message: 'This delivery order has already been assigned or is not ready for dispatch.' });
+    }
+    const shop = validId(claimed.shopId) ? await Shop.findById(claimed.shopId).select('ownerId').lean() : null;
+    await Promise.allSettled([
+      createNotification(claimed.customerId, 'Courier assigned to your order', `${driverName} has accepted delivery for order #${claimed.orderCode}. You can now view courier contact and track delivery once pickup starts.`, { orderId: claimed._id, orderCode: claimed.orderCode, link: '/food' }, 'food_order'),
+      shop?.ownerId ? createNotification(shop.ownerId, 'Courier claimed delivery', `${driverName} accepted delivery for order #${claimed.orderCode}.`, { orderId: claimed._id, orderCode: claimed.orderCode, link: '/food' }, 'food_order') : Promise.resolve(),
+    ]);
+    return res.json(formatOrder(claimed));
+  } catch (error) { return next(error); }
+};
+
+export const assignCourierToOrder = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    if (!validId(req.params.id)) return res.status(404).json({ success: false, message: 'Order not found.' });
+    const order = await FoodOrder.findById(req.params.id);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+    const shop = validId(order.shopId) ? await Shop.findById(order.shopId) : null;
+    if (!shop || !(await isOwner(shop, req))) {
+      return res.status(403).json({ success: false, message: 'Only this shop’s manager can assign a courier.' });
+    }
+    if (order.fulfilment !== 'delivery') {
+      return res.status(409).json({ success: false, message: 'Couriers can only be assigned to delivery orders.' });
+    }
+    if (['Completed', 'Cancelled'].includes(order.status)) {
+      return res.status(409).json({ success: false, message: 'Cannot assign a courier to a finished order.' });
+    }
+
+    const currentUid = userId(req);
+    let courierPayload;
+    if (req.body.courierId && validId(req.body.courierId)) {
+      const courierUser = await User.findById(req.body.courierId).select('username name phone offeringType driverVerification foodCourierStatus isAdmin role accountStatus').lean();
+      if (!isVerifiedCourierUser(courierUser)) {
+        return res.status(400).json({ success: false, message: 'Selected driver is not a verified courier.' });
+      }
+      const phone = cleanText(courierUser.phone || req.body.phone, 30);
+      if (!phone) return res.status(400).json({ success: false, message: 'Selected courier has no contact phone number.' });
+      courierPayload = {
+        courierId: courierUser._id.toString(),
+        name: cleanText(courierUser.name || courierUser.username || 'Verified Courier', 80),
+        phone,
+        vehicleType: cleanText(courierUser.foodCourierStatus?.vehicleType || req.body.vehicleType || 'Vehicle', 40),
+        plateNumber: cleanText(courierUser.foodCourierStatus?.plateNumber || req.body.plateNumber || '', 24).toUpperCase(),
+      };
+    } else {
+      const name = cleanText(req.body.name, 80);
+      const phone = cleanText(req.body.phone, 30);
+      if (!name || !phone) {
+        return res.status(400).json({ success: false, message: 'Select a verified courier or enter your driver’s name and phone number.' });
+      }
+      courierPayload = {
+        courierId: currentUid,
+        name,
+        phone,
+        vehicleType: cleanText(req.body.vehicleType || 'Shop courier', 40),
+        plateNumber: cleanText(req.body.plateNumber || '', 24).toUpperCase(),
+      };
+    }
+
+    order.courier = {
+      ...courierPayload,
+      assignmentStatus: 'assigned',
+      assignedAt: new Date(),
+      assignedBy: currentUid,
+      liveLocation: { isLive: false },
+    };
+    if (order.status === 'Pending') order.status = 'Preparing';
+    await order.save();
+
+    await Promise.allSettled([
+      createNotification(order.customerId, 'Driver assigned to your food order', `${courierPayload.name} has been assigned to deliver order #${order.orderCode}.`, { orderId: order._id, orderCode: order.orderCode, link: '/food' }, 'food_order'),
+      courierPayload.courierId !== currentUid
+        ? createNotification(courierPayload.courierId, 'New food delivery assignment', `${shop.name} assigned order #${order.orderCode} (${order.deliveryAddress || 'delivery'}) to you.`, { orderId: order._id, orderCode: order.orderCode, link: '/food' }, 'food_order')
+        : Promise.resolve(),
+    ]);
+    return res.json(formatOrder(order));
+  } catch (error) { return next(error); }
+};
+
+export const updateCourierDeliveryStatus = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    if (!validId(req.params.id)) return res.status(404).json({ success: false, message: 'Order not found.' });
+    const order = await FoodOrder.findById(req.params.id);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+    if (order.fulfilment !== 'delivery') {
+      return res.status(409).json({ success: false, message: 'Only delivery orders have courier status updates.' });
+    }
+    const currentUid = userId(req);
+    const shop = validId(order.shopId) ? await Shop.findById(order.shopId) : null;
+    const isShopManager = shop ? await isOwner(shop, req) : false;
+    const isAssignedCourier = Boolean(order.courier?.courierId && order.courier.courierId === currentUid);
+    if (!isShopManager && !isAssignedCourier) {
+      return res.status(403).json({ success: false, message: 'Only the assigned courier or shop owner can update delivery progress.' });
+    }
+
+    const nextCourierStatus = String(req.body.assignmentStatus || '').trim();
+    if (!['unassigned', 'assigned', 'picked_up', 'en_route', 'arrived', 'delivered'].includes(nextCourierStatus)) {
+      return res.status(400).json({ success: false, message: 'Invalid delivery status.' });
+    }
+    if (['Completed', 'Cancelled'].includes(order.status) && nextCourierStatus !== 'delivered') {
+      return res.status(409).json({ success: false, message: 'This order is already closed.' });
+    }
+
+    if (nextCourierStatus === 'unassigned') {
+      if (['picked_up', 'en_route', 'arrived', 'delivered'].includes(order.courier?.assignmentStatus)) {
+        return res.status(409).json({ success: false, message: 'Cannot unassign a courier after pickup.' });
+      }
+      order.courier = { assignmentStatus: 'unassigned' };
+      await order.save();
+      return res.json(formatOrder(order));
+    }
+
+    if (!order.courier?.courierId) {
+      return res.status(409).json({ success: false, message: 'Assign a courier before updating delivery progress.' });
+    }
+
+    order.courier.assignmentStatus = nextCourierStatus;
+    if (nextCourierStatus === 'picked_up') {
+      order.courier.pickedUpAt = order.courier.pickedUpAt || new Date();
+      if (order.status === 'Pending' || order.status === 'Preparing') {
+        order.status = 'Ready for Collection';
+        order.pickupReadyAt = order.pickupReadyAt || new Date();
+      }
+    } else if (nextCourierStatus === 'en_route') {
+      order.courier.pickedUpAt = order.courier.pickedUpAt || new Date();
+      if (order.status === 'Pending' || order.status === 'Preparing') {
+        order.status = 'Ready for Collection';
+        order.pickupReadyAt = order.pickupReadyAt || new Date();
+      }
+    } else if (nextCourierStatus === 'arrived') {
+      order.courier.arrivedAt = order.courier.arrivedAt || new Date();
+      order.courier.arrivalNotifiedAt = order.courier.arrivalNotifiedAt || new Date();
+    } else if (nextCourierStatus === 'delivered') {
+      order.courier.deliveredAt = new Date();
+      if (order.courier.liveLocation) order.courier.liveLocation.isLive = false;
+      order.status = 'Completed';
+      order.completedAt = order.completedAt || new Date();
+      order.completionMethod = order.completionMethod || 'customer';
+    }
+
+    await order.save();
+    const customerMessages = {
+      picked_up: `${order.courier.name} collected order #${order.orderCode} from ${order.shopName}.`,
+      en_route: `${order.courier.name} is on the way with order #${order.orderCode}.`,
+      arrived: `${order.courier.name} has arrived at your delivery point with order #${order.orderCode}.`,
+      delivered: `Order #${order.orderCode} has been marked delivered.`,
+    };
+    if (customerMessages[nextCourierStatus]) {
+      await createNotification(
+        order.customerId,
+        nextCourierStatus === 'arrived' ? 'Courier arrived' : 'Delivery update',
+        customerMessages[nextCourierStatus],
+        { orderId: order._id, orderCode: order.orderCode, assignmentStatus: nextCourierStatus, link: '/food' },
+        'food_order'
+      ).catch(() => {});
+    }
+    return res.json(formatOrder(order));
+  } catch (error) { return next(error); }
+};
+
+export const updateCourierLiveLocation = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    if (!validId(req.params.id)) return res.status(404).json({ success: false, message: 'Order not found.' });
+    const order = await FoodOrder.findById(req.params.id);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+
+    const currentUid = userId(req);
+    const shop = validId(order.shopId) ? await Shop.findById(order.shopId).select('ownerId').lean() : null;
+    const isAssignedCourier = Boolean(order.courier?.courierId && order.courier.courierId === currentUid);
+    const isDispatchingShopOwner = Boolean(
+      shop && String(shop.ownerId || '') === currentUid && order.courier?.assignedBy === currentUid
+    );
+    if (!isAssignedCourier && !isDispatchingShopOwner) {
+      return res.status(403).json({ success: false, message: 'Only the assigned courier can share live GPS for this job.' });
+    }
+    if (
+      order.fulfilment !== 'delivery'
+      || !ACTIVE_COURIER_STATUSES.includes(order.courier?.assignmentStatus)
+      || ['Completed', 'Cancelled'].includes(order.status)
+    ) {
+      return res.status(409).json({ success: false, message: 'Live GPS can only be shared during an active assigned delivery job.' });
+    }
+
+    if (req.body.isLive === false) {
+      if (!order.courier.liveLocation) order.courier.liveLocation = {};
+      order.courier.liveLocation.isLive = false;
+      order.courier.liveLocation.updatedAt = new Date();
+      await order.save();
+      return res.json(formatOrder(order));
+    }
+
+    const coords = sanitizeCoords(req.body);
+    if (!coords) {
+      return res.status(400).json({ success: false, message: 'Valid GPS coordinates are required.' });
+    }
+    const accuracy = req.body.accuracy !== undefined && req.body.accuracy !== null ? Number(req.body.accuracy) : undefined;
+    if (accuracy !== undefined && (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 250)) {
+      return res.status(400).json({ success: false, message: 'Phone GPS signal is too weak to broadcast yet.' });
+    }
+    const heading = req.body.heading !== undefined && req.body.heading !== null && Number.isFinite(Number(req.body.heading))
+      ? Number(req.body.heading)
+      : undefined;
+
+    order.courier.liveLocation = {
+      lat: coords.lat,
+      lng: coords.lng,
+      ...(accuracy !== undefined ? { accuracy: Math.round(accuracy) } : {}),
+      ...(heading !== undefined ? { heading } : {}),
+      isLive: true,
+      updatedAt: new Date(),
+    };
+    if (order.courier.assignmentStatus === 'assigned' || order.courier.assignmentStatus === 'picked_up') {
+      order.courier.assignmentStatus = 'en_route';
+      order.courier.pickedUpAt = order.courier.pickedUpAt || new Date();
+    }
+
+    let sendArrivalAlert = false;
+    if (validCoords(order.deliveryCoordinates)) {
+      const distKm = haversineDistanceKm(coords, order.deliveryCoordinates);
+      if (distKm !== null && distKm <= 0.15 && !order.courier.arrivalNotifiedAt) {
+        order.courier.arrivalNotifiedAt = new Date();
+        order.courier.arrivedAt = order.courier.arrivedAt || new Date();
+        order.courier.assignmentStatus = 'arrived';
+        sendArrivalAlert = true;
+      }
+    }
+
+    await order.save();
+    if (sendArrivalAlert) {
+      await createNotification(
+        order.customerId,
+        'Courier arrived nearby',
+        `${order.courier.name || 'Your courier'} is arriving at your delivery address for order #${order.orderCode}.`,
+        { orderId: order._id, orderCode: order.orderCode, assignmentStatus: 'arrived', link: '/food' },
+        'food_order'
+      ).catch(() => {});
+    }
+    return res.json(formatOrder(order));
   } catch (error) { return next(error); }
 };

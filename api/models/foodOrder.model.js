@@ -31,6 +31,40 @@ const foodOrderSchema = new mongoose.Schema({
   fulfilment: { type: String, enum: ['pickup', 'delivery'], default: 'pickup' },
   deliveryAddress: { type: String, default: '' },
   deliveryNotes: { type: String, default: '' },
+  deliveryCoordinates: {
+    lat: { type: Number, min: -90, max: 90 },
+    lng: { type: Number, min: -180, max: 180 }
+  },
+  shopCoordinates: {
+    lat: { type: Number, min: -90, max: 90 },
+    lng: { type: Number, min: -180, max: 180 }
+  },
+  courier: {
+    courierId: { type: String, default: '' },
+    name: { type: String, default: '' },
+    phone: { type: String, default: '' },
+    vehicleType: { type: String, default: '' },
+    plateNumber: { type: String, default: '' },
+    assignmentStatus: {
+      type: String,
+      enum: ['unassigned', 'assigned', 'picked_up', 'en_route', 'arrived', 'delivered'],
+      default: 'unassigned'
+    },
+    assignedAt: { type: Date },
+    assignedBy: { type: String, default: '' },
+    pickedUpAt: { type: Date },
+    arrivedAt: { type: Date },
+    deliveredAt: { type: Date },
+    arrivalNotifiedAt: { type: Date },
+    liveLocation: {
+      lat: { type: Number, min: -90, max: 90 },
+      lng: { type: Number, min: -180, max: 180 },
+      accuracy: { type: Number },
+      heading: { type: Number },
+      isLive: { type: Boolean, default: false },
+      updatedAt: { type: Date }
+    }
+  },
   scheduledFor: { type: Date },
   orderComments: { type: String, default: '' },
   paymentMethod: { type: String, default: 'counter' },

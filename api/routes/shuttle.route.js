@@ -9,8 +9,11 @@ import {
   updateShuttle,
   deleteShuttle,
   getMyDriverShuttles,
+  getDriverOnlineStatus,
+  setDriverOnlineStatus,
 } from '../controllers/shuttle.controller.js';
 import { verifyToken } from '../utils/verifyUser.js';
+import { subscribePublicShuttleStream } from '../utils/shuttleRealtime.js';
 import {
   getNearbyMovingVehicles,
   createMovingVehicle,
@@ -19,6 +22,7 @@ import {
   createMovingRequest,
   getMyMovingRequests,
   updateMovingRequest,
+  markMovingArrived,
   updateMovingVehicleLiveLocation,
   getMovingRequestLiveLocation,
   updateMovingRequestLivePickup,
@@ -36,6 +40,7 @@ import { requireLoopOutAdmin } from '../utils/requireLoopOutAdmin.js';
 const router = express.Router();
 
 // Public routes
+router.get('/stream', subscribePublicShuttleStream);
 router.get('/get', getShuttles);
 router.get('/get/:id', getShuttleById);
 router.get('/moving/nearby', getNearbyMovingVehicles);
@@ -49,6 +54,8 @@ router.post('/create', verifyToken, createShuttle);
 router.post('/add-route/:id', verifyToken, addRouteToShuttle);
 router.post('/activate-route/:id', verifyToken, activateSavedShuttleRoute);
 router.get('/my-shuttles', verifyToken, getMyDriverShuttles);
+router.get('/driver-status', verifyToken, getDriverOnlineStatus);
+router.put('/driver-status', verifyToken, setDriverOnlineStatus);
 router.put('/update-location/:id', verifyToken, updateShuttleLocation);
 router.put('/update/:id', verifyToken, updateShuttle);
 router.delete('/delete/:id', verifyToken, deleteShuttle);
@@ -62,6 +69,7 @@ router.post('/moving/requests', verifyToken, createMovingRequest);
 router.get('/moving/requests/mine', verifyToken, getMyMovingRequests);
 router.get('/moving/requests/:id/live-location', verifyToken, getMovingRequestLiveLocation);
 router.put('/moving/requests/:id/live-pickup', verifyToken, updateMovingRequestLivePickup);
+router.put('/moving/requests/:id/arrive', verifyToken, markMovingArrived);
 router.patch('/moving/requests/:id', verifyToken, updateMovingRequest);
 router.post('/moving/requests/:id/issues', verifyToken, reportMovingIssue);
 router.post('/moving/requests/:id/rating', verifyToken, rateMovingService);

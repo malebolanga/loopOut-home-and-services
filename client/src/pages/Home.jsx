@@ -170,7 +170,7 @@ const HomeDataErrorNotice = ({ onRetry }) => (
 // Uber ZA (uber.com/za/en/ride/) inspired homepage entry:
 // 1. Clean split hero with vertical dot-to-square route/need inputs + solid black CTA
 // 2. "Suggestions" gray cards with title, 1-line summary, pill CTA, and icon
-const WelcomeChoices = ({ onChoose, navigate }) => {
+const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
   const [pickupInput, setPickupInput] = useState('');
   const [destinationInput, setDestinationInput] = useState('');
 
@@ -180,23 +180,17 @@ const WelcomeChoices = ({ onChoose, navigate }) => {
     navigate(combined ? `/shuttles?q=${encodeURIComponent(combined)}` : '/shuttles');
   };
 
+  const isRecentTab = activeTab === 'RecentAdded' || activeTab === 'Recent Added' || activeTab === 'Recent';
+
   const suggestions = [
     {
       id: 'Shuttle',
-      title: 'Shuttles',
-      description: 'Go anywhere with live-tracked shuttle seats across South Africa.',
+      title: 'Transport',
+      description: 'Find scheduled shuttle seats across South Africa.',
       cta: 'Book seat',
       emoji: '🚐',
+      isActive: activeTab === 'Shuttle' || activeTab === 'Shuttles',
       action: () => navigate('/shuttles'),
-    },
-    {
-      id: 'Moving',
-      title: 'Moving Trucks',
-      description: 'Hire verified mini-trucks and large trucks for local or long moves.',
-      cta: 'Hire truck',
-      emoji: '🚚',
-      badge: 'New',
-      action: () => navigate('/shuttles?tab=moving'),
     },
     {
       id: 'Service',
@@ -204,6 +198,7 @@ const WelcomeChoices = ({ onChoose, navigate }) => {
       description: 'Book trusted helpers, barbers, cleaners, and pros near you.',
       cta: 'Explore',
       emoji: '🛠️',
+      isActive: ['Helper', 'Helpers', 'Services', 'Service', 'Local Services'].includes(activeTab),
       action: () => onChoose('Helper'),
     },
     {
@@ -212,22 +207,25 @@ const WelcomeChoices = ({ onChoose, navigate }) => {
       description: 'Find verified rooms, rentals, and guesthouses in your area.',
       cta: 'Browse',
       emoji: '🏠',
+      isActive: ['Property', 'Properties'].includes(activeTab),
       action: () => onChoose('Property'),
     },
     {
       id: 'Lunch',
-      title: 'Food & Lunch',
-      description: 'Order fresh local meals ready for collection or delivery.',
+      title: 'Food',
+      description: 'Browse local menus and order for collection, or shop delivery where offered.',
       cta: 'Order',
       emoji: '🍕',
+      isActive: activeTab === 'Lunch',
       action: () => onChoose('Lunch'),
     },
     {
       id: 'Selling',
-      title: 'Marketplace & Events',
-      description: 'Buy, sell locally, and discover upcoming events nearby.',
-      cta: 'See more',
+      title: 'Items',
+      description: 'Buy and sell local items nearby.',
+      cta: 'Browse items',
       emoji: '🛍️',
+      isActive: ['Selling', 'Sell', 'Marketplace', 'Events'].includes(activeTab),
       action: () => onChoose('Selling'),
     },
   ];
@@ -248,7 +246,7 @@ const WelcomeChoices = ({ onChoose, navigate }) => {
               Go anywhere with LoopOut
             </h1>
             <p className="mt-3 max-w-lg text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-              Book a shuttle seat, hire a moving truck, order local food, or find trusted services and stays across South Africa.
+              Choose one thing to do: transport, food, services, property, or items nearby.
             </p>
 
             {/* Vertical dot-to-square Uber input stack */}
@@ -313,15 +311,15 @@ const WelcomeChoices = ({ onChoose, navigate }) => {
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
               <div className="absolute bottom-5 left-6 right-6 flex items-end justify-between gap-4 text-white">
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-rose-400">Live across South Africa</p>
-                  <p className="mt-1 text-lg font-extrabold">Shuttles, moving trucks, food & local pros in one place.</p>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-rose-400">Find what you need</p>
+                  <p className="mt-1 text-lg font-extrabold">Transport, food, local services, stays and items in one place.</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigate('/shuttles')}
                   className="shrink-0 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-slate-950 transition hover:bg-slate-100"
                 >
-                  Open radar
+                  Find transport
                 </button>
               </div>
             </div>
@@ -330,23 +328,39 @@ const WelcomeChoices = ({ onChoose, navigate }) => {
 
         {/* 2. Uber "Suggestions" Cards (side-scrolling on mobile, clean grid on desktop) */}
         <div className="mt-8">
-          <h2 className="mb-3.5 text-xl font-black tracking-tight text-slate-950 dark:text-white sm:text-2xl">
-            Suggestions
-          </h2>
-          <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-hide snap-x snap-mandatory sm:grid sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mb-3.5 flex items-center justify-between gap-3">
+            <h2 className="text-xl font-black tracking-tight text-slate-950 dark:text-white sm:text-2xl">
+              Choose a category
+            </h2>
+            {!isRecentTab && (
+              <button
+                type="button"
+                onClick={() => onChoose('RecentAdded')}
+                className="rounded-full bg-slate-100 px-3.5 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-950 hover:text-white dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-white dark:hover:text-slate-950"
+              >
+                All recent
+              </button>
+            )}
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-hide snap-x snap-mandatory sm:grid sm:grid-cols-2 lg:grid-cols-5">
             {suggestions.map((item) => (
               <div
                 key={item.id}
                 onClick={item.action}
                 role="button"
                 tabIndex={0}
+                aria-pressed={item.isActive}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
                     item.action();
                   }
                 }}
-                className="group relative flex w-[270px] shrink-0 snap-start cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#F3F3F3] p-4 text-left transition-colors hover:bg-slate-200/80 dark:bg-slate-900 dark:hover:bg-slate-800 sm:w-auto"
+                className={`group relative flex w-[156px] shrink-0 snap-start cursor-pointer flex-col items-start gap-2 rounded-xl p-3.5 text-left transition-all sm:w-auto ${
+                  item.isActive
+                    ? 'bg-slate-950/5 ring-2 ring-slate-950 dark:bg-slate-800 dark:ring-white'
+                    : 'bg-[#F3F3F3] hover:bg-slate-200/80 dark:bg-slate-900 dark:hover:bg-slate-800'
+                }`}
               >
                 <div className="flex min-w-0 flex-1 flex-col items-start">
                   <div className="flex items-center gap-2">
@@ -359,14 +373,20 @@ const WelcomeChoices = ({ onChoose, navigate }) => {
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
                     {item.description}
                   </p>
-                  <span className="mt-3 inline-flex items-center rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm transition group-hover:bg-slate-950 group-hover:text-white dark:bg-slate-800 dark:text-white dark:group-hover:bg-white dark:group-hover:text-slate-950">
-                    {item.cta}
+                  <span
+                    className={`mt-2 inline-flex items-center rounded-full px-3 py-1.5 text-[11px] font-bold shadow-sm transition ${
+                      item.isActive
+                        ? 'bg-slate-950 text-white dark:bg-white dark:text-slate-950'
+                        : 'bg-white text-slate-950 group-hover:bg-slate-950 group-hover:text-white dark:bg-slate-800 dark:text-white dark:group-hover:bg-white dark:group-hover:text-slate-950'
+                    }`}
+                  >
+                    {item.isActive ? 'Selected' : item.cta}
                   </span>
                 </div>
-                <span className="shrink-0 text-4xl leading-none transition-transform group-hover:scale-105" aria-hidden="true">
+                <span className="shrink-0 text-3xl leading-none transition-transform group-hover:scale-105" aria-hidden="true">
                   {item.emoji}
                 </span>
               </div>
@@ -379,105 +399,6 @@ const WelcomeChoices = ({ onChoose, navigate }) => {
 };
 
 
-
-const FALLBACK_HELPERS = [
-  {
-    _id: 'helper-spotted-1',
-    name: 'Thandi Cleaning & Domestic Helper',
-    title: 'Thandi Cleaning & Domestic Helper',
-    type: 'domestic',
-    itemType: 'helper',
-    regularPrice: 280,
-    pricePeriod: 'day',
-    address: 'Sandton, Johannesburg',
-    city: 'Johannesburg',
-    rating: 4.9,
-    imageUrls: ['/domestic.jpg'],
-    description: 'Trusted, police-cleared domestic helper for house cleaning, laundry, ironing, and deep cleaning.',
-    host: 'Thandi M.',
-    userRef: { username: 'Thandi M.', avatar: '/avatar-default.png', kycStatus: 'verified' }
-  },
-  {
-    _id: 'helper-spotted-2',
-    name: 'Gentlemen Cut & Fade Barbershop',
-    title: 'Gentlemen Cut & Fade Barbershop',
-    type: 'barber',
-    itemType: 'helper',
-    regularPrice: 150,
-    pricePeriod: 'day',
-    address: 'Rosebank, Johannesburg',
-    city: 'Johannesburg',
-    rating: 4.8,
-    imageUrls: ['/barber.jpg'],
-    description: 'Top rated mobile and studio barber for clean fades, beard trims, and styling.',
-    host: 'David K.',
-    userRef: { username: 'David K.', avatar: '/avatar-default.png', kycStatus: 'verified' }
-  },
-  {
-    _id: 'helper-spotted-3',
-    name: 'Luxe Mobile Beauty & Nail Specialist',
-    title: 'Luxe Mobile Beauty & Nail Specialist',
-    type: 'beauty',
-    itemType: 'helper',
-    regularPrice: 320,
-    pricePeriod: 'day',
-    address: 'Centurion, Pretoria',
-    city: 'Pretoria',
-    rating: 5.0,
-    imageUrls: ['/beauty.jpg'],
-    description: 'Certified beauty specialist providing gel nails, lash extensions, makeup, and skin pampering.',
-    host: 'Lerato S.',
-    userRef: { username: 'Lerato S.', avatar: '/avatar-default.png', kycStatus: 'verified' }
-  },
-  {
-    _id: 'helper-spotted-4',
-    name: 'Chef Sipho Gourmet Dining & Catering',
-    title: 'Chef Sipho Gourmet Dining & Catering',
-    type: 'chef',
-    itemType: 'helper',
-    regularPrice: 450,
-    pricePeriod: 'day',
-    address: 'Hatfield, Pretoria',
-    city: 'Pretoria',
-    rating: 4.9,
-    imageUrls: ['/chef.jpg'],
-    description: 'Private chef for private dining, braais, traditional meals, and corporate catering.',
-    host: 'Sipho N.',
-    userRef: { username: 'Sipho N.', avatar: '/avatar-default.png', kycStatus: 'verified' }
-  },
-  {
-    _id: 'helper-spotted-5',
-    name: 'TopGrade STEM & English Private Tutor',
-    title: 'TopGrade STEM & English Private Tutor',
-    type: 'tutor',
-    itemType: 'helper',
-    regularPrice: 180,
-    pricePeriod: 'hour',
-    address: 'Polokwane Central',
-    city: 'Polokwane',
-    rating: 4.9,
-    imageUrls: ['/tutor.jpg'],
-    description: 'Patient and qualified private tutor for Maths, Science, and English for primary and high school students.',
-    host: 'Naledi M.',
-    userRef: { username: 'Naledi M.', avatar: '/avatar-default.png', kycStatus: 'verified' }
-  },
-  {
-    _id: 'helper-spotted-6',
-    name: 'Studio Vision Portrait & Event Photographer',
-    title: 'Studio Vision Portrait & Event Photographer',
-    type: 'photography',
-    itemType: 'helper',
-    regularPrice: 550,
-    pricePeriod: 'day',
-    address: 'Mokopane Central',
-    city: 'Mokopane',
-    rating: 4.8,
-    imageUrls: ['/photography.jpg'],
-    description: 'High-res photography for weddings, portraits, graduations, and outdoor events.',
-    host: 'Kagiso T.',
-    userRef: { username: 'Kagiso T.', avatar: '/avatar-default.png', kycStatus: 'verified' }
-  }
-];
 
 const CategoryIcon = ({ type, size = "w-6 h-6" }) => {
   const icon = CATEGORY_ICON_DETAILS[type] || {
@@ -4697,13 +4618,10 @@ function MobileAppHomepage({
       <style>{`
         .scrollbar-hide::-webkit-scrollbar { display: none; }
         .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
-        body { scrollbar-width: none; -ms-overflow-style: none; }
-        body::-webkit-scrollbar { display: none; }
-        * { scrollbar-width: none; -ms-overflow-style: none; }
-        *::-webkit-scrollbar { display: none; }
       `}</style>
 
       <WelcomeChoices
+        activeTab={activeTab}
         navigate={navigate}
         onChoose={(choice) => {
           if (choice === 'Shuttle') {
@@ -4712,10 +4630,13 @@ function MobileAppHomepage({
           }
           setActiveTab(choice);
           setActiveSubcategory('all');
+          requestAnimationFrame(() => {
+            document.querySelector('[data-home-feed="mobile"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
         }}
       />
 
-      <main className="w-full bg-white px-4 pb-4 pt-2 dark:bg-gray-950">
+      <main data-home-feed="mobile" className="w-full bg-white px-4 pb-4 pt-2 dark:bg-gray-950">
         {homeLoadError && <HomeDataErrorNotice onRetry={onRetryHomeData} />}
 
         {/* Keep food recommendations on the general feed; category selections
@@ -4759,7 +4680,7 @@ function MobileAppHomepage({
         {activeTab !== 'Lunch' && <section id="explore-section" className="mb-8">
 
           {/* Subcategory Pills - hidden for Recent as requested */}
-          {currentCategoryObj?.subcategories &&
+          {false && currentCategoryObj?.subcategories &&
             currentCategoryObj.subcategories.length > 0 &&
             activeTab !== 'RecentAdded' &&
             activeTab !== 'Recent Added' &&
@@ -4821,11 +4742,13 @@ function MobileAppHomepage({
                   ? 'Local Services'
                     : activeTab === 'Lunch'
                       ? 'Food near you'
-                      : activeTab === 'LookingFor' || activeTab === 'Needs'
-                        ? 'Community Needs & Requests'
-                        : activeTab === 'Shuttle' || activeTab === 'Shuttles'
-                        ? 'Book a Shuttle Seat'
-                        : <><span>Recent listings</span></>}
+                      : activeTab === 'Selling' || activeTab === 'Sell' || activeTab === 'Marketplace' || activeTab === 'Events'
+                        ? 'Marketplace & Events'
+                        : activeTab === 'LookingFor' || activeTab === 'Needs'
+                          ? 'Community Needs & Requests'
+                          : activeTab === 'Shuttle' || activeTab === 'Shuttles'
+                          ? 'Book a Shuttle Seat'
+                          : <><span>Recent listings</span></>}
             </h2>
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-full shadow-sm">
               <div className="w-1.5 h-1.5 bg-rose-500 rounded-full animate-pulse" />
@@ -4904,11 +4827,11 @@ function MobileAppHomepage({
           {/* Listing Grid (capped at 3 rows = 6 items on mobile) */}
           <div className={`grid ${activeTab === 'LookingFor' ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3' : 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3'} gap-3 sm:gap-4`}>
             {isLoadingCurrentTab ? (
-              Array.from({ length: 6 }).map((_, idx) => (
+              Array.from({ length: 4 }).map((_, idx) => (
                 <AirbnbCardSkeleton key={`skeleton-${idx}`} />
               ))
             ) : (activeTab === 'Shuttle' || activeTab === 'Shuttles') ? null : (
-              filteredItems.slice(0, 6).map((item, idx) => (
+              filteredItems.slice(0, 4).map((item, idx) => (
                 <div key={item._id || idx}>
                   {activeTab === 'LookingFor' ? (
                     <LookingForFeedCard item={item} navigate={navigate} />
@@ -4963,30 +4886,21 @@ function MobileAppHomepage({
           )}
 
           {/* View all link below 3-row mobile grid */}
-          {filteredItems.length > 6 && (
+          {filteredItems.length > 4 && (
             <div className="mt-5 flex justify-center">
               <button
                 type="button"
                 onClick={() => navigate('/search')}
                 className="rounded-lg bg-slate-950 px-6 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800 active:scale-95 dark:bg-white dark:text-slate-950"
               >
-                See all {filteredItems.length} listings
+                Browse all {filteredItems.length} listings
               </button>
             </div>
           )}
         </section>}
 
 
-        {/* Sell Items */}
-        <SellItemsSection navigate={navigate} />
-
-        {/* Download the App */}
-        <div className="-mx-4">
-          <DownloadAppSection />
-        </div>
-
-        {/* End of Feed */}
-        {!isAndroidApp() && <CaughtUpHub stats={stats} navigate={navigate} />}
+        {/* Home intentionally ends after a short, focused nearby feed. */}
 
         {/* Recent Popout Menu (Mobile) */}
         <RecentPopoutMenu
@@ -5169,13 +5083,10 @@ function DesktopHomepage({
       <style>{`
         .scrollbar-hide::-webkit-scrollbar { display: none; }
         .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
-        body { scrollbar-width: none; -ms-overflow-style: none; }
-        body::-webkit-scrollbar { display: none; }
-        * { scrollbar-width: none; -ms-overflow-style: none; }
-        *::-webkit-scrollbar { display: none; }
       `}</style>
 
       <WelcomeChoices
+        activeTab={activeTab}
         navigate={navigate}
         onChoose={(choice) => {
           if (choice === 'Shuttle') {
@@ -5184,11 +5095,14 @@ function DesktopHomepage({
           }
           setActiveTab(choice);
           setActiveSubcategory('all');
+          requestAnimationFrame(() => {
+            document.querySelector('[data-home-feed="desktop"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
         }}
       />
 
       {/* Main Clean Feed Grid */}
-      <main className="max-w-7xl mx-auto px-8 py-6">
+      <main data-home-feed="desktop" className="max-w-7xl mx-auto px-8 py-6">
         {homeLoadError && <HomeDataErrorNotice onRetry={onRetryHomeData} />}
         {/* Subcategories Horizontal Bar - hidden on Recent as requested */}
         {currentCategoryObj?.subcategories &&
@@ -5257,17 +5171,17 @@ function DesktopHomepage({
 
         {activeTab !== 'Lunch' && <>
         {/* Section Header */}
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between mb-6 gap-4">
           <div>
             <h1 className="text-2xl font-black tracking-tighter leading-none">
               {activeTab === 'Property' || activeTab === 'Properties' ? (
                 <span className="bg-gradient-to-r from-rose-500 to-rose-600 bg-clip-text text-transparent">Properties near you</span>
-              ) : activeTab === 'Helper' || activeTab === 'Helpers' ? (
-                <span className="bg-gradient-to-r from-rose-500 to-rose-600 bg-clip-text text-transparent">Services near you</span>
-              ) : activeTab === 'Services' ? (
-                <span className="bg-gradient-to-r from-rose-500 to-rose-600 bg-clip-text text-transparent">Services near you</span>
+              ) : activeTab === 'Helper' || activeTab === 'Helpers' || activeTab === 'Services' || activeTab === 'Service' || activeTab === 'Local Services' ? (
+                <span className="bg-gradient-to-r from-rose-500 to-rose-600 bg-clip-text text-transparent">Local Services</span>
               ) : activeTab === 'Lunch' ? (
                 <span className="bg-gradient-to-r from-rose-500 to-rose-600 bg-clip-text text-transparent">Food near you</span>
+              ) : activeTab === 'Selling' || activeTab === 'Sell' || activeTab === 'Marketplace' || activeTab === 'Events' ? (
+                <span className="bg-gradient-to-r from-rose-500 to-rose-600 bg-clip-text text-transparent">Marketplace &amp; Events</span>
               ) : activeTab === 'LookingFor' || activeTab === 'Needs' ? (
                 <span className="bg-gradient-to-r from-rose-500 to-rose-600 bg-clip-text text-transparent">Community Needs &amp; Requests</span>
               ) : (
@@ -5276,11 +5190,20 @@ function DesktopHomepage({
             </h1>
             <p className="text-[10px] text-slate-400 font-bold mt-1.5 uppercase tracking-[0.2em]">Curated · South Africa &amp; Beyond</p>
           </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-full shadow-sm">
-            <div className="w-1.5 h-1.5 bg-rose-500 rounded-full animate-pulse" />
-            <span className="text-[9px] text-slate-500 font-black uppercase tracking-widest">
-              {isLoadingCurrentTab ? 'Loading listings' : `Live · ${getFilteredItems().length}`}
-            </span>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-full shadow-sm dark:bg-slate-900 dark:border-slate-700">
+              <div className="w-1.5 h-1.5 bg-rose-500 rounded-full animate-pulse" />
+              <span className="text-[9px] text-slate-500 dark:text-slate-300 font-black uppercase tracking-widest">
+                {isLoadingCurrentTab ? 'Loading listings' : `Live · ${getFilteredItems().length}`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/search')}
+              className="rounded-full bg-[#F3F3F3] px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-slate-950 hover:text-white dark:bg-slate-800 dark:text-white dark:hover:bg-white dark:hover:text-slate-950"
+            >
+              See all →
+            </button>
           </div>
         </div>
 
@@ -5363,24 +5286,6 @@ function DesktopHomepage({
           </div>
         ) : filteredDesktopItems.length > 0 ? (
           <div>
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-2xl font-black tracking-tight text-slate-950 dark:text-white">
-                {activeTab === 'Property' || activeTab === 'Properties'
-                  ? 'Stays near you'
-                  : activeTab === 'Helper' || activeTab === 'Helpers' || activeTab === 'Services' || activeTab === 'Service' || activeTab === 'Local Services'
-                    ? 'Local Services'
-                    : activeTab === 'Lunch'
-                      ? 'Food near you'
-                      : 'Recent listings'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => navigate('/search')}
-                className="rounded-full bg-[#F3F3F3] px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-slate-950 hover:text-white dark:bg-slate-800 dark:text-white dark:hover:bg-white dark:hover:text-slate-950"
-              >
-                See all →
-              </button>
-            </div>
             <div className={`grid ${activeTab === 'LookingFor' ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'} gap-4`}>
               {filteredDesktopItems.slice(0, 12).map((item, idx) => (
                 <div key={item._id || idx}>
@@ -5720,14 +5625,14 @@ const Home = () => {
       setFeaturedServices([]);
     }
 
-    const helpersData = rawHelpersRef.current && rawHelpersRef.current.length > 0 ? rawHelpersRef.current : FALLBACK_HELPERS;
+    const helpersData = rawHelpersRef.current;
     if (helpersData && helpersData.length > 0) {
       const sorted = hasPreciseLocation
         ? filterByDistanceTier(helpersData, searchCoords, DISTANCE_TIERS.EVERYWHERE, detectedCity)
         : helpersData;
       setFeaturedHelpers((sorted.length > 0 ? sorted : helpersData).slice(0, DATA_FETCH_LIMIT).map(i => ({ ...i, itemType: 'helper' })));
     } else {
-      setFeaturedHelpers(FALLBACK_HELPERS);
+      setFeaturedHelpers([]);
     }
 
     const eventsData = rawEventsRef.current;
@@ -5812,12 +5717,13 @@ const Home = () => {
         }).then(res => res.ok ? res.json() : Promise.reject('Failed'))
           .then(data => {
             const list = Array.isArray(data) ? data : (data?.data || []);
-            rawHelpersRef.current = list.length > 0 ? list : FALLBACK_HELPERS;
+            rawHelpersRef.current = list;
             applyLocationSorting(searchCoords, detectedCity);
           })
-          .catch(() => {
-            rawHelpersRef.current = FALLBACK_HELPERS;
+          .catch((err) => {
+            rawHelpersRef.current = [];
             applyLocationSorting(searchCoords, detectedCity);
+            handleFetchFailure(err);
           }).finally(() => { if (!cancelled) setLoadingHelpers(false); }),
 
         fetch(`/api/event/get?limit=${DATA_FETCH_LIMIT}&sort=date&order=asc`, {

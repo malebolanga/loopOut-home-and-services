@@ -28,11 +28,12 @@ import {
   Star
 } from 'lucide-react';
 import { subscribeToOrders, updateOrderStatus, rateShop } from '../services/lunchService';
+import DeliveryRouteTracker from '../components/food/DeliveryRouteTracker';
 
 const STATUS_STEPS = [
   { key: 'received', label: 'Order Received', desc: 'Shop acknowledged order', icon: CheckCircle2, color: 'text-blue-500 bg-blue-50 dark:bg-blue-950/40 border-blue-200' },
   { key: 'preparing', label: 'Preparing Fresh', desc: 'Kitchen is cooking your meal', icon: ChefHat, color: 'text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-200' },
-  { key: 'ready', label: 'Ready / Out for Delivery', desc: 'Ready for pickup or driver assigned', icon: Bike, color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200' },
+  { key: 'ready', label: 'Ready', desc: 'Ready for collection or shop delivery arrangement', icon: Bike, color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200' },
   { key: 'completed', label: 'Completed', desc: 'Order fulfilled successfully', icon: PackageCheck, color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200' },
 ];
 
@@ -458,11 +459,15 @@ export default function MyFoodOrders() {
                     </div>
                   </div>
 
+                  {order.fulfilment === 'delivery' && (
+                    <DeliveryRouteTracker order={order} />
+                  )}
+
                   {isCustomerOrder && order.status === 'Ready for Collection' && (
                     <div className="space-y-2">
                       <p className="text-[11px] text-gray-500 dark:text-gray-400">
                         {fulfilment === 'delivery'
-                          ? 'Confirm after your delivery arrives.'
+                          ? 'Once your courier arrives, confirm delivery below.'
                           : 'Confirm after collection. Unconfirmed pickup orders close automatically 2 hours after the shop marks them ready.'}
                       </p>
                       <button
@@ -744,7 +749,9 @@ export default function MyFoodOrders() {
                   <span>ORDER TOTAL</span>
                   <span className="text-amber-600">R{getOrderTotal(activeReceiptOrder).toFixed(2)}</span>
                 </div>
-                {activeReceiptOrder.paymentStatus && <div className="flex justify-between text-[10px] text-gray-500"><span>PAYMENT</span><span>{activeReceiptOrder.paymentStatus}</span></div>}
+                <div className="flex justify-between text-[10px] text-gray-500"><span>METHOD</span><span>{activeReceiptOrder.paymentMethod || 'Arrange with shop'}</span></div>
+                <div className="flex justify-between text-[10px] text-gray-500"><span>PAYMENT</span><span>{activeReceiptOrder.paymentStatus || 'Not confirmed'}</span></div>
+                <div className="text-[10px] leading-relaxed text-gray-500"><strong>CONFIRMATION:</strong> {activeReceiptOrder.fulfilment === 'delivery' ? 'The shop confirms payment and delivery directly.' : 'The shop confirms payment at collection.'} LoopOut does not automatically refund direct payments.</div>
               </div>
 
               <div className="flex items-center gap-2 pt-2">

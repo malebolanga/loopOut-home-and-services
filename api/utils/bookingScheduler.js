@@ -7,7 +7,10 @@ import Service from '../models/service.model.js';
 import Event from '../models/event.model.js';
 import Shuttle from '../models/shuttle.model.js';
 import ShuttleBooking from '../models/shuttleBooking.model.js';
+import MovingVehicle from '../models/movingVehicle.model.js';
+import MovingRequest from '../models/movingRequest.model.js';
 import { getScheduledShuttleDeparture } from './shuttleTripLifecycle.js';
+import { emitPublicShuttleEvent, emitUserShuttleEvent } from './shuttleRealtime.js';
 
 const isBookingAlertsEnabled = async (userId) => {
   if (!userId) return false;
@@ -99,6 +102,141 @@ const checkShuttleDepartureReminders = async (now) => {
   }
 };
 
+const expireStaleShuttleAndMovingRides = async (now) => {
+  try {
+    // 1. Auto-expire approved shuttle bookings past their 24h paymentDeadline and release seats.
+    const overdueApprovedBookings = await ShuttleBooking.find({
+      status: 'approved',
+      paymentDeadline: { $ne: null, $lt: now },
+    }).populate('shuttleRef', 'originCity destinationCity');
+
+    for (const booking of overdueApprovedBookings) {
+      const claim = await ShuttleBooking.findOneAndUpdate(
+        { _id: booking._id, status: 'approved', paymentDeadline: { $lt: now } },
+        { $set: { status: 'cancelled', declineReason: 'Payment deadline (24 hours) expired automatically.' } },
+        { new: true }
+      );
+      if (!claim) continue;
+      const update = { $inc: { availableSeats: claim.seatsBooked || 1 } };
+      if (claim.seatNumbers?.length) update.$pull = { reservedSeatNumbers: { $in: claim.seatNumbers.map(String) } };
+      await Shuttle.findByIdAndUpdate(claim.shuttleRef, update).catch(() => {});
+
+      await Promise.all([
+        Notification.create({
+          userId: claim.passengerRef,
+          type: 'shuttle',
+          title: '⌛ Shuttle Booking Expired',
+          message: `Your approved booking for ${booking.shuttleRef?.originCity || 'your shuttle'} → ${booking.shuttleRef?.destinationCity || ''} expired because payment was not completed within 24 hours.`,
+          data: { bookingId: claim._id, shuttleId: claim.shuttleRef, route: '/shuttles?tab=my-tickets' },
+        }),
+        Notification.create({
+          userId: claim.driverRef,
+          type: 'shuttle',
+          title: 'Seat Released (Unpaid Booking Expired)',
+          message: `${claim.passengerName}'s seat reservation expired after 24 hours without payment and the seat(s) returned to availability.`,
+          data: { bookingId: claim._id, shuttleId: claim.shuttleRef, route: '/shuttles?tab=driver-desk' },
+        }),
+      ]).catch(() => {});
+
+      emitUserShuttleEvent([claim.passengerRef, claim.driverRef], 'booking:updated', {
+        bookingId: String(claim._id),
+        shuttleId: String(claim.shuttleRef),
+        status: 'cancelled',
+      });
+      emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(claim.shuttleRef) });
+    }
+
+    // 2. Auto-expire pending shuttle requests whose shuttle departure has passed by >15m or >24h stale.
+    const stalePendingBookings = await ShuttleBooking.find({
+      status: 'pending_approval',
+    }).populate('shuttleRef', 'departureDate departureTime originCity destinationCity currentStatus');
+
+    for (const pending of stalePendingBookings) {
+      const shuttle = pending.shuttleRef;
+      const departureAt = shuttle ? getScheduledShuttleDeparture(shuttle) : null;
+      const pastDeparture = departureAt && departureAt.getTime() + 15 * 60 * 1000 < now.getTime();
+      const staleAge = pending.createdAt && new Date(pending.createdAt).getTime() + 24 * 60 * 60 * 1000 < now.getTime();
+      const inactiveShuttle = !shuttle || ['completed', 'cancelled', 'arrived'].includes(shuttle.currentStatus);
+      if (!pastDeparture && !staleAge && !inactiveShuttle) continue;
+
+      const claim = await ShuttleBooking.findOneAndUpdate(
+        { _id: pending._id, status: 'pending_approval' },
+        { $set: { status: 'declined', declineReason: 'Request expired before departure with no driver confirmation.' } },
+        { new: true }
+      );
+      if (!claim) continue;
+      if (shuttle?._id) {
+        const update = { $inc: { availableSeats: claim.seatsBooked || 1 } };
+        if (claim.seatNumbers?.length) update.$pull = { reservedSeatNumbers: { $in: claim.seatNumbers.map(String) } };
+        await Shuttle.findByIdAndUpdate(shuttle._id, update).catch(() => {});
+      }
+      await Notification.create({
+        userId: claim.passengerRef,
+        type: 'shuttle',
+        title: '⌛ Shuttle Request Expired',
+        message: `Your pending seat request for ${shuttle?.originCity || 'shuttle'} → ${shuttle?.destinationCity || ''} expired automatically and your seat reservation was released.`,
+        data: { bookingId: claim._id, shuttleId: claim.shuttleRef, route: '/shuttles' },
+      }).catch(() => {});
+
+      emitUserShuttleEvent([claim.passengerRef, claim.driverRef], 'booking:updated', {
+        bookingId: String(claim._id),
+        shuttleId: String(claim.shuttleRef),
+        status: 'declined',
+      });
+      emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(claim.shuttleRef) });
+    }
+
+    // 3. Reset stale live GPS beacons (> 2 minutes since last ping).
+    const staleGpsCutoff = new Date(now.getTime() - 2 * 60 * 1000);
+    await Promise.all([
+      Shuttle.updateMany(
+        { 'currentCoordinates.isLive': true, 'currentCoordinates.updatedAt': { $lt: staleGpsCutoff } },
+        { $set: { 'currentCoordinates.isLive': false } }
+      ),
+      MovingVehicle.updateMany(
+        { 'liveCoordinates.isLive': true, 'liveCoordinates.updatedAt': { $lt: staleGpsCutoff } },
+        { $set: { 'liveCoordinates.isLive': false } }
+      ),
+    ]).catch(() => {});
+
+    // 4. Auto-expire stale unanswered MovingRequests (> 45m old AND requestedAt passed).
+    const staleMovingCutoff = new Date(now.getTime() - 45 * 60 * 1000);
+    const expiredMovingRequests = await MovingRequest.find({
+      status: 'pending',
+      createdAt: { $lt: staleMovingCutoff },
+      requestedAt: { $lt: now },
+    });
+
+    for (const moveReq of expiredMovingRequests) {
+      const claim = await MovingRequest.findOneAndUpdate(
+        { _id: moveReq._id, status: 'pending' },
+        { $set: { status: 'cancelled', cancellationReason: 'Expired automatically with no driver response.', cancelledAt: now, cancelledByRole: 'system' } },
+        { new: true }
+      );
+      if (!claim) continue;
+      await MovingVehicle.updateOne(
+        { _id: claim.vehicleRef, currentRequestRef: claim._id },
+        { $set: { currentRequestRef: null } }
+      ).catch(() => {});
+      await Notification.create({
+        userId: claim.requesterRef,
+        type: 'shuttle',
+        title: '⌛ Moving Request Expired',
+        message: 'Your pending moving request expired with no driver response. The vehicle is released and you can request another nearby truck.',
+        data: { movingRequestId: claim._id, route: '/shuttles?vehicleType=moving' },
+      }).catch(() => {});
+
+      emitUserShuttleEvent([claim.requesterRef, claim.driverRef], 'moving:updated', {
+        requestId: String(claim._id),
+        status: 'cancelled',
+      });
+      emitPublicShuttleEvent('moving:updated', { vehicleId: String(claim.vehicleRef) });
+    }
+  } catch (error) {
+    console.error('[SHUTTLE EXPIRY] Scheduler error:', error.message);
+  }
+};
+
 /**
  * Periodically processes reminders and auto-cancellations
  */
@@ -106,6 +244,7 @@ export const checkBookingsAndActions = async () => {
   try {
     const now = new Date();
     await checkShuttleDepartureReminders(now);
+    await expireStaleShuttleAndMovingRides(now);
     
     // -------------------------------------------------------------
     // TASK 1: REMIND BOTH BOOKING PARTIES AT 24, 8, AND 2 HOURS

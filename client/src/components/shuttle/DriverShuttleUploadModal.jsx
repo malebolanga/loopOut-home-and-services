@@ -1,4 +1,10 @@
 import React, { useState } from 'react';
+import {
+  deriveRoutePricePerSeat,
+  emptyRouteStops,
+  normalizeRouteStopsList,
+  toPositiveFare,
+} from '../../utils/shuttleRouteUtils';
 import { 
   X, 
   Bus, 
@@ -101,6 +107,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
   const [destinationProvince, setDestinationProvince] = useState('');
   const [originCity, setOriginCity] = useState('');
   const [destinationCity, setDestinationCity] = useState('');
+  const [routeStops, setRouteStops] = useState(emptyRouteStops);
   const [originCoordinates, setOriginCoordinates] = useState(null);
   const [destinationCoordinates, setDestinationCoordinates] = useState(null);
   const [pickupStation, setPickupStation] = useState('');
@@ -241,8 +248,13 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
         setError('Please provide origin city and destination city.');
         return;
       }
-      if (Number(pricePerSeat) <= 0) {
-        setError('Please enter a valid price per seat in ZAR.');
+      if (routeStops.some((stop) => stop.city.trim() && !toPositiveFare(stop.pricePerSeat))) {
+        setError('Please enter a fare greater than zero for every pitstop you added.');
+        return;
+      }
+      const derivedSeatFare = deriveRoutePricePerSeat(routeStops, destinationCity, pricePerSeat);
+      if (!derivedSeatFare) {
+        setError('Please enter a fare for your pitstops or direct route destination.');
         return;
       }
       if (!departureProvince || (serviceType !== 'local' && !destinationProvince)) {
@@ -293,6 +305,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
         destinationProvince: serviceType === 'local' ? departureProvince : destinationProvince,
         originCity: originCity.trim(),
         destinationCity: destinationCity.trim(),
+        routeStops: normalizeRouteStopsList(routeStops).filter((stop) => stop.pricePerSeat !== null),
         originCoordinates,
         destinationCoordinates,
         pickupStation: pickupStation.trim() || `House-to-house near ${originCity}`,
@@ -303,7 +316,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
         departureRule: leavesWhenFull ? 'when_full' : 'scheduled',
         departureDate,
         departureTime: departureTime.trim(),
-        pricePerSeat: Number(pricePerSeat),
+        pricePerSeat: deriveRoutePricePerSeat(routeStops, destinationCity, pricePerSeat),
         freeBagsPerPassenger: 1,
         extraBagPrice: Number(extraBagPrice) || 0,
         maxExtraBagsPerPassenger: 2,
@@ -329,6 +342,10 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
 
       if (res.data?.success) {
         if (onSuccess) onSuccess(res.data.shuttle);
+        if (payload.routeStops.length > 0 && (!Array.isArray(res.data?.shuttle?.routeStops) || res.data.shuttle.routeStops.length === 0)) {
+          setError('Shuttle created, but Stop 1–4 were not saved because the connected API server needs a restart/redeploy to support pitstops.');
+          return;
+        }
         onClose();
       } else {
         setError(res.data?.message || 'Failed to register shuttle.');
@@ -906,6 +923,37 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
                   </div>
                 </div>
 
+                <div className="rounded-xl border border-dashed border-teal-200 bg-white/70 p-3 dark:border-teal-900 dark:bg-gray-900/50">
+                  <p className="text-xs font-bold text-gray-800 dark:text-gray-100">Pitstops & fares on the way <span className="font-normal text-gray-500">(up to 4 stops)</span></p>
+                  <p className="mt-0.5 text-[11px] text-gray-500">Add pitstop cities and their seat fares in travel order. Passengers choose their stop and pay that pitstop&apos;s fare.</p>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {routeStops.map((stop, index) => <div key={index} className="grid grid-cols-[1fr_92px] gap-2"><label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">Stop {index + 1}<input type="text" maxLength={100} value={stop.city} onChange={(event) => setRouteStops((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, city: event.target.value } : item))} placeholder={index === 0 ? 'e.g. Pretoria' : `Optional stop ${index + 1}`} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm dark:border-gray-700 dark:bg-gray-800" /></label><label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">Fare (R)<input type="number" min="1" step="0.01" value={stop.pricePerSeat} onChange={(event) => setRouteStops((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, pricePerSeat: event.target.value } : item))} disabled={!stop.city.trim()} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800" /></label></div>)}
+                  </div>
+                  {normalizeRouteStopsList(routeStops).filter((stop) => stop.pricePerSeat !== null).length === 0 ? (
+                    <div className="mt-3">
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                        Direct route fare to {destinationCity.trim() || 'destination'} (ZAR)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-2.5 text-sm font-bold text-gray-400">R</span>
+                        <input
+                          type="number"
+                          min="10"
+                          max="10000"
+                          value={pricePerSeat}
+                          onChange={(e) => setPricePerSeat(e.target.value)}
+                          placeholder="Used only if no pitstop fares are added"
+                          className="w-full pl-8 pr-3 py-2 text-sm font-bold rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-teal-500"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-2.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                      Route pricing uses your pitstop fares above (destination fare: R{deriveRoutePricePerSeat(routeStops, destinationCity, pricePerSeat)}).
+                    </p>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <ShuttleDestinationPicker value={originCoordinates} onChange={setOriginCoordinates} destinationName={originCity || 'route starting city'} />
                   <ShuttleDestinationPicker value={destinationCoordinates} onChange={setDestinationCoordinates} destinationName={destinationCity || 'destination city'} />
@@ -962,27 +1010,8 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
                 </div>
               </div>
 
-              {/* Pricing per Seat & Luggage Policy */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Price per seat */}
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                    Price per Seat (ZAR)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-sm font-bold text-gray-400">R</span>
-                    <input
-                      type="number"
-                      min="10"
-                      max="10000"
-                      value={pricePerSeat}
-                      onChange={(e) => setPricePerSeat(e.target.value)}
-                      required
-                      className="w-full pl-8 pr-3 py-2 text-base font-bold rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-teal-500"
-                    />
-                  </div>
-                </div>
-
+              {/* Luggage Policy */}
+              <div className="grid grid-cols-1 gap-3">
                 {/* Extra Luggage Fee */}
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">

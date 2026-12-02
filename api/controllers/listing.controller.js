@@ -5,6 +5,7 @@ import { errorHandler } from '../utils/error.js';
 import { createAreaNotifications } from '../utils/notificationUtils.js';
 import { fuzzItemsLocation, fuzzSingleItemLocation } from '../utils/locationFuzzer.js';
 import { validateListingText, validateImages } from '../utils/moderationHelper.js';
+import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
 
 // Create Listing
 export const createListing = async (req, res, next) => {
@@ -524,6 +525,38 @@ export const getKinds = async (req, res, next) => {
     res.status(200).json(kinds);
   } catch (error) {
     next(error);
+  }
+};
+
+export const reportListing = async (req, res, next) => {
+  try {
+    const listing = await Listing.findById(req.params.id).select('name address userRef').lean();
+    if (!listing) {
+      return next(errorHandler(404, 'Listing not found!'));
+    }
+
+    const reason = String(req.body?.reason || '').trim().slice(0, 120);
+    const details = String(req.body?.details || '').trim().slice(0, 500);
+    if (!reason) {
+      return next(errorHandler(400, 'Please select a reason for your report.'));
+    }
+
+    await notifyLoopOutAdmins({
+      title: 'Listing reported by user',
+      message: `Report on "${listing.name}" (${listing._id}): ${reason}${details ? ` — ${details}` : ''}`,
+      data: {
+        listingId: String(listing._id),
+        reporterId: String(req.user?.id || ''),
+        reason,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Thank you. Your report has been sent to LoopOut moderation for review.',
+    });
+  } catch (error) {
+    return next(error);
   }
 };
 

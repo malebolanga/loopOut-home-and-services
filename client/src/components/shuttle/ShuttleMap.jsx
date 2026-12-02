@@ -21,6 +21,10 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { resolveApiUrl } from '../../utils/apiBaseUrl';
+import { geocodeAddress } from '../../utils/geocoding';
+import { fetchRoadRoute, formatDurationMinutes, isValidRoutePoint } from '../../utils/roadRouting';
+import { subscribePublicSse } from '../../utils/sseClient';
+import { getOrderedRouteCities, normalizeCityKey, normalizeRouteStopsList } from '../../utils/shuttleRouteUtils';
 
 const SA_CENTER = { lat: -26.2041, lng: 28.0473 }; // Johannesburg / central transport hub
 
@@ -70,10 +74,29 @@ const isValidCoord = (lat, lng) => {
 
 // City-centre route-start estimates are display-only. They are never treated as live GPS.
 const SA_ROUTE_ORIGINS = [
-  { names: ['johannesburg', 'joburg', 'jhb', 'sandton', 'soweto'], lat: -26.2041, lng: 28.0473 },
-  { names: ['pretoria', 'tshwane', 'centurion'], lat: -25.7479, lng: 28.2293 },
+  { names: ['johannesburg', 'joburg', 'johnessburg', 'jhb'], lat: -26.2041, lng: 28.0473 },
+  { names: ['soweto'], lat: -26.2678, lng: 27.8585 },
+  { names: ['sandton'], lat: -26.1076, lng: 28.0567 },
+  { names: ['midrand'], lat: -25.9992, lng: 28.1263 },
+  { names: ['tembisa'], lat: -25.9964, lng: 28.2268 },
+  { names: ['benoni'], lat: -26.1885, lng: 28.3208 },
+  { names: ['kempton park'], lat: -26.101, lng: 28.2335 },
+  { names: ['boksburg'], lat: -26.212, lng: 28.262 },
+  { names: ['germiston'], lat: -26.2179, lng: 28.1674 },
+  { names: ['pretoria', 'tshwane'], lat: -25.7479, lng: 28.2293 },
+  { names: ['centurion'], lat: -25.8603, lng: 28.1894 },
   { names: ['polokwane', 'pietersburg'], lat: -23.9045, lng: 29.4689 },
   { names: ['mokopane', 'potgietersrus', 'muko pane', 'mukopane'], lat: -24.1944, lng: 29.0097 },
+  { names: ['mookgophong', 'naboomspruit'], lat: -24.5194, lng: 28.7116 },
+  { names: ['modimolle', 'nylstroom'], lat: -24.7006, lng: 28.4063 },
+  { names: ['bela bela', 'bela-bela', 'warmbaths'], lat: -24.8833, lng: 28.2833 },
+  { names: ['hammanskraal'], lat: -25.4, lng: 28.27 },
+  { names: ['soshanguve'], lat: -25.5144, lng: 28.1003 },
+  { names: ['tzaneen'], lat: -23.8332, lng: 30.1635 },
+  { names: ['thohoyandou'], lat: -22.9456, lng: 30.485 },
+  { names: ['musina'], lat: -22.3413, lng: 30.0418 },
+  { names: ['louis trichardt', 'makhado'], lat: -23.0438, lng: 29.9032 },
+  { names: ['lephalale', 'ellisras'], lat: -23.6665, lng: 27.7448 },
   { names: ['mbombela', 'nelspruit'], lat: -25.4753, lng: 30.9694 },
   { names: ['durban', 'ethekwini'], lat: -29.8587, lng: 31.0218 },
   { names: ['cape town'], lat: -33.9249, lng: 18.4241 },
@@ -81,12 +104,43 @@ const SA_ROUTE_ORIGINS = [
   { names: ['bloemfontein'], lat: -29.0852, lng: 26.1596 },
   { names: ['kimberley'], lat: -28.7282, lng: 24.7499 },
   { names: ['rustenburg'], lat: -25.6676, lng: 27.2421 },
+  { names: ['brits'], lat: -25.6347, lng: 27.7802 },
   { names: ['east london'], lat: -33.0153, lng: 27.9116 },
   { names: ['george'], lat: -33.963, lng: 22.461 },
   { names: ['pietermaritzburg'], lat: -29.6006, lng: 30.3794 },
   { names: ['witbank', 'emalahleni'], lat: -25.8713, lng: 29.2332 },
   { names: ['vereeniging'], lat: -26.6736, lng: 27.9261 },
 ];
+
+const cityGeoCache = new Map();
+
+const escapeHtml = (value) =>
+  String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+const matchKnownSaCity = (cityName) => {
+  const normalized = ` ${String(cityName || '').split(',')[0].toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  if (!normalized.trim()) return null;
+  const match = SA_ROUTE_ORIGINS.find((entry) => entry.names.some((name) => normalized.includes(` ${name} `)));
+  return match ? { lat: match.lat, lng: match.lng } : null;
+};
+
+const resolveCityCoordinates = async (cityName, signal) => {
+  const known = matchKnownSaCity(cityName);
+  if (known) return known;
+  const key = normalizeCityKey(cityName);
+  if (!key) return null;
+  if (cityGeoCache.has(key)) return cityGeoCache.get(key);
+  const geocoded = await geocodeAddress(`${cityName}, South Africa`, signal);
+  const result = geocoded && isValidCoord(geocoded.lat, geocoded.lng)
+    ? { lat: Number(geocoded.lat), lng: Number(geocoded.lng) }
+    : null;
+  if (result) cityGeoCache.set(key, result);
+  return result;
+};
 
 const isFreshLiveLocation = (coords) => {
   const updatedAt = coords?.updatedAt ? new Date(coords.updatedAt).getTime() : 0;
@@ -135,6 +189,7 @@ const ShuttleMap = ({
   onSelectShuttle, 
   onRequestPickup,
   onLiveRefresh,
+  onRouteMetrics,
   userLocation,
   movingTracking = null,
   onUserLocationChange,
@@ -147,12 +202,15 @@ const ShuttleMap = ({
   const activeTileLayerRef = useRef(null);
   const userGprsMarkerRef = useRef(null);
   const markersRef = useRef([]);
-  const livePollingRef = useRef(null);
 
   // 2km Proximity & live motion tracking refs
   const proximityCircleRef = useRef(null);
   const routeLineRef = useRef(null);
   const routeLabelRef = useRef(null);
+  const shuttleRouteLineRef = useRef(null);
+  const shuttleDestMarkerRef = useRef(null);
+  const shuttlePitstopMarkersRef = useRef([]);
+  const pickupRoadLineRef = useRef(null);
   const movingRouteRef = useRef(null);
   const movingPickupMarkerRef = useRef(null);
   const shuttleTrailsRef = useRef({});
@@ -165,6 +223,9 @@ const ShuttleMap = ({
 
   const onProximityAlertRef = useRef(onProximityAlert);
   useEffect(() => { onProximityAlertRef.current = onProximityAlert; });
+
+  const onRouteMetricsRef = useRef(onRouteMetrics);
+  useEffect(() => { onRouteMetricsRef.current = onRouteMetrics; });
 
   // Track which shuttle already fired a proximity alert (reset when it leaves 2km range)
   const proximityAlertSentRef = useRef(null);
@@ -182,6 +243,7 @@ const ShuttleMap = ({
   const [gprsStatus, setGprsStatus] = useState(null);
   const [locatingUser, setLocatingUser] = useState(false);
   const [liveActiveCount, setLiveActiveCount] = useState(0);
+  const [selectedRoadEta, setSelectedRoadEta] = useState(null);
 
   // Initialize Leaflet map with Google Streets
   useEffect(() => {
@@ -259,41 +321,60 @@ const ShuttleMap = ({
       if (leafletMapRef.current) {
         try {
           leafletMapRef.current.remove();
-        } catch (e) {}
+        } catch {
+          // Ignore already-unmounted map cleanup errors
+        }
         leafletMapRef.current = null;
       }
     };
   }, []);
 
-  // ── Live GPS Polling: re-fetch shuttle positions every 10s (or 5s in Live Radar) ──
+  // ── Real-time Server-Sent Events (SSE) subscription for live shuttle movements ──
   useEffect(() => {
-    if (!onLiveRefresh) return;
+    if (!onLiveRefresh) return undefined;
 
-    const poll = async () => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    let refreshTimeout = null;
+    let cancelled = false;
+
+    const refreshFromApi = async () => {
+      if (cancelled || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
       try {
         const res = await axios.get(resolveApiUrl('/api/shuttles/get?limit=50'));
-        if (res.data?.shuttles) {
-          const liveCount = res.data.shuttles.filter(
-            (s) => isFreshLiveLocation(s.currentCoordinates)
-          ).length;
+        if (!cancelled && res.data?.shuttles) {
+          const liveCount = res.data.shuttles.filter((s) => isFreshLiveLocation(s.currentCoordinates)).length;
           setLiveActiveCount(liveCount);
           onLiveRefresh(res.data.shuttles);
         }
-      } catch (e) {
-        // Silent fail — wait for next poll
+      } catch {
+        // Silent fail — SSE reconnects automatically
       }
     };
 
-    const intervalTime = isLiveRadarMode ? 5000 : 10000;
-    const delay = setTimeout(() => {
-      poll();
-      livePollingRef.current = setInterval(poll, intervalTime);
-    }, 1500);
+    const scheduleRefresh = () => {
+      if (refreshTimeout) window.clearTimeout(refreshTimeout);
+      refreshTimeout = window.setTimeout(refreshFromApi, 150);
+    };
+
+    const unsubscribe = subscribePublicSse('/api/shuttles/stream', {
+      'shuttle:location': scheduleRefresh,
+      'shuttle:updated': scheduleRefresh,
+      'shuttle:created': scheduleRefresh,
+      'shuttle:deleted': scheduleRefresh,
+    }, {
+      fallbackPoll: refreshFromApi,
+      fallbackIntervalMs: 25000,
+    });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refreshFromApi();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      clearTimeout(delay);
-      if (livePollingRef.current) clearInterval(livePollingRef.current);
+      cancelled = true;
+      if (refreshTimeout) window.clearTimeout(refreshTimeout);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      unsubscribe();
     };
   }, [onLiveRefresh, isLiveRadarMode]);
 
@@ -326,7 +407,7 @@ const ShuttleMap = ({
     setIsLiveRadarMode(nextMode);
 
     if (nextMode) {
-      setGprsStatus('📡 Live Map Active • Live GPS vehicle tracking');
+      setGprsStatus('📡 Checking for vehicles currently sharing GPS');
       handleManualLiveSync();
 
       // Pan/fit to live moving vehicles if any
@@ -389,6 +470,7 @@ const ShuttleMap = ({
     markersRef.current = [];
 
     const bounds = [];
+    const matchedBounds = [];
 
     // Group vehicles that would overlap at the current zoom, not just vehicles
     // whose coordinates happen to be identical.
@@ -475,11 +557,14 @@ const ShuttleMap = ({
         ? shuttle.departureTime
         : 'Time to be confirmed';
       const abbreviateCity = (city) => {
-        const normalized = String(city || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const normalized = String(city || '').split(',')[0].trim().toLowerCase().replace(/\s+/g, ' ');
         const knownCodes = {
           johannesburg: 'JHB',
           pretoria: 'PTA',
           polokwane: 'PLK',
+          tembisa: 'TEM',
+          benoni: 'BEN',
+          soweto: 'SOW',
           mokopane: 'MOK',
           'cape town': 'CPT',
           durban: 'DUR',
@@ -493,9 +578,12 @@ const ShuttleMap = ({
         if (!normalized) return '???';
         return normalized.split(' ').map((part) => part.slice(0, 3).toUpperCase()).join('-');
       };
+      const routeCities = getOrderedRouteCities(shuttle);
       const routeLabel = isMovingVehicle
         ? isTrackedMovingVehicle && coords.source === 'live' ? 'Driver approaching pickup' : movingArea || 'GPS street area unavailable'
-        : `${abbreviateCity(shuttle.originCity)} → ${abbreviateCity(shuttle.destinationCity)}`;
+        : isSelected || isSpottedMatch
+          ? routeCities.map(escapeHtml).join(' → ')
+          : routeCities.map(abbreviateCity).map(escapeHtml).join(' → ');
 
       // Movement breadcrumb trail for live moving vehicles
       if (isLiveGprs) {
@@ -539,7 +627,7 @@ const ShuttleMap = ({
             </div>
 
             ${showMarkerDetails ? `
-              <div class="mb-1 max-w-[190px] truncate rounded-full border border-yellow-500 bg-gray-950/95 px-2.5 py-0.5 text-[9px] font-black text-yellow-300 shadow-md whitespace-nowrap">
+              <div class="mb-1 max-w-[260px] rounded-2xl border border-yellow-500 bg-gray-950/95 px-2.5 py-1 text-center text-[9px] font-black leading-tight text-yellow-300 shadow-md whitespace-normal">
                 <span>${routeLabel}</span>
               </div>
             ` : ''}
@@ -553,7 +641,7 @@ const ShuttleMap = ({
                   ? '<span>Trip en route</span>'
                 : isFullyBooked
                   ? '<span>Full</span>'
-                  : `<span>R${shuttle.pricePerSeat || 150}</span><span class="text-[10px] font-bold opacity-80">(${shuttle.availableSeats || 4} open)</span>`}
+                : `<span>${shuttle.availableSeats || 4} seats open</span>`}
             </div>` : ''}
 
             <!-- Vehicle Pin Pointer (spotted yellow) -->
@@ -569,7 +657,7 @@ const ShuttleMap = ({
             isSelected ? 'scale-110 z-[1000]' : 'hover:scale-105 z-[100]'
           }">
             ${showMarkerDetails ? `
-              <div class="mb-1 max-w-[180px] truncate rounded-full border border-amber-400/80 bg-gray-900/95 px-2 py-1 text-[9px] font-black text-amber-300 shadow-md whitespace-nowrap">
+              <div class="mb-1 max-w-[250px] rounded-2xl border border-amber-400/80 bg-gray-900/95 px-2.5 py-1 text-center text-[9px] font-black leading-tight text-amber-300 shadow-md whitespace-normal">
                 <span>${routeLabel}</span>
               </div>
             ` : ''}
@@ -582,7 +670,7 @@ const ShuttleMap = ({
               </div>
             ` : ''}
             ${showMarkerDetails && isRouteOriginPin ? `
-              <div class="absolute -top-3.5 right-0 z-10 bg-white text-gray-700 text-[8px] font-black px-1.5 py-0.5 rounded-full shadow-md whitespace-nowrap border border-gray-300">ROUTE START · APPROX</div>
+              <div class="absolute -top-3.5 right-0 z-10 bg-white text-gray-700 text-[8px] font-black px-1.5 py-0.5 rounded-full shadow-md whitespace-nowrap border border-gray-300">SCHEDULED DEPARTURE</div>
             ` : ''}
             ${showMarkerDetails && isSavedPin ? `
               <div class="absolute -top-3.5 right-0 z-10 bg-slate-700 text-white text-[8px] font-black px-1.5 py-0.5 rounded-full shadow-md whitespace-nowrap border border-slate-500">${shuttle.vehicleCategory === 'moving' ? shuttle.currentCoordinates?.locationSource === 'address' ? 'ADDRESS PIN · NOT LIVE' : 'SAVED GPS · NOT LIVE' : 'SAVED PIN · NOT LIVE'}</div>
@@ -613,7 +701,7 @@ const ShuttleMap = ({
                   ? '<span>Trip in progress · finish pending</span>'
                 : isFullyBooked
                   ? '<span>Fully booked</span>'
-                  : `<span>R${shuttle.pricePerSeat}</span><span class="text-[10px] opacity-90 font-normal">(${shuttle.availableSeats} open)</span>`}
+                : `<span>${shuttle.availableSeats} seats open</span>`}
             </div>` : ''}
 
             <!-- Vehicle Pin Pointer -->
@@ -627,8 +715,8 @@ const ShuttleMap = ({
             <div class="w-1.5 h-1.5 rounded-full bg-black/40 mt-0.5"></div>
           </div>
         `,
-        iconSize: isSpottedMatch ? [240, 114] : [240, 106],
-        iconAnchor: isSpottedMatch ? [120, 112] : [120, 104],
+        iconSize: isSpottedMatch ? [270, 114] : [270, 106],
+        iconAnchor: isSpottedMatch ? [135, 112] : [135, 104],
       });
 
       const marker = L.marker([markerLat, markerLng], { icon: customIcon });
@@ -649,6 +737,9 @@ const ShuttleMap = ({
       marker.addTo(leafletMapRef.current);
       markersRef.current.push(marker);
       bounds.push([coords.lat, coords.lng]);
+      if (isSpottedMatch) {
+        matchedBounds.push([coords.lat, coords.lng]);
+      }
     });
 
     // ── 2km Proximity Trip Alert & Route Visuals ──────────────────────────────
@@ -743,19 +834,23 @@ const ShuttleMap = ({
       }
     }
 
-    // Fit only when the set of visible vehicles changes. Polling and manual
+    // Fit only when the set of visible or matched vehicles changes. Polling and manual
     // zoom changes must not keep snapping the map back to a close view.
-    const vehicleKey = shuttles.map((shuttle) => String(shuttle._id)).sort().join('|');
-    const shouldAutoFit = bounds.length > 0 && vehicleKey !== lastAutoFitVehicleKeyRef.current;
+    const targetBounds = matchedBounds.length > 0 ? matchedBounds : bounds;
+    const matchedKey = Array.isArray(matchedShuttleIds) ? [...matchedShuttleIds].sort().join('|') : '';
+    const vehicleKey = `${shuttles.map((shuttle) => String(shuttle._id)).sort().join('|')}::${matchedKey}`;
+    const shouldAutoFit = targetBounds.length > 0 && vehicleKey !== lastAutoFitVehicleKeyRef.current;
     if (shouldAutoFit) {
       lastAutoFitVehicleKeyRef.current = vehicleKey;
     }
-    if (shouldAutoFit && bounds.length > 1 && !selectedShuttle && !isLiveRadarMode) {
+    if (shouldAutoFit && targetBounds.length > 1 && !selectedShuttle && !isLiveRadarMode) {
       try {
-        leafletMapRef.current.fitBounds(bounds, { padding: [50, 50], maxZoom: 9 });
-      } catch (e) {}
-    } else if (shouldAutoFit && bounds.length === 1 && !selectedShuttle && !isLiveRadarMode) {
-      leafletMapRef.current.flyTo(bounds[0], 7, { duration: 0.8 });
+        leafletMapRef.current.fitBounds(targetBounds, { padding: [50, 50], maxZoom: 9 });
+      } catch {
+        // Ignore fitBounds failure when container size is zero
+      }
+    } else if (shouldAutoFit && targetBounds.length === 1 && !selectedShuttle && !isLiveRadarMode) {
+      leafletMapRef.current.flyTo(targetBounds[0], 9, { duration: 0.8 });
     }
   }, [shuttles, matchedShuttleIds, selectedShuttle, userLocation, mapReady, isLiveRadarMode, proximityChipVisible, mapZoom]);
 
@@ -815,9 +910,185 @@ const ShuttleMap = ({
     return () => { cancelled = true; controller.abort(); clearLayers(); };
   }, [mapReady, movingTracking?.request?._id, movingTracking?.liveCoordinates?.lat, movingTracking?.liveCoordinates?.lng, movingTracking?.pickupCoordinates?.lat, movingTracking?.pickupCoordinates?.lng]);
 
-  // Fly to selected shuttle
+  // Draw real OSRM road-route polylines & compute road ETAs for selected shuttle:
+  // 1) Shuttle GPS / Origin -> Destination corridor polyline
+  // 2) Shuttle GPS / Origin -> User Pickup road polyline & ETA
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    const L = window.L || window.leaflet;
+
+    const clearShuttleRouteLayers = () => {
+      shuttleRouteLineRef.current?.remove();
+      shuttleRouteLineRef.current = null;
+      shuttleDestMarkerRef.current?.remove();
+      shuttleDestMarkerRef.current = null;
+      shuttlePitstopMarkersRef.current.forEach((m) => m.remove());
+      shuttlePitstopMarkersRef.current = [];
+      pickupRoadLineRef.current?.remove();
+      pickupRoadLineRef.current = null;
+    };
+
+    if (!map || !L || !mapReady || !selectedShuttle || selectedShuttle.vehicleCategory === 'moving') {
+      clearShuttleRouteLayers();
+      setSelectedRoadEta(null);
+      if (onRouteMetricsRef.current) onRouteMetricsRef.current(null);
+      return undefined;
+    }
+
+    const driverPoint = getShuttleMapCoordinates(selectedShuttle);
+    const destPin = selectedShuttle.destinationCoordinates;
+    let destPoint = isValidRoutePoint(destPin)
+      ? { lat: Number(destPin.lat), lng: Number(destPin.lng) }
+      : null;
+    if (!destPoint && selectedShuttle.destinationCity) {
+      destPoint = matchKnownSaCity(selectedShuttle.destinationCity);
+    }
+
+    const pickupPoint = userLocation && isValidRoutePoint(userLocation)
+      ? { lat: Number(userLocation.lat), lng: Number(userLocation.lng) }
+      : null;
+
+    if (!driverPoint && !destPoint) {
+      clearShuttleRouteLayers();
+      setSelectedRoadEta(null);
+      if (onRouteMetricsRef.current) onRouteMetricsRef.current(null);
+      return undefined;
+    }
+
+    clearShuttleRouteLayers();
+    let cancelled = false;
+    const controller = new AbortController();
+
+    const rawStops = normalizeRouteStopsList(selectedShuttle.routeStops);
+    const destKey = normalizeCityKey(selectedShuttle.destinationCity);
+    const intermediateStops = rawStops
+      .map((stop, idx) => ({ ...stop, stopNumber: idx + 1 }))
+      .filter((stop) => !destKey || normalizeCityKey(stop.city) !== destKey);
+
+    const loadRoutes = async () => {
+      const resolvedStops = await Promise.all(
+        intermediateStops.map(async (stop) => {
+          const point = await resolveCityCoordinates(stop.city, controller.signal);
+          return point ? { ...stop, ...point } : null;
+        })
+      );
+      if (cancelled || !leafletMapRef.current) return;
+
+      if (!destPoint && selectedShuttle.destinationCity) {
+        destPoint = await resolveCityCoordinates(selectedShuttle.destinationCity, controller.signal);
+        if (cancelled || !leafletMapRef.current) return;
+      }
+
+      const validStops = resolvedStops.filter(Boolean);
+
+      validStops.forEach((stop) => {
+        const stopIcon = L.divIcon({
+          className: 'shuttle-pitstop-marker',
+          html: `<div style="background:#facc15;color:#111827;border:2px solid #a16207;border-radius:9999px;padding:3px 8px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.35)">📍 Stop ${stop.stopNumber}: ${escapeHtml(stop.city)}</div>`,
+          iconSize: [140, 26],
+          iconAnchor: [70, 13],
+        });
+        const stopMarker = L.marker([stop.lat, stop.lng], { icon: stopIcon, zIndexOffset: 1550 }).addTo(leafletMapRef.current);
+        shuttlePitstopMarkersRef.current.push(stopMarker);
+      });
+
+      if (destPoint) {
+        const matchingDestStopIndex = rawStops.findIndex((s) => destKey && normalizeCityKey(s.city) === destKey);
+        const destPrefix = matchingDestStopIndex >= 0 ? `🏁 Stop ${matchingDestStopIndex + 1} · Final` : '🏁 Final';
+        const destIcon = L.divIcon({
+          className: 'shuttle-destination-marker',
+          html: `<div style="background:#0f172a;color:#facc15;border:2px solid #facc15;border-radius:9999px;padding:4px 9px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.35)">${destPrefix}: ${escapeHtml(selectedShuttle.destinationCity || 'Destination')}</div>`,
+          iconSize: [160, 28],
+          iconAnchor: [80, 14],
+        });
+        shuttleDestMarkerRef.current = L.marker([destPoint.lat, destPoint.lng], { icon: destIcon, zIndexOffset: 1600 }).addTo(leafletMapRef.current);
+      }
+
+      const metrics = {
+        shuttleId: String(selectedShuttle._id),
+        routeDistanceKm: null,
+        routeMinutes: null,
+        routeEstimated: false,
+        pickupDistanceKm: null,
+        pickupMinutes: null,
+        pickupEstimated: false,
+      };
+
+      const tasks = [];
+      const corridorPoints = [driverPoint, ...validStops, destPoint].filter(Boolean);
+
+      if (corridorPoints.length >= 2) {
+        tasks.push(
+          fetchRoadRoute(corridorPoints, { signal: controller.signal }).then((route) => {
+            if (cancelled || !route || !leafletMapRef.current) return;
+            shuttleRouteLineRef.current = L.polyline(route.geometry, {
+              color: '#0f766e',
+              weight: 5,
+              opacity: 0.85,
+            }).addTo(leafletMapRef.current);
+            metrics.routeDistanceKm = route.distanceKm;
+            metrics.routeMinutes = route.durationMinutes;
+            metrics.routeEstimated = route.isEstimated;
+          }).catch(() => {})
+        );
+      }
+
+      if (driverPoint && pickupPoint) {
+        tasks.push(
+          fetchRoadRoute([driverPoint, pickupPoint], { signal: controller.signal }).then((pickupRoute) => {
+            if (cancelled || !pickupRoute || !leafletMapRef.current) return;
+            pickupRoadLineRef.current = L.polyline(pickupRoute.geometry, {
+              color: '#f59e0b',
+              weight: 4,
+              opacity: 0.9,
+              dashArray: '8, 8',
+            }).addTo(leafletMapRef.current);
+            metrics.pickupDistanceKm = pickupRoute.distanceKm;
+            metrics.pickupMinutes = pickupRoute.durationMinutes;
+            metrics.pickupEstimated = pickupRoute.isEstimated;
+          }).catch(() => {})
+        );
+      }
+
+      await Promise.all(tasks);
+      if (cancelled) return;
+      setSelectedRoadEta(metrics);
+      if (onRouteMetricsRef.current) onRouteMetricsRef.current(metrics);
+
+      const routePoints = [driverPoint, pickupPoint, ...validStops, destPoint].filter(Boolean).map((p) => [p.lat, p.lng]);
+      if (routePoints.length > 1 && leafletMapRef.current) {
+        try {
+          leafletMapRef.current.fitBounds(routePoints, { padding: [70, 90], maxZoom: 12, duration: 0.9 });
+        } catch {
+          // Ignore fitBounds failure when container size is zero
+        }
+      }
+    };
+
+    loadRoutes();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearShuttleRouteLayers();
+    };
+  }, [
+    mapReady,
+    selectedShuttle?._id,
+    selectedShuttle?.currentCoordinates?.lat,
+    selectedShuttle?.currentCoordinates?.lng,
+    selectedShuttle?.destinationCoordinates?.lat,
+    selectedShuttle?.destinationCoordinates?.lng,
+    selectedShuttle?.destinationCity,
+    selectedShuttle?.routeStops,
+    userLocation?.lat,
+    userLocation?.lng,
+  ]);
+
+  // Fly to selected shuttle (only when no multi-point destination bounds handle it)
   useEffect(() => {
     if (!leafletMapRef.current || !selectedShuttle) return;
+    if (selectedShuttle.destinationCoordinates?.lat || selectedShuttle.destinationCity) return;
     const coords = getShuttleMapCoordinates(selectedShuttle);
     if (coords) {
       leafletMapRef.current.flyTo([coords.lat, coords.lng], 13, { duration: 1.2 });
@@ -897,6 +1168,7 @@ const ShuttleMap = ({
     }
 
     const bounds = [];
+    const matchedBounds = [];
     shuttles.forEach((s) => {
       const coords = getShuttleMapCoordinates(s);
       if (coords) bounds.push([coords.lat, coords.lng]);
@@ -1022,13 +1294,13 @@ const ShuttleMap = ({
         <button
           type="button"
           onClick={handleToggleLiveRadar}
-          aria-label="Live map"
+          aria-label="Vehicles sharing GPS"
           className={`flex h-10 w-10 items-center justify-center border-t border-gray-100 transition-all dark:border-gray-800 ${
             isLiveRadarMode
               ? 'bg-emerald-600 text-white'
               : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
           }`}
-          title="Live Map: Real-time vehicle radar and tracking"
+          title="Show only vehicles currently sharing GPS"
         >
           <Radio className="h-4 w-4" />
         </button>
@@ -1066,7 +1338,7 @@ const ShuttleMap = ({
             onClick={handleManualLiveSync}
             disabled={isLiveSyncing}
             className="p-2.5 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200 active:scale-95 transition"
-            title="Refresh Live Shuttle Positions"
+            title="Refresh vehicle positions"
           >
             <RefreshCw className={`w-4 h-4 ${isLiveSyncing ? 'animate-spin text-emerald-600' : 'text-gray-700 dark:text-gray-200'}`} />
           </button>
@@ -1118,6 +1390,47 @@ const ShuttleMap = ({
         <div className="absolute top-3 left-1/2 z-[1000] w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-full border border-blue-200 bg-white/95 px-3 py-2 text-xs font-bold text-blue-900 shadow-lg backdrop-blur dark:border-blue-900 dark:bg-gray-950/95 dark:text-blue-200">
           <span className={`mr-2 inline-block h-2 w-2 rounded-full ${movingTracking.liveCoordinates ? 'animate-pulse bg-blue-600' : 'bg-amber-500'}`} />
           {movingTracking.liveCoordinates ? `Driver live ±${Number(movingTracking.liveCoordinates.accuracy || 0).toFixed(0)} m · heading to pickup` : 'Driver accepted · waiting for live GPS'}
+        </div>
+      )}
+
+      {(selectedRoadEta && (selectedRoadEta.pickupMinutes || selectedRoadEta.routeMinutes) || (selectedShuttle && selectedShuttle.vehicleCategory !== 'moving' && normalizeRouteStopsList(selectedShuttle.routeStops).length > 0)) && !movingTracking?.request && (
+        <div className="pointer-events-none absolute top-3 left-1/2 z-[1000] flex w-[calc(100%-6.5rem)] max-w-2xl -translate-x-1/2 flex-col items-center gap-1.5">
+          {selectedRoadEta && (selectedRoadEta.pickupMinutes || selectedRoadEta.routeMinutes) && (
+            <div className="w-max max-w-full rounded-full border border-teal-200 bg-white/95 px-3.5 py-1.5 text-[11px] font-bold text-slate-900 shadow-lg backdrop-blur dark:border-teal-800 dark:bg-gray-950/95 dark:text-white flex items-center gap-2">
+              <Navigation className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+              <span className="truncate">
+                {selectedRoadEta.pickupMinutes
+                  ? `Pickup ETA ${selectedRoadEta.pickupEstimated ? '~' : ''}${formatDurationMinutes(selectedRoadEta.pickupMinutes)} (${selectedRoadEta.pickupDistanceKm} km)`
+                  : null}
+                {selectedRoadEta.pickupMinutes && selectedRoadEta.routeMinutes ? ' · ' : ''}
+                {selectedRoadEta.routeMinutes
+                  ? `Trip ${selectedRoadEta.routeDistanceKm} km (${selectedRoadEta.routeEstimated ? '~' : ''}${formatDurationMinutes(selectedRoadEta.routeMinutes)})`
+                  : null}
+              </span>
+            </div>
+          )}
+          {selectedShuttle && selectedShuttle.vehicleCategory !== 'moving' && normalizeRouteStopsList(selectedShuttle.routeStops).length > 0 && (
+            <div className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-amber-300/80 bg-gray-950/90 px-3 py-1.5 text-[10px] font-bold text-amber-200 shadow-lg backdrop-blur">
+              <span className="text-white">{selectedShuttle.originCity}</span>
+              {normalizeRouteStopsList(selectedShuttle.routeStops).map((stop, idx) => (
+                <React.Fragment key={`${stop.city}-${idx}`}>
+                  <span className="text-amber-400">→</span>
+                  <span className="rounded-full bg-teal-900/80 px-2 py-0.5 text-amber-200 border border-teal-700/70">
+                    Stop {idx + 1}: {stop.city}
+                  </span>
+                </React.Fragment>
+              ))}
+              {selectedShuttle.destinationCity &&
+                !normalizeRouteStopsList(selectedShuttle.routeStops).some((stop) => normalizeCityKey(stop.city) === normalizeCityKey(selectedShuttle.destinationCity)) && (
+                  <>
+                    <span className="text-amber-400">→</span>
+                    <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-amber-300 border border-amber-400/50">
+                      Final: {selectedShuttle.destinationCity}
+                    </span>
+                  </>
+                )}
+            </div>
+          )}
         </div>
       )}
 

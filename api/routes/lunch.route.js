@@ -13,7 +13,15 @@ import {
   updateShop,
   updateMealInShop,
   deleteMealFromShop,
-  rateShop
+  rateShop,
+  getCourierAvailability,
+  setCourierAvailability,
+  getAvailableCouriers,
+  getCourierJobs,
+  claimCourierJob,
+  assignCourierToOrder,
+  updateCourierDeliveryStatus,
+  updateCourierLiveLocation,
 } from '../controllers/lunch.controller.js';
 
 const router = express.Router();
@@ -32,6 +40,15 @@ router.delete('/shops/:id/meals/:mealId', verifyToken, deleteMealFromShop);
 router.get('/orders', verifyToken, getOrders);
 router.post('/orders', verifyToken, createOrder);
 router.patch('/orders/:id/status', verifyToken, updateOrderStatus);
+router.post('/orders/:id/courier/claim', verifyToken, claimCourierJob);
+router.post('/orders/:id/courier/assign', verifyToken, assignCourierToOrder);
+router.patch('/orders/:id/courier/status', verifyToken, updateCourierDeliveryStatus);
+router.put('/orders/:id/courier/live-location', verifyToken, updateCourierLiveLocation);
+
+router.get('/courier/availability', verifyToken, getCourierAvailability);
+router.put('/courier/availability', verifyToken, setCourierAvailability);
+router.get('/couriers/available', verifyToken, getAvailableCouriers);
+router.get('/courier/jobs', verifyToken, getCourierJobs);
 
 router.post('/bookings', verifyToken, createTableBooking);
 

@@ -65,6 +65,16 @@ const shuttleBookingSchema = new mongoose.Schema(
       default: 0,  // = seatsBooked × shuttle.pricePerSeat
       min: 0,
     },
+    destinationStop: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    seatPrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     pickupLocation: {
       type: String,
       default: '',

@@ -160,6 +160,19 @@ const shuttleSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    // Optional places visited between the origin and destination, in travel order.
+    // Kept as names only: a driver still pins the two route endpoints on the map.
+    routeStops: {
+      type: [{
+        city: { type: String, trim: true, maxlength: 100, required: true },
+        pricePerSeat: { type: Number, min: 0, required: true },
+      }],
+      default: [],
+      validate: {
+        validator: (stops) => Array.isArray(stops) && stops.length <= 4,
+        message: 'A shuttle route can have at most four intermediate stops.',
+      },
+    },
     originCoordinates: {
       lat: { type: Number, default: null },
       lng: { type: Number, default: null },
@@ -275,6 +288,10 @@ const shuttleSchema = new mongoose.Schema(
       trim: true,
     },
     active: {
+      type: Boolean,
+      default: true,
+    },
+    driverOnline: {
       type: Boolean,
       default: true,
     },

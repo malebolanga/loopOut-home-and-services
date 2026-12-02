@@ -17,6 +17,8 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
   const [passengers, setPassengers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [finishing, setFinishing] = useState(false);
+  const [confirmFinish, setConfirmFinish] = useState(false);
+  const [arriving, setArriving] = useState(false);
   const [tripCompleted, setTripCompleted] = useState(shuttle.currentStatus === 'completed');
   const [error, setError] = useState('');
 
@@ -48,11 +50,31 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
     refreshPassengers();
   }, [refreshPassengers, shuttle.currentStatus]);
 
+  const markArrived = async () => {
+    if (tripCompleted || arriving || shuttle.currentStatus === 'arrived') return;
+    setArriving(true);
+    setError('');
+    try {
+      const response = await axios.put(resolveApiUrl(`/api/shuttles/update-location/${shuttle._id}`), {
+        currentStatus: 'arrived',
+      }, { headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` } });
+      if (!response.data?.success) throw new Error(response.data?.message || 'Could not mark arrived.');
+      onTripFinished?.(response.data.shuttle);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || requestError.message || 'Could not mark arrived.');
+    } finally {
+      setArriving(false);
+    }
+  };
+
   const finishTrip = async () => {
     if (tripCompleted || finishing) return;
-    const confirmed = window.confirm('Finish this trip? Paid passengers will move to trip history, unpaid requests will be closed, and the seats will be available for the next trip.');
-    if (!confirmed) return;
+    if (!confirmFinish) {
+      setConfirmFinish(true);
+      return;
+    }
     setFinishing(true);
+    setError('');
     try {
       const response = await axios.put(resolveApiUrl(`/api/shuttles/update-location/${shuttle._id}`), {
         currentStatus: 'completed',
@@ -60,6 +82,7 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
       }, { headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` } });
       if (!response.data?.success) throw new Error(response.data?.message || 'Could not finish this trip.');
       setTripCompleted(true);
+      setConfirmFinish(false);
       setPassengers([]);
       onTripFinished?.(response.data.shuttle);
     } catch (requestError) {
@@ -76,8 +99,20 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
           <h4 id="trip-passengers-title" className="flex items-center gap-1.5 text-sm font-bold text-gray-900 dark:text-white"><Users className="h-4 w-4 text-teal-700" />Passengers on this trip <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] text-teal-900 dark:bg-teal-900 dark:text-teal-100">{passengers.length}</span></h4>
           <p className="mt-1 text-[11px] text-gray-600 dark:text-gray-300">Confirmed paid passengers for {shuttle.originCity} → {shuttle.destinationCity}.</p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {!tripCompleted && <button type="button" onClick={finishTrip} disabled={finishing} className="inline-flex items-center gap-1 rounded-lg bg-gray-900 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-gray-700 disabled:opacity-60 dark:bg-gray-700 dark:hover:bg-gray-600"><CheckCircle2 className="h-3.5 w-3.5" />{finishing ? 'Finishing…' : 'Finish trip'}</button>}
+        <div className="flex shrink-0 items-center gap-1.5 flex-wrap">
+          {!tripCompleted && shuttle.currentStatus !== 'arrived' && (
+            <button type="button" onClick={markArrived} disabled={arriving} className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-blue-700 disabled:opacity-60">
+              <MapPin className="h-3.5 w-3.5" />{arriving ? 'Marking…' : 'Mark arrived'}
+            </button>
+          )}
+          {!tripCompleted && (
+            <button type="button" onClick={finishTrip} disabled={finishing} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white disabled:opacity-60 ${confirmFinish ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-gray-900 hover:bg-gray-700 dark:bg-gray-700 dark:hover:bg-gray-600'}`}>
+              <CheckCircle2 className="h-3.5 w-3.5" />{finishing ? 'Finishing…' : confirmFinish ? 'Confirm finish' : 'Finish trip'}
+            </button>
+          )}
+          {confirmFinish && !finishing && (
+            <button type="button" onClick={() => setConfirmFinish(false)} className="rounded-lg px-2 py-1 text-[10px] font-bold text-gray-600 hover:bg-gray-200 dark:text-gray-300">Cancel</button>
+          )}
           <button type="button" onClick={refreshPassengers} title="Refresh passengers" aria-label="Refresh passengers" className="rounded-lg p-1.5 text-gray-500 hover:bg-white dark:hover:bg-gray-800"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
         </div>
       </div>

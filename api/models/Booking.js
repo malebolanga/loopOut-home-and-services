@@ -9,6 +9,12 @@ const bookingSchema = new mongoose.Schema({
   startDate: { type: Date, required: true },
   endDate: { type: Date, required: true },
   totalPrice: { type: Number, required: true },
+  // Standard booking payment fields. Online payment is deliberately not assumed:
+  // each booking must say how it is paid and who can confirm receipt.
+  paymentMethod: { type: String, default: 'Arrange directly with provider' },
+  paymentStatus: { type: String, default: 'Not paid in LoopOut' },
+  paymentConfirmedBy: { type: String, default: 'Provider confirms receipt directly' },
+  refundPolicy: { type: String, default: 'No automatic refund. Contact the provider or LoopOut support if there is a dispute.' },
   status: { 
     type: String, 
     enum: ['pending', 'confirmed', 'cancelled', 'completed', 'approved', 'declined', 'assigned', 'enroute', 'ongoing', 'work_completed'],

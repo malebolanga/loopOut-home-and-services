@@ -11,11 +11,14 @@ import {
   getPassengerBookings,
   getDriverBookings,
   rateTrip,
+  initShuttlePayfastCheckout,
 } from '../controllers/shuttleBooking.controller.js';
 import { verifyToken } from '../utils/verifyUser.js';
+import { subscribeUserShuttleStream } from '../utils/shuttleRealtime.js';
 
 const router = express.Router();
 
+router.get('/stream', verifyToken, subscribeUserShuttleStream);
 router.post('/request', verifyToken, createBookingRequest);
 router.get('/my-bookings', verifyToken, getPassengerBookings);
 router.get('/driver-bookings', verifyToken, getDriverBookings);
@@ -24,6 +27,7 @@ router.put('/decline/:id', verifyToken, declineBooking);
 router.get('/referral-options/:id', verifyToken, getBookingReferralOptions);
 router.put('/refer/:id', verifyToken, referBooking);
 router.put('/report-payment/:id', verifyToken, reportPayment);
+router.post('/checkout/:id', verifyToken, initShuttlePayfastCheckout);
 router.put('/pay/:id', verifyToken, payBooking);
 router.put('/cancel/:id', verifyToken, cancelBooking);
 router.put('/rate/:id', verifyToken, rateTrip);   // Passenger rates trip ★

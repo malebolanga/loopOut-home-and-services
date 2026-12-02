@@ -50,6 +50,7 @@ const movingVehicleSchema = new mongoose.Schema({
     updatedAt: { type: Date, default: null },
   },
   serviceRadiusKm: { type: Number, default: 300, min: 1, max: 300 },
+  driverOnline: { type: Boolean, default: true, index: true },
   active: { type: Boolean, default: true, index: true },
 }, { timestamps: true });
 

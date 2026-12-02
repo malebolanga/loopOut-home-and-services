@@ -19,11 +19,11 @@ import {
 import axios from 'axios';
 import { resolveApiUrl } from '../../utils/apiBaseUrl';
 import { reverseGeocode } from '../../utils/geocoding';
+import { fetchRoadRoute, formatDurationMinutes, isValidRoutePoint } from '../../utils/roadRouting';
 import { openShuttleRequestWhatsApp, openWhatsAppWindowForRequest } from '../../utils/shuttleWhatsApp';
+import { getFirstPricedStop, getSelectableDestinationStops, normalizeCityKey } from '../../utils/shuttleRouteUtils';
 
 const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }) => {
-  if (!isOpen || !shuttle) return null;
-
   const {
     _id,
     carType = 'Vehicle details not provided',
@@ -33,6 +33,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
     totalSeats = 0,
     originCity = '',
     destinationCity = '',
+    routeStops = [],
     pickupStation = '',
     dropoffStation = '',
     isHouseToHouse = true,
@@ -42,7 +43,8 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
     driverPhone = '',
     freeBagsPerPassenger = 1,
     extraBagPrice = 50,
-  } = shuttle;
+  } = shuttle || {};
+  const firstPricedStop = getFirstPricedStop(shuttle);
 
   // Form State
   const [passengerName, setPassengerName] = useState(currentUser?.name || currentUser?.username || '');
@@ -50,6 +52,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
   const [pickupAddress, setPickupAddress] = useState(isHouseToHouse ? '' : (pickupStation || originCity));
   const [pickupCoords, setPickupCoords] = useState(null);
   const [dropoffAddress, setDropoffAddress] = useState(isHouseToHouse ? '' : (dropoffStation || destinationCity));
+  const [selectedDestination, setSelectedDestination] = useState(firstPricedStop?.city || destinationCity);
   const [seatsCount, setSeatsCount] = useState(1);
   const [extraBagsCount, setExtraBagsCount] = useState(0);
   const [passengerNotes, setPassengerNotes] = useState('');
@@ -59,6 +62,29 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successBooking, setSuccessBooking] = useState(null);
+  const [roadEta, setRoadEta] = useState(null);
+
+  useEffect(() => {
+    if (!isOpen || !shuttle) {
+      setRoadEta(null);
+      return undefined;
+    }
+    const startPoint = isValidRoutePoint(pickupCoords)
+      ? pickupCoords
+      : isValidRoutePoint(shuttle.currentCoordinates)
+        ? shuttle.currentCoordinates
+        : shuttle.originCoordinates;
+    const endPoint = shuttle.destinationCoordinates;
+    if (!isValidRoutePoint(startPoint) || !isValidRoutePoint(endPoint)) {
+      setRoadEta(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    fetchRoadRoute([startPoint, endPoint], { signal: controller.signal })
+      .then((route) => { if (route) setRoadEta(route); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isOpen, pickupCoords, shuttle]);
 
   // Sync with current user profile
   useEffect(() => {
@@ -67,6 +93,20 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
       if (!passengerPhone) setPassengerPhone(currentUser.phone || '');
     }
   }, [currentUser]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedDestination(firstPricedStop?.city || destinationCity);
+    }
+  }, [isOpen, shuttle?._id, firstPricedStop?.city, destinationCity]);
+
+  if (!isOpen || !shuttle) return null;
+
+  const destinationOptions = getSelectableDestinationStops(shuttle);
+  const selectedDestinationOption = destinationOptions.find((stop) => stop.isBookable && normalizeCityKey(stop.city) === normalizeCityKey(selectedDestination))
+    || destinationOptions.find((stop) => stop.isBookable)
+    || { city: destinationCity, pricePerSeat };
+  const selectedSeatPrice = Number(selectedDestinationOption?.pricePerSeat) || Number(pricePerSeat) || 0;
 
   // Read Phone GPS to auto-fill exact street pickup location
   const handleUseCurrentGPS = () => {
@@ -109,7 +149,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
   };
 
   // Live Price Calculation
-  const seatCharge = seatsCount * pricePerSeat;
+  const seatCharge = seatsCount * selectedSeatPrice;
   const luggageCharge = extraBagsCount * (extraBagPrice || 0);
   const totalFare = seatCharge + luggageCharge;
 
@@ -145,6 +185,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
     try {
       const payload = {
         shuttleId: _id,
+        destinationStop: selectedDestinationOption.city,
         passengerName: passengerName.trim(),
         passengerPhone: passengerPhone.trim(),
         seatsBooked: seatsCount,
@@ -165,7 +206,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
         const booking = res.data.booking;
         openShuttleRequestWhatsApp({
           driverPhone, driverName, passengerName, passengerPhone,
-          originCity, destinationCity, carType, plateNumber,
+          originCity, destinationCity: selectedDestinationOption.city, carType, plateNumber,
           seatsBooked: seatsCount, pickupLocation: pickupAddress.trim(), dropoffLocation: dropoffAddress.trim(),
           totalPrice: totalFare, departureDate, departureTime, ticketCode: booking?.ticketCode,
         }, whatsappWindow);
@@ -282,14 +323,19 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
             <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-900/50 flex items-center justify-between text-xs">
               <div>
                 <span className="text-teal-700 dark:text-teal-300 font-bold">
-                  {originCity} ➔ {destinationCity}
+                  {originCity} ➔ {selectedDestinationOption.city}
                 </span>
                 <span className="text-gray-500 dark:text-gray-400 block text-[11px]">
                   {isHouseToHouse ? '🏠 House-to-House Dropoff' : 'Station Dropoff'} • {departureTime}
                 </span>
+                {roadEta && (
+                  <span className="text-teal-700 dark:text-teal-300 font-semibold block text-[11px] mt-0.5">
+                    Road estimate: {roadEta.distanceKm} km · {roadEta.isEstimated ? '~' : ''}{formatDurationMinutes(roadEta.durationMinutes)}
+                  </span>
+                )}
               </div>
               <div className="text-right">
-                <span className="font-black text-amber-500 text-base">R{pricePerSeat}</span>
+                <span className="font-black text-amber-500 text-base">R{selectedSeatPrice}</span>
                 <span className="text-[10px] text-gray-400 block">per seat</span>
               </div>
             </div>
@@ -324,18 +370,66 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
               {isHouseToHouse && <p className="text-[11px] text-gray-500">Enter your exact street address. The driver will confirm it is inside their pickup coverage area.</p>}
             </div>
 
-            {/* Section 2: Dropoff Location */}
-            <div className="space-y-1.5">
+            {/* Section 2: Pitstop / destination selection and dropoff location */}
+            <div className="space-y-2.5">
+              {destinationOptions.length > 0 && (
+                <div className="rounded-2xl border border-teal-200 bg-teal-50/60 p-3 dark:border-teal-900 dark:bg-teal-950/20">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-gray-900 dark:text-gray-100">
+                      Select your pitstop &amp; fare
+                    </span>
+                    <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                      {destinationOptions.length} {destinationOptions.length === 1 ? 'stop' : 'stops'} on route
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+                    {destinationOptions.map((stop, idx) => {
+                      const isActive = normalizeCityKey(stop.city) === normalizeCityKey(selectedDestinationOption.city);
+                      return (
+                        <button
+                          key={`${stop.city}-${idx}`}
+                          type="button"
+                          disabled={!stop.isBookable}
+                          onClick={() => {
+                            if (!stop.isBookable) return;
+                            setSelectedDestination(stop.city);
+                            if (!isHouseToHouse) setDropoffAddress(stop.city);
+                            else setDropoffAddress('');
+                          }}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                            isActive
+                              ? 'border-teal-600 bg-teal-600 text-white shadow-sm dark:border-teal-500 dark:bg-teal-600'
+                              : 'border-gray-200 bg-white text-gray-800 hover:border-teal-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className={`block text-[10px] font-bold uppercase tracking-wide ${isActive ? 'text-teal-100' : 'text-gray-400'}`}>
+                              {stop.isFinalDestination && idx === destinationOptions.length - 1 ? `Stop ${idx + 1} · Final` : `Pitstop ${idx + 1}`}
+                            </span>
+                            <span className="block truncate text-xs font-extrabold">{stop.city}</span>
+                          </div>
+                          <span className={`shrink-0 text-sm font-black ${isActive ? 'text-amber-300' : 'text-amber-600 dark:text-amber-400'}`}>
+                            {stop.isBookable ? `R${stop.pricePerSeat}` : 'Fare missing'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    Choose any stop with a driver-set fare. “Fare missing” means the driver must update that stop before passengers can book it.
+                  </p>
+                </div>
+              )}
               <label className="text-xs font-bold text-gray-900 dark:text-gray-100 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-amber-500" />
-                <span>{isHouseToHouse ? `Your home drop-off address near ${destinationCity}` : `Drop-off address in ${destinationCity}`}</span>
+                <span>{isHouseToHouse ? `Your home drop-off address near ${selectedDestinationOption.city}` : `Drop-off address in ${selectedDestinationOption.city}`}</span>
               </label>
 
               <input
                 type="text"
                 value={dropoffAddress}
                 onChange={(e) => setDropoffAddress(e.target.value)}
-                placeholder={isHouseToHouse ? `Street address near ${destinationCity}` : 'Drop-off station or address'}
+                placeholder={isHouseToHouse ? `Street address near ${selectedDestinationOption.city}` : 'Drop-off station or address'}
                 required
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-teal-500"
               />
@@ -463,7 +557,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
                   Total Estimated Fare
                 </span>
                 <span className="text-[11px] text-amber-700 dark:text-amber-400">
-                  {seatsCount} seat(s) x R{pricePerSeat}
+                  {seatsCount} seat(s) x R{selectedSeatPrice}
                   {extraBagsCount > 0 && ` + ${extraBagsCount} extra bag(s) (R${luggageCharge})`}
                 </span>
               </div>

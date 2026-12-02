@@ -19,6 +19,8 @@ import {
   Star
 } from 'lucide-react';
 
+import { getFirstPricedStop, getSelectableDestinationStops, normalizeRouteStopsList } from '../../utils/shuttleRouteUtils';
+
 const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, currentUser }) => {
   if (!shuttle) return null;
 
@@ -59,6 +61,11 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
     driverRatingCount = 0,
     completedTrips = 0,
   } = shuttle;
+
+  const selectableStops = getSelectableDestinationStops(shuttle);
+  const firstPricedStop = getFirstPricedStop(shuttle);
+  const routeStopsList = normalizeRouteStopsList(shuttle.routeStops);
+  const cardDisplayFare = firstPricedStop?.pricePerSeat ?? pricePerSeat;
 
   const isDriver = Boolean(
     currentUser && (
@@ -128,9 +135,13 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
 
             <div className="text-right">
               <span className="text-2xl font-black text-amber-300 drop-shadow">
-                R{pricePerSeat}
+                {cardDisplayFare ? `R${cardDisplayFare}` : 'Fare N/A'}
               </span>
-              <span className="text-xs text-gray-200 block">per seat</span>
+              <span className="text-xs text-gray-200 block">
+                {firstPricedStop?.city && selectableStops.length > 1
+                  ? `Stop 1 · ${firstPricedStop.city}`
+                  : 'per seat'}
+              </span>
             </div>
           </div>
         </div>
@@ -159,6 +170,24 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
                 </span>
               </div>
             </div>
+
+            {/* Pitstops along route */}
+            {routeStopsList.length > 0 && (
+              <div className="relative mb-3 ml-1 border-l-2 border-dashed border-teal-300 pl-3 dark:border-teal-700">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300 mb-1">Pitstops & Fares</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {routeStopsList.map((stop, idx) => (
+                    <span
+                      key={`${stop.city}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/70 px-2 py-0.5 text-[11px] font-semibold text-teal-900 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-200"
+                    >
+                      <span>{idx + 1}. {stop.city}</span>
+                      {stop.pricePerSeat ? <span className="font-bold text-amber-600 dark:text-amber-400">R{stop.pricePerSeat}</span> : null}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Destination */}
             <div className="relative">

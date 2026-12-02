@@ -5,6 +5,8 @@ import User from '../models/user.model.js';
 import Notification from '../models/notification.model.js';
 import { errorHandler } from '../utils/error.js';
 import { advanceShuttleDeparture, hasExplicitShuttleSchedule } from '../utils/shuttleTripLifecycle.js';
+import { emitPublicShuttleEvent, emitUserShuttleEvent } from '../utils/shuttleRealtime.js';
+import { generatePayfastData } from '../utils/payfast.js';
 
 const SEEDED_SAMPLE_SCAN_URL = 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=compress&cs=tinysrgb&w=600';
 
@@ -34,6 +36,7 @@ export const createBookingRequest = async (req, res, next) => {
       pickupLocation,
       pickupCoordinates,
       dropoffLocation,
+      destinationStop,
       passengerNotes,
       extraBagsCount,  // number of EXTRA bags beyond the 1 free bag
     } = req.body;
@@ -72,6 +75,16 @@ export const createBookingRequest = async (req, res, next) => {
       return next(errorHandler(400, `Only ${shuttle.availableSeats} seat(s) available on this trip.`));
     }
 
+    const normalizedDestination = String(destinationStop || shuttle.destinationCity || '').trim();
+    const stopOptions = [
+      ...(Array.isArray(shuttle.routeStops) ? shuttle.routeStops : []),
+      { city: shuttle.destinationCity, pricePerSeat: shuttle.pricePerSeat },
+    ];
+    const selectedStop = stopOptions.find((stop) => String(stop?.city || '').trim().toLowerCase() === normalizedDestination.toLowerCase());
+    if (!selectedStop || !Number.isFinite(Number(selectedStop.pricePerSeat)) || Number(selectedStop.pricePerSeat) <= 0) {
+      return next(errorHandler(400, 'Choose a valid destination stop and fare for this shuttle.'));
+    }
+
     // Check if any requested seats are already booked
     if (Array.isArray(effectiveSeatNumbers) && effectiveSeatNumbers.length > 0) {
       const activeBookings = await ShuttleBooking.find({
@@ -104,7 +117,8 @@ export const createBookingRequest = async (req, res, next) => {
 
     // ── Price calculation ────────────────────────────────────────
     // Rule: 1 normal bag FREE per passenger. Extra bags cost extraBagPrice each.
-    const seatCharge = requestedSeatsCount * (shuttle.pricePerSeat || 150);
+    const selectedSeatPrice = Number(selectedStop.pricePerSeat);
+    const seatCharge = requestedSeatsCount * selectedSeatPrice;
     const extraBags = Math.max(0, Number(extraBagsCount) || 0);
     const bagPriceEach = Number(shuttle.extraBagPrice) || 0;
 
@@ -129,12 +143,14 @@ export const createBookingRequest = async (req, res, next) => {
       seatsBooked: requestedSeatsCount,
       seatNumbers: Array.isArray(effectiveSeatNumbers) ? effectiveSeatNumbers : [],
       totalPrice,
+      destinationStop: selectedStop.city,
+      seatPrice: selectedSeatPrice,
       pickupLocation: pickupLocation || shuttle.pickupStation,
       pickupCoordinates: pickupCoordinates && pickupCoordinates.lat ? {
         lat: Number(pickupCoordinates.lat),
         lng: Number(pickupCoordinates.lng),
       } : null,
-      dropoffLocation: dropoffLocation || shuttle.dropoffStation,
+      dropoffLocation: dropoffLocation || `Near ${selectedStop.city}`,
       passengerNotes: passengerNotes || '',
       extraBagsCount: extraBags,
       luggageCharge,
@@ -160,7 +176,7 @@ export const createBookingRequest = async (req, res, next) => {
         userId: shuttle.driverRef,
         type: 'shuttle',
         title: 'New Shuttle Booking Request',
-        message: `${booking.passengerName} requested ${requestedSeatsCount} seat(s)${extraBags > 0 ? ` + ${extraBags} extra bag(s)` : ''} from ${shuttle.originCity} to ${shuttle.destinationCity} at R${totalPrice}. Open Driver Request Desk and tap Accept, Decline, or Refer.`,
+        message: `${booking.passengerName} requested ${requestedSeatsCount} seat(s)${extraBags > 0 ? ` + ${extraBags} extra bag(s)` : ''} from ${shuttle.originCity} to ${selectedStop.city} at R${totalPrice}. Open Driver Request Desk and tap Accept, Decline, or Refer.`,
         data: {
           bookingId: savedBooking._id,
           shuttleId: shuttle._id,
@@ -173,6 +189,8 @@ export const createBookingRequest = async (req, res, next) => {
           extraBagsCount: extraBags,
           totalPrice,
           seatCharge,
+          destinationStop: selectedStop.city,
+          seatPrice: selectedSeatPrice,
           luggageCharge,
           pickupLocation: booking.pickupLocation,
           dropoffLocation: booking.dropoffLocation,
@@ -185,6 +203,13 @@ export const createBookingRequest = async (req, res, next) => {
     } catch (notifErr) {
       console.warn('Notification failed:', notifErr.message);
     }
+
+    emitUserShuttleEvent([shuttle.driverRef, passengerId], 'booking:updated', {
+      bookingId: String(savedBooking._id),
+      shuttleId: String(shuttle._id),
+      status: savedBooking.status,
+    });
+    emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(shuttle._id) });
 
     return res.status(201).json({
       success: true,
@@ -256,6 +281,12 @@ export const approveBooking = async (req, res, next) => {
       console.warn('Passenger notification error:', notifErr.message);
     }
 
+    emitUserShuttleEvent([booking.passengerRef, booking.driverRef], 'booking:updated', {
+      bookingId: String(saved._id),
+      shuttleId: String(booking.shuttleRef?._id || booking.shuttleRef),
+      status: saved.status,
+    });
+
     return res.status(200).json({
       success: true,
       message: 'Booking approved! Passenger notified with your banking details to send EFT.',
@@ -300,6 +331,13 @@ export const declineBooking = async (req, res, next) => {
     } catch (notifErr) {
       console.warn('Decline notification error:', notifErr.message);
     }
+
+    emitUserShuttleEvent([booking.passengerRef, booking.driverRef], 'booking:updated', {
+      bookingId: String(saved._id),
+      shuttleId: String(booking.shuttleRef),
+      status: saved.status,
+    });
+    emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(booking.shuttleRef) });
 
     return res.status(200).json({
       success: true,
@@ -454,6 +492,14 @@ export const referBooking = async (req, res, next) => {
       console.warn('Referral notification error:', notifErr.message);
     }
 
+    emitUserShuttleEvent([previousDriverId, targetShuttle.driverRef, booking.passengerRef], 'booking:updated', {
+      bookingId: String(saved._id),
+      shuttleId: String(targetShuttle._id),
+      status: saved.status,
+    });
+    emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(targetShuttle._id) });
+    emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(originalShuttleId) });
+
     return res.status(200).json({ success: true, message: 'Request referred. The new driver has been asked to accept or decline it.', booking: saved });
   } catch (error) {
     next(error);
@@ -510,6 +556,12 @@ export const reportPayment = async (req, res, next) => {
     } catch (notificationError) {
       console.warn('Driver payment report notification failed:', notificationError.message);
     }
+
+    emitUserShuttleEvent([booking.driverRef, booking.passengerRef], 'booking:updated', {
+      bookingId: String(saved._id),
+      shuttleId: String(booking.shuttleRef?._id || booking.shuttleRef),
+      status: saved.status,
+    });
 
     return res.status(200).json({
       success: true,
@@ -592,6 +644,12 @@ export const payBooking = async (req, res, next) => {
       console.warn('Passenger paid confirmation notification error:', notifErr.message);
     }
 
+    emitUserShuttleEvent([booking.passengerRef, booking.driverRef], 'booking:updated', {
+      bookingId: String(saved._id),
+      shuttleId: String(booking.shuttleRef?._id || booking.shuttleRef),
+      status: saved.status,
+    });
+
     return res.status(200).json({
       success: true,
       message: 'Payment confirmed successfully! Passenger has been notified and their ticket is active.',
@@ -626,6 +684,12 @@ export const cancelBooking = async (req, res, next) => {
     );
     if (!saved) return next(errorHandler(409, 'This booking has already changed. Refresh and try again.'));
     await releaseReservedSeats(saved);
+    emitUserShuttleEvent([booking.passengerRef, booking.driverRef], 'booking:updated', {
+      bookingId: String(saved._id),
+      shuttleId: String(booking.shuttleRef),
+      status: saved.status,
+    });
+    emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(booking.shuttleRef) });
 
     return res.status(200).json({
       success: true,
@@ -749,6 +813,73 @@ export const rateTrip = async (req, res, next) => {
       success: true,
       message: `Thank you! Your ${stars}★ rating has been submitted.`,
       booking,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// 9. Initialize PayFast in-app card / Instant EFT checkout for an approved shuttle booking
+// POST /api/shuttle-bookings/checkout/:id
+export const initShuttlePayfastCheckout = async (req, res, next) => {
+  try {
+    const booking = await ShuttleBooking.findById(req.params.id).populate('shuttleRef');
+    if (!booking) return next(errorHandler(404, 'Booking not found.'));
+    if (String(booking.passengerRef) !== String(req.user.id)) {
+      return next(errorHandler(403, 'Only the passenger who booked can pay for this ticket.'));
+    }
+    if (booking.status === 'paid') {
+      return res.status(200).json({ success: true, alreadyPaid: true, booking });
+    }
+    if (!['approved', 'payment_reported'].includes(booking.status)) {
+      return next(errorHandler(409, 'The driver must approve this booking before paying.'));
+    }
+    if (booking.paymentDeadline && new Date() > new Date(booking.paymentDeadline)) {
+      booking.status = 'cancelled';
+      booking.declineReason = 'Payment deadline expired automatically.';
+      await booking.save();
+      await releaseReservedSeats(booking);
+      emitUserShuttleEvent([booking.passengerRef, booking.driverRef], 'booking:updated', {
+        bookingId: String(booking._id),
+        shuttleId: String(booking.shuttleRef?._id || booking.shuttleRef),
+        status: 'cancelled',
+      });
+      return next(errorHandler(400, 'The payment deadline has passed. Please request a fresh seat.'));
+    }
+
+    if (!process.env.PAYFAST_MERCHANT_ID || !process.env.PAYFAST_MERCHANT_KEY || !process.env.APP_URL || !process.env.BACKEND_URL) {
+      return res.status(503).json({
+        success: false,
+        message: 'Instant online card checkout is not configured on this server yet. Use Direct EFT below.',
+      });
+    }
+
+    const totalAmount = Number(booking.totalPrice);
+    if (!Number.isFinite(totalAmount) || totalAmount < 5) {
+      return next(errorHandler(400, 'Booking total must be at least R5.00 for online checkout.'));
+    }
+
+    const nameParts = String(booking.passengerName || 'LoopOut Passenger').trim().split(/\s+/);
+    const shuttle = booking.shuttleRef;
+    const itemName = `Shuttle ${shuttle?.originCity || ''} to ${shuttle?.destinationCity || ''} (${booking.ticketCode || 'Seat'})`.slice(0, 99);
+    const baseAppUrl = process.env.APP_URL.replace(/\/+$/, '');
+    const payfast = generatePayfastData({
+      merchant_id: process.env.PAYFAST_MERCHANT_ID,
+      merchant_key: process.env.PAYFAST_MERCHANT_KEY,
+      amount: totalAmount.toFixed(2),
+      item_name: itemName,
+      name_first: nameParts[0] || 'LoopOut',
+      name_last: nameParts.slice(1).join(' ') || 'Passenger',
+      email_address: booking.passengerEmail || 'passenger@loopout.co.za',
+      m_payment_id: `shuttle-${booking._id}`,
+      return_url: `${baseAppUrl}/shuttles?tab=my-tickets&paidBooking=${booking._id}`,
+      cancel_url: `${baseAppUrl}/shuttles?tab=my-tickets`,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'PayFast checkout initialized.',
+      payfast,
     });
   } catch (error) {
     next(error);

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { resolveApiUrl } from '../../utils/apiBaseUrl';
+import { subscribeAuthenticatedSse } from '../../utils/sseClient';
 
 // Live 24-Hour Countdown Component
 const CountdownTimer = ({ deadline }) => {
@@ -80,8 +81,11 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
   const [error, setError] = useState(null);
   const [referralModal, setReferralModal] = useState(null);
   const [focusedBookingId, setFocusedBookingId] = useState('');
-  const fetchBookings = async () => {
-    setLoading(true);
+  const [actionNotice, setActionNotice] = useState(null);
+  const [confirmState, setConfirmState] = useState(null); // { id, type: 'pay' | 'report' | 'decline', reason?: string }
+  const [paymentTermsAcceptedFor, setPaymentTermsAcceptedFor] = useState('');
+  const fetchBookings = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const endpoint = role === 'driver'
@@ -99,12 +103,21 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
       console.error('Error fetching bookings:', err);
       setError('Unable to load bookings. Please make sure you are signed in.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchBookings();
+    const silentRefresh = () => fetchBookings({ silent: true });
+    const unsubscribe = subscribeAuthenticatedSse('/api/shuttle-bookings/stream', {
+      'booking:updated': silentRefresh,
+      'shuttle:arrived': silentRefresh,
+    }, {
+      fallbackPoll: silentRefresh,
+      fallbackIntervalMs: 25000,
+    });
+    return unsubscribe;
   }, [role]);
 
   useEffect(() => {
@@ -118,35 +131,37 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
   // Handle Driver Approving
   const handleApprove = async (bookingId) => {
     setActionLoading(bookingId);
+    setActionNotice(null);
     try {
       const res = await axios.put(resolveApiUrl(`/api/shuttle-bookings/approve/${bookingId}`), {}, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` }
       });
       if (res.data?.success) {
+        setActionNotice({ type: 'success', text: 'Request accepted and passenger notified.' });
         fetchBookings();
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not approve booking.');
+      setActionNotice({ type: 'error', text: err.response?.data?.message || 'Could not approve booking.' });
     } finally {
       setActionLoading(null);
     }
   };
 
   // Handle Driver Declining
-  const handleDecline = async (bookingId) => {
-    const reason = prompt('Reason for declining this request (optional):', 'Seat no longer available');
-    if (reason === null) return;
-
+  const handleDecline = async (bookingId, reasonText = 'Seat no longer available') => {
     setActionLoading(bookingId);
+    setActionNotice(null);
     try {
-      const res = await axios.put(resolveApiUrl(`/api/shuttle-bookings/decline/${bookingId}`), { reason }, {
+      const res = await axios.put(resolveApiUrl(`/api/shuttle-bookings/decline/${bookingId}`), { reason: reasonText }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` }
       });
       if (res.data?.success) {
+        setConfirmState(null);
+        setActionNotice({ type: 'success', text: 'Booking request declined and seat released.' });
         fetchBookings();
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not decline booking.');
+      setActionNotice({ type: 'error', text: err.response?.data?.message || 'Could not decline booking.' });
     } finally {
       setActionLoading(null);
     }
@@ -202,11 +217,8 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
 
   // Handle Driver Confirming Passenger EFT Payment in their bank account
   const handleConfirmPayment = async (booking) => {
-    if (!window.confirm(`Confirm that you have received R${booking.totalPrice} from ${booking.passengerName} in your bank account?\n\nThis will mark the seat as paid and issue their official boarding ticket.`)) {
-      return;
-    }
-
     setActionLoading(booking._id);
+    setActionNotice(null);
     try {
       const res = await axios.put(resolveApiUrl(`/api/shuttle-bookings/pay/${booking._id}`), {
         paymentMethod: 'Direct EFT / Bank Account Transfer (Confirmed by Driver)'
@@ -215,27 +227,74 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
       });
 
       if (res.data?.success) {
-        alert('🎉 Payment confirmed! Passenger has been notified and their ticket is now active.');
+        setConfirmState(null);
+        setActionNotice({ type: 'success', text: 'Payment confirmed. Boarding ticket is now active for the passenger.' });
         fetchBookings();
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not confirm payment.');
+      setActionNotice({ type: 'error', text: err.response?.data?.message || 'Could not confirm payment.' });
     } finally {
       setActionLoading(null);
     }
   };
 
   const handleReportPayment = async (booking) => {
-    if (!window.confirm(`Have you already sent R${booking.totalPrice} to the driver's account?\n\nThis tells the driver to check their bank account. Your ticket will not activate until the driver confirms the funds arrived.`)) return;
-
     setActionLoading(booking._id);
+    setActionNotice(null);
     try {
       const res = await axios.put(resolveApiUrl(`/api/shuttle-bookings/report-payment/${booking._id}`), {}, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` }
       });
-      if (res.data?.success) await fetchBookings();
+      if (res.data?.success) {
+        setConfirmState(null);
+        setActionNotice({ type: 'success', text: 'Driver notified of your EFT transfer.' });
+        await fetchBookings();
+      }
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not notify the driver about your payment.');
+      setActionNotice({ type: 'error', text: err.response?.data?.message || 'Could not notify the driver about your payment.' });
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handlePayfastCheckout = async (booking) => {
+    if (paymentTermsAcceptedFor !== String(booking._id)) {
+      setActionNotice({ type: 'error', text: 'Review and accept the payment, cancellation, and refund terms before starting online checkout.' });
+      return;
+    }
+    setActionLoading(booking._id);
+    setActionNotice(null);
+    try {
+      const res = await axios.post(
+        resolveApiUrl(`/api/shuttle-bookings/checkout/${booking._id}`),
+        {},
+        { headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` } }
+      );
+      if (res.data?.alreadyPaid) {
+        await fetchBookings();
+        return;
+      }
+      const payfast = res.data?.payfast;
+      if (!payfast?.url || !payfast?.fields) {
+        throw new Error('Could not prepare online checkout.');
+      }
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = payfast.url;
+      Object.entries(payfast.fields).forEach(([key, val]) => {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = key;
+        input.value = String(val ?? '');
+        form.appendChild(input);
+      });
+      document.body.appendChild(form);
+      form.submit();
+    } catch (err) {
+      setActionNotice({
+        type: 'error',
+        text: err.response?.data?.message || err.message || 'Instant card checkout is unavailable; please pay via Direct EFT below.',
+      });
     } finally {
       setActionLoading(null);
     }
@@ -346,6 +405,19 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
         <div className="grid grid-cols-2 gap-2 rounded-2xl bg-gray-100 p-1 dark:bg-gray-800">
           <button type="button" onClick={() => setDriverView('active')} aria-pressed={driverView === 'active'} className={`rounded-xl px-3 py-2.5 text-xs font-bold transition ${driverView === 'active' ? 'bg-white text-teal-800 shadow-sm dark:bg-gray-700 dark:text-teal-200' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'}`}>Active requests ({activeDriverBookings.length})</button>
           <button type="button" onClick={() => setDriverView('completed')} aria-pressed={driverView === 'completed'} className={`rounded-xl px-3 py-2.5 text-xs font-bold transition ${driverView === 'completed' ? 'bg-gray-300 text-gray-800 shadow-sm dark:bg-gray-700 dark:text-gray-200' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'}`}>Trip complete ({completedDriverBookings.length})</button>
+        </div>
+      )}
+
+      {actionNotice && (
+        <div role={actionNotice.type === 'error' ? 'alert' : 'status'} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
+          actionNotice.type === 'error'
+            ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200'
+            : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200'
+        }`}>
+          <span>{actionNotice.text}</span>
+          <button type="button" onClick={() => setActionNotice(null)} aria-label="Dismiss message" className="p-0.5 rounded hover:bg-black/5">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -618,16 +690,39 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
                             <p>Contact the driver directly at <a href={`tel:${shuttle.driverPhone}`} className="underline font-bold">{shuttle.driverPhone}</a> for banking details to pay R{booking.totalPrice}.</p>
                           </div>
                         )}
+                        <label className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-700 dark:border-gray-700 dark:bg-gray-800/70 dark:text-gray-200">
+                          <input type="checkbox" checked={paymentTermsAcceptedFor === String(booking._id)} onChange={(event) => setPaymentTermsAcceptedFor(event.target.checked ? String(booking._id) : '')} className="mt-0.5" />
+                          <span><strong>Payment terms:</strong> Online payment is processed by PayFast. Your ticket activates only after payment confirmation. You may cancel before departure subject to the driver’s cancellation terms. Refunds are not automatic; request help from the driver or LoopOut support if the trip is cancelled or disputed.</span>
+                        </label>
                         <button
                           type="button"
-                          onClick={() => handleReportPayment(booking)}
+                          onClick={() => handlePayfastCheckout(booking)}
                           disabled={actionLoading === booking._id}
-                          className="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-teal-700 hover:bg-teal-800 text-white flex items-center justify-center gap-2 disabled:opacity-60"
+                          className="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-gray-900 hover:bg-gray-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white flex items-center justify-center gap-2 disabled:opacity-60"
                         >
                           {actionLoading === booking._id ? <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <CreditCard className="w-4 h-4" />}
-                          I sent the EFT · notify driver
+                          Pay online now · R{booking.totalPrice} (Card / Instant EFT)
                         </button>
-                        <p className="text-[10px] text-center text-gray-500">The driver checks their bank account and confirms before your ticket activates.</p>
+                        {confirmState?.id === booking._id && confirmState?.type === 'report' ? (
+                          <div className="rounded-xl border border-teal-200 bg-teal-50 dark:border-teal-800 dark:bg-teal-950/30 p-3 space-y-2">
+                            <p className="text-xs font-semibold text-teal-900 dark:text-teal-100">Confirm you already sent R{booking.totalPrice} EFT so the driver can verify receipt.</p>
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => handleReportPayment(booking)} disabled={actionLoading === booking._id} className="flex-1 rounded-lg bg-teal-700 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60">Yes, notify driver</button>
+                              <button type="button" onClick={() => setConfirmState(null)} className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:text-gray-200">Cancel</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmState({ id: booking._id, type: 'report' })}
+                            disabled={actionLoading === booking._id}
+                            className="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-teal-700 hover:bg-teal-800 text-white flex items-center justify-center gap-2 disabled:opacity-60"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                            I sent the EFT · notify driver
+                          </button>
+                        )}
+                        <p className="text-[10px] text-center text-gray-500">Online payment activates your ticket automatically; manual EFT activates once confirmed by the driver.</p>
                       </div>
                     )}
 
@@ -674,34 +769,52 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
                 {role === 'driver' && (
                   <>
                     {isPending && (
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleDecline(booking._id)}
-                          disabled={actionLoading === booking._id}
-                          className="flex-1 py-2 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/40 transition"
-                        >
-                          Decline
-                        </button>
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-3 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmState({ id: booking._id, type: 'decline', reason: 'Seat no longer available' })}
+                            disabled={actionLoading === booking._id}
+                            className="flex-1 py-2 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/40 transition"
+                          >
+                            Decline
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReferral(booking)}
-                          disabled={actionLoading === booking._id || (booking.referralCount || 0) >= 3}
-                          className="flex-1 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:text-indigo-300 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 transition disabled:opacity-50"
-                        >
-                          Refer
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReferral(booking)}
+                            disabled={actionLoading === booking._id || (booking.referralCount || 0) >= 3}
+                            className="flex-1 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:text-indigo-300 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 transition disabled:opacity-50"
+                          >
+                            Refer
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleApprove(booking._id)}
-                          disabled={actionLoading === booking._id}
-                          className="flex-1 py-2 rounded-xl text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 shadow-md shadow-teal-600/20 transition flex items-center justify-center gap-1"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Accept</span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => handleApprove(booking._id)}
+                            disabled={actionLoading === booking._id}
+                            className="flex-1 py-2 rounded-xl text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 shadow-md shadow-teal-600/20 transition flex items-center justify-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Accept</span>
+                          </button>
+                        </div>
+
+                        {confirmState?.id === booking._id && confirmState?.type === 'decline' && (
+                          <div className="rounded-xl border border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30 p-3 space-y-2">
+                            <input
+                              type="text"
+                              value={confirmState.reason || ''}
+                              onChange={(e) => setConfirmState((prev) => ({ ...prev, reason: e.target.value }))}
+                              placeholder="Reason for declining (optional)"
+                              className="w-full rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs dark:border-red-800 dark:bg-gray-900"
+                            />
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => handleDecline(booking._id, confirmState.reason)} disabled={actionLoading === booking._id} className="flex-1 rounded-lg bg-red-600 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60">Confirm Decline</button>
+                              <button type="button" onClick={() => setConfirmState(null)} className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold dark:border-gray-700">Cancel</button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -720,19 +833,29 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
                           </p>
                           {isPaymentReported && booking.paymentReportedAt && <p className="text-amber-700 dark:text-amber-300">Reported: {new Date(booking.paymentReportedAt).toLocaleString('en-ZA')}</p>}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleConfirmPayment(booking)}
-                          disabled={actionLoading === booking._id}
-                          className="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 disabled:opacity-60"
-                        >
-                          {actionLoading === booking._id ? (
-                            <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="w-4 h-4" />
-                          )}
-                          <span>{isPaymentReported ? '✅ Confirm EFT Payment Received' : 'Confirm EFT Payment Received'}</span>
-                        </button>
+                        {confirmState?.id === booking._id && confirmState?.type === 'pay' ? (
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30 p-3 space-y-2">
+                            <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-100">Confirm you received R{booking.totalPrice} from {booking.passengerName}?</p>
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => handleConfirmPayment(booking)} disabled={actionLoading === booking._id} className="flex-1 rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60">Confirm & Issue Ticket</button>
+                              <button type="button" onClick={() => setConfirmState(null)} className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold dark:border-gray-700">Cancel</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmState({ id: booking._id, type: 'pay' })}
+                            disabled={actionLoading === booking._id}
+                            className="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 disabled:opacity-60"
+                          >
+                            {actionLoading === booking._id ? (
+                              <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="w-4 h-4" />
+                            )}
+                            <span>{isPaymentReported ? '✅ Confirm EFT Payment Received' : 'Confirm EFT Payment Received'}</span>
+                          </button>
+                        )}
                         <p className="text-[10px] text-center text-gray-400 dark:text-gray-500 italic">
                           Only confirm after you see the EFT in your bank account
                         </p>

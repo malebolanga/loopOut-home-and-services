@@ -42,11 +42,20 @@ const shopSchema = new mongoose.Schema({
   ratingsCount: { type: Number, default: 0 },
   image: { type: String, default: '🏪' },
   address: { type: String, default: '' },
+  coordinates: {
+    lat: { type: Number, min: -90, max: 90 },
+    lng: { type: Number, min: -180, max: 180 }
+  },
   phone: { type: String, default: '' },
   ownerId: { type: String, default: 'guest' },
   ownerName: { type: String, default: 'Store Manager' },
   // Pauses orders while keeping the shop and menu visible to customers.
   isOpen: { type: Boolean, default: true },
+  // Collection is always available when a shop is open. Delivery is optional
+  // and must be explicitly configured by the shop owner.
+  deliveryEnabled: { type: Boolean, default: false },
+  deliveryFee: { type: Number, min: 0, default: 0 },
+  deliveryRadiusKm: { type: Number, min: 0, max: 100, default: 0 },
   // Shop owner can opt into a clearly labeled free home food-row promotion.
   isPromoted: { type: Boolean, default: false },
   whatsapp: { type: String, default: '' },

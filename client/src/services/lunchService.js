@@ -32,3 +32,12 @@ export const createLunchOrder = (order) => request('/api/lunch/orders', { method
 export const updateOrderStatus = (id, status) => request(`/api/lunch/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
 export const createTableBooking = (booking) => request('/api/lunch/bookings', { method: 'POST', body: JSON.stringify(booking) });
 export const rateShop = (shopId, rating) => request(`/api/lunch/shops/${shopId}/rate`, { method: 'POST', body: JSON.stringify(rating) });
+
+export const getCourierAvailability = () => request('/api/lunch/courier/availability');
+export const setCourierAvailability = (payload) => request('/api/lunch/courier/availability', { method: 'PUT', body: JSON.stringify(payload) });
+export const getAvailableCouriers = () => request('/api/lunch/couriers/available');
+export const getCourierJobs = () => request('/api/lunch/courier/jobs');
+export const claimCourierJob = (orderId, payload = {}) => request(`/api/lunch/orders/${orderId}/courier/claim`, { method: 'POST', body: JSON.stringify(payload) });
+export const assignCourierToOrder = (orderId, payload) => request(`/api/lunch/orders/${orderId}/courier/assign`, { method: 'POST', body: JSON.stringify(payload) });
+export const updateCourierDeliveryStatus = (orderId, assignmentStatus) => request(`/api/lunch/orders/${orderId}/courier/status`, { method: 'PATCH', body: JSON.stringify({ assignmentStatus }) });
+export const updateCourierLiveLocation = (orderId, locationPayload) => request(`/api/lunch/orders/${orderId}/courier/live-location`, { method: 'PUT', body: JSON.stringify(locationPayload) });

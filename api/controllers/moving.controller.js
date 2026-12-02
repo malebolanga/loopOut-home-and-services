@@ -5,6 +5,7 @@ import MovingVehicle from '../models/movingVehicle.model.js';
 import MovingRequest from '../models/movingRequest.model.js';
 import { errorHandler } from '../utils/error.js';
 import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
+import { emitPublicShuttleEvent, emitUserShuttleEvent } from '../utils/shuttleRealtime.js';
 
 const distanceKm = (a, b) => {
   const radians = (degrees) => degrees * Math.PI / 180;
@@ -61,7 +62,7 @@ export const getNearbyMovingVehicles = async (req, res, next) => {
     if (!validPoint(point)) return next(errorHandler(400, 'A valid phone GPS location is required to find nearby moving vehicles.'));
     const radius = Math.min(300, Math.max(1, Number(req.query.radiusKm) || 300));
     const suspendedUsers = await User.find({ accountStatus: 'suspended' }).distinct('_id');
-    const vehicles = await MovingVehicle.find({ active: true, verificationStatus: 'approved', driverRef: { $nin: suspendedUsers } }).sort({ updatedAt: -1 }).lean();
+    const vehicles = await MovingVehicle.find({ active: true, driverOnline: { $ne: false }, verificationStatus: 'approved', driverRef: { $nin: suspendedUsers } }).sort({ updatedAt: -1 }).lean();
     // Allow vehicles reposted or location-updated within the past 24 hours to remain visible on the map.
     const gpsFreshnessLimit = Date.now() - 24 * 60 * 60 * 1000;
     const activeVehicleIds = vehicles.map((vehicle) => vehicle._id);
@@ -156,6 +157,7 @@ export const updateMovingVehicleLocation = async (req, res, next) => {
       { new: true, runValidators: true },
     );
     if (!vehicle) return next(errorHandler(404, 'Your approved moving vehicle was not found.'));
+    emitPublicShuttleEvent('moving:updated', { vehicleId: String(vehicle._id) });
     return res.json({ success: true, vehicle: { ...vehicle.toObject(), vehicleCategory: 'moving' } });
   } catch (error) { return next(error); }
 };
@@ -201,6 +203,11 @@ export const updateMovingVehicleLiveLocation = async (req, res, next) => {
         });
       }
     }
+    emitUserShuttleEvent([activeRequest.requesterRef, req.user.id], 'moving:location', {
+      requestId: String(activeRequest._id),
+      vehicleId: String(req.params.id),
+      liveCoordinates: { lat: Number(currentCoordinates.lat), lng: Number(currentCoordinates.lng), accuracy, isLive: true, updatedAt: new Date().toISOString() },
+    });
     return res.json({ success: true, updatedAt: new Date() });
   } catch (error) { return next(error); }
 };
@@ -243,10 +250,38 @@ export const updateMovingRequestLivePickup = async (req, res, next) => {
     const request = await MovingRequest.findOneAndUpdate(
       { _id: req.params.id, requesterRef: req.user.id, status: { $in: ['accepted', 'in_progress'] } },
       { $set: { livePickupCoordinates: { lat: Number(coordinates.lat), lng: Number(coordinates.lng), accuracy, updatedAt: new Date() } } },
-      { new: true, projection: { _id: 1 } },
+      { new: true, projection: { _id: 1, driverRef: 1 } },
     );
     if (!request) return next(errorHandler(409, 'Live pickup sharing is available only after the driver accepts your request.'));
+    emitUserShuttleEvent([request.driverRef, req.user.id], 'moving:pickup-location', {
+      requestId: String(request._id),
+      livePickupCoordinates: { lat: Number(coordinates.lat), lng: Number(coordinates.lng), accuracy, updatedAt: new Date().toISOString() },
+    });
     return res.json({ success: true, updatedAt: new Date() });
+  } catch (error) { return next(error); }
+};
+
+export const markMovingArrived = async (req, res, next) => {
+  try {
+    const request = await MovingRequest.findOne({ _id: req.params.id, driverRef: req.user.id, status: { $in: ['accepted', 'in_progress'] } });
+    if (!request) return next(errorHandler(404, 'Active moving request not found for your driver account.'));
+    if (!request.driverArrivalNotifiedAt) {
+      request.driverArrivalNotifiedAt = new Date();
+      await request.save();
+      await Notification.create({
+        userId: request.requesterRef,
+        type: 'shuttle',
+        title: 'Your moving driver has arrived',
+        message: 'Your moving driver marked arrived at your pickup point. Please meet them when ready.',
+        data: { movingRequestId: request._id, route: '/shuttles?vehicleType=moving' },
+      });
+    }
+    emitUserShuttleEvent([request.requesterRef, request.driverRef], 'moving:updated', {
+      requestId: String(request._id),
+      arrived: true,
+      driverArrivalNotifiedAt: request.driverArrivalNotifiedAt,
+    });
+    return res.json({ success: true, arrivedAt: request.driverArrivalNotifiedAt, request });
   } catch (error) { return next(error); }
 };
 
@@ -292,6 +327,7 @@ export const repostMovingVehicle = async (req, res, next) => {
     vehicle.active = true;
     vehicle.currentCoordinates = newCoords;
     await vehicle.save();
+    emitPublicShuttleEvent('moving:updated', { vehicleId: String(vehicle._id), active: true });
     return res.json({ success: true, message: 'Your approved vehicle has been reposted with its existing details.', vehicle: { ...vehicle.toObject(), vehicleCategory: 'moving' } });
   } catch (error) { return next(error); }
 };
@@ -315,6 +351,7 @@ export const closeMovingVehicle = async (req, res, next) => {
       }
       return next(errorHandler(409, 'This vehicle changed while closing. Refresh and try again.'));
     }
+    emitPublicShuttleEvent('moving:updated', { vehicleId: String(closedVehicle._id), active: false });
     return res.json({ success: true, message: 'Your vehicle is closed and no longer appears on the map.', vehicle: closedVehicle });
   } catch (error) { return next(error); }
 };
@@ -406,6 +443,8 @@ export const createMovingRequest = async (req, res, next) => {
       throw saveError;
     }
     await Notification.create({ userId: vehicle.driverRef, type: 'shuttle', title: 'New moving help request', message: `${request.requesterName} requested your ${vehicle.vehicleType} to move items. Review the pickup and job details.`, data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
+    emitUserShuttleEvent([vehicle.driverRef, req.user.id], 'moving:updated', { requestId: String(request._id), status: request.status });
+    emitPublicShuttleEvent('moving:updated', { vehicleId: String(vehicle._id) });
     return res.status(201).json({ success: true, message: 'Your request was sent to the driver.', request });
   } catch (error) { return next(error); }
 };
@@ -526,6 +565,12 @@ export const updateMovingRequest = async (req, res, next) => {
     } else {
       await Notification.create({ userId: request.requesterRef, type: 'shuttle', title: 'Moving payment receipt confirmed', message: `The driver confirmed receiving R${request.finalPrice.toFixed(2)}. This moving job is marked paid.`, data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
     }
+    emitUserShuttleEvent([request.requesterRef, request.driverRef], 'moving:updated', {
+      requestId: String(request._id),
+      status: request.status,
+      quoteStatus: request.quoteStatus,
+    });
+    emitPublicShuttleEvent('moving:updated', { vehicleId: String(request.vehicleRef) });
     return res.json({ success: true, request });
   } catch (error) { return next(error); }
 };

@@ -5,6 +5,7 @@ import { resolveApiUrl } from '../../utils/apiBaseUrl';
 import { geocodeAddress, reverseGeocodeArea } from '../../utils/geocoding';
 import { getStoredToken } from '../../utils/authenticatedFetch';
 import { capturePrecisePhoneLocation } from '../../utils/preciseLocation';
+import { subscribeAuthenticatedSse } from '../../utils/sseClient';
 
 const getAuthHeaders = () => {
   const token = getStoredToken();
@@ -39,11 +40,28 @@ const MovingRequestsPanel = ({ onClose, onUpdated, initialRole = 'requester', al
   }, [role]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    const hasActiveRequest = requests.some((request) => ['accepted', 'in_progress'].includes(request.status));
-    if (!hasActiveRequest) return undefined;
-    const timer = window.setInterval(load, 5000);
-    return () => window.clearInterval(timer);
-  }, [requests, load]);
+    const unsubscribe = subscribeAuthenticatedSse('/api/shuttle-bookings/stream', {
+      'moving:updated': load,
+      'moving:location': load,
+      'moving:pickup-location': load,
+    }, {
+      fallbackPoll: load,
+      fallbackIntervalMs: 25000,
+    });
+    return unsubscribe;
+  }, [load]);
+  const markArrived = async (request) => {
+    setBusyId(request._id); setError(''); setSuccessMessage('');
+    try {
+      await axios.put(resolveApiUrl(`/api/shuttles/moving/requests/${request._id}/arrive`), {}, { withCredentials: true, headers: getAuthHeaders() });
+      setSuccessMessage('Customer notified that you have arrived at pickup.');
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not notify arrival.');
+    } finally {
+      setBusyId('');
+    }
+  };
   const update = async (request, status, details = {}) => {
     setBusyId(request._id); setError('');
     try { await axios.patch(resolveApiUrl(`/api/shuttles/moving/requests/${request._id}`), { status, ...details }, { withCredentials: true, headers: getAuthHeaders() }); await load(); }
@@ -189,7 +207,15 @@ const MovingRequestsPanel = ({ onClose, onUpdated, initialRole = 'requester', al
           <div className="flex items-start justify-between gap-2"><div><h3 className="font-bold">{role === 'driver' ? request.requesterName : request.vehicleRef?.vehicleDescription}</h3><p className="text-xs capitalize text-gray-500">{request.vehicleRef?.vehicleType} · {titleCase(request.status)}</p></div><span className="flex items-center gap-1 whitespace-nowrap text-xs text-gray-500"><Clock className="h-3 w-3" />{new Date(request.requestedAt).toLocaleString()}</span></div>
           {nextStep(request) && <p className="mt-2 rounded-lg bg-teal-50 px-3 py-2 text-xs font-medium text-teal-900 dark:bg-teal-950/30 dark:text-teal-100"><strong>Next step:</strong> {nextStep(request)}</p>}
           <p className="mt-2 text-sm"><MapPin className="mr-1 inline h-3.5 w-3.5" />{pickupLocationLabel(request)} → {request.dropoffAddress}</p>
-          {role === 'driver' && <a target="_blank" rel="noreferrer" href={pickupDirectionsUrl(request)} className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-teal-700 underline"><MapPin className="h-3.5 w-3.5" />Navigate to {pickupLocationLabel(request) === 'Live customer location' ? 'live customer' : 'pickup'}</a>}
+          {role === 'driver' && ['accepted', 'in_progress'].includes(request.status) && (
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <a target="_blank" rel="noreferrer" href={pickupDirectionsUrl(request)} className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 underline"><MapPin className="h-3.5 w-3.5" />Navigate to {pickupLocationLabel(request) === 'Live customer location' ? 'live customer' : 'pickup'}</a>
+              <button type="button" disabled={busyId === request._id || Boolean(request.driverArrivalNotifiedAt)} onClick={() => markArrived(request)} className="rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50">
+                {request.driverArrivalNotifiedAt ? 'Arrival notified' : 'Mark arrived at pickup'}
+              </button>
+            </div>
+          )}
+          {role === 'driver' && !['accepted', 'in_progress'].includes(request.status) && <a target="_blank" rel="noreferrer" href={pickupDirectionsUrl(request)} className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-teal-700 underline"><MapPin className="h-3.5 w-3.5" />Navigate to {pickupLocationLabel(request) === 'Live customer location' ? 'live customer' : 'pickup'}</a>}
           <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">{request.itemDescription}</p>
           {role === 'driver' && <p className="mt-2 text-sm">Contact: <a className="font-bold text-teal-700" href={`tel:${request.requesterPhone}`}>{request.requesterName} · {request.requesterPhone}</a></p>}
           {role === 'requester' && request.vehicleRef?.driverPhone && ['accepted', 'service_completed', 'payment_reported', 'paid'].includes(request.status) && <p className="mt-2 text-sm">Driver: <a className="font-bold text-teal-700" href={`tel:${request.vehicleRef.driverPhone}`}>{request.vehicleRef.driverPhone}</a></p>}
