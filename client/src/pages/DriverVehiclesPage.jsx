@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Bus, CalendarClock, CheckCircle2, Loader2, Plus, RefreshCw, Route, Truck, X } from 'lucide-react';
+import { ArrowLeft, Bus, CalendarClock, CheckCircle2, Loader2, Pencil, Plus, RefreshCw, Route, Truck, X } from 'lucide-react';
 import { useSelector } from 'react-redux';
 import axios from 'axios';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
@@ -87,7 +87,7 @@ const DriverVehiclesPage = () => {
           <div>
             <div className="flex items-center gap-2 text-teal-700 dark:text-teal-300"><Bus className="h-5 w-5" /><span className="text-xs font-bold uppercase tracking-widest">Driver workspace</span></div>
             <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">My vehicles & routes</h1>
-            <p className="mt-1 max-w-xl text-sm text-slate-500 dark:text-gray-400">Manage your shuttle vehicles, add routes for vehicles you already registered, and update departure times.</p>
+            <p className="mt-1 max-w-xl text-sm text-slate-500 dark:text-gray-400">Manage your shuttle vehicles, correct route details, and repost an existing route with a new departure—without creating another vehicle or route.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link to="/shuttles?register=true" className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800"><Plus className="h-4 w-4" /> Register vehicle</Link>
@@ -130,7 +130,7 @@ const DriverVehiclesPage = () => {
                   <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-gray-800">
                     {['completed', 'arrived', 'cancelled'].includes(vehicle.currentStatus) && <button type="button" onClick={() => activateRoute(vehicle)} disabled={Boolean(activatingRouteId)} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:cursor-wait disabled:opacity-60"><Route className="h-3.5 w-3.5" />{activatingRouteId === vehicle._id ? 'Activating…' : 'Activate Route'}</button>}
                     <button type="button" onClick={() => setRouteVehicle(vehicle)} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800"><Route className="h-3.5 w-3.5" /> Add route</button>
-                    <button type="button" onClick={() => setScheduleVehicle(vehicle)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"><CalendarClock className="h-3.5 w-3.5" /> Departure & details</button>
+                    <button type="button" onClick={() => setScheduleVehicle(vehicle)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"><Pencil className="h-3.5 w-3.5" /> Edit & repost</button>
                   </div>
                 </article>;
               })}

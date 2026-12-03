@@ -845,7 +845,11 @@ export const updateShuttle = async (req, res, next) => {
       && safeDateKey(req.body.departureDate) !== safeDateKey(shuttle.departureDate);
     const requestedTimeChanged = req.body.departureTime !== undefined
       && String(req.body.departureTime || '').trim() !== String(shuttle.departureTime || '').trim();
-    if (shuttle.currentStatus === 'completed' && (requestedDateChanged || requestedTimeChanged) && safeUpdates.currentStatus !== 'completed') {
+    // Reuse the same owner route when a finished/cancelled shuttle receives a fresh schedule.
+    // This is a repost, not a duplicate route or vehicle.
+    if (['completed', 'arrived', 'cancelled'].includes(shuttle.currentStatus)
+      && (requestedDateChanged || requestedTimeChanged)
+      && !['completed', 'arrived', 'cancelled'].includes(safeUpdates.currentStatus)) {
       safeUpdates.currentStatus = 'scheduled';
     }
     const completingTrip = safeUpdates.currentStatus === 'completed' && shuttle.currentStatus !== 'completed';

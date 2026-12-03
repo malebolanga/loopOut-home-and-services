@@ -121,6 +121,32 @@ const escapeHtml = (value) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+// Compact labels keep a multi-stop route readable on both phone and desktop maps.
+const abbreviateRouteCity = (city) => {
+  const normalized = String(city || '').split(',')[0].trim().toLowerCase().replace(/\s+/g, ' ');
+  const knownCodes = {
+    johannesburg: 'JHB',
+    pretoria: 'PTA',
+    polokwane: 'PLK',
+    tembisa: 'TEM',
+    'or tambo': 'ORT',
+    'o r tambo': 'ORT',
+    benoni: 'BEN',
+    soweto: 'SOW',
+    mokopane: 'MOK',
+    'cape town': 'CPT',
+    durban: 'DUR',
+    bloemfontein: 'BFN',
+    'port elizabeth': 'GQE',
+    'east london': 'ELS',
+    mbombela: 'MBM',
+    nelspruit: 'MBM',
+  };
+  if (knownCodes[normalized]) return knownCodes[normalized];
+  if (!normalized) return '???';
+  return normalized.split(' ').map((part) => part.slice(0, 3).toUpperCase()).join('-');
+};
+
 const matchKnownSaCity = (cityName) => {
   const normalized = ` ${String(cityName || '').split(',')[0].toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
   if (!normalized.trim()) return null;
@@ -556,34 +582,10 @@ const ShuttleMap = ({
       const departureClock = isMovingVehicle ? distanceToPickupKm !== null ? `${distanceToPickupKm.toFixed(1)} km to pickup` : `${shuttle.distanceKm} km away` : shuttle.departureTime && !/when full/i.test(shuttle.departureTime)
         ? shuttle.departureTime
         : 'Time to be confirmed';
-      const abbreviateCity = (city) => {
-        const normalized = String(city || '').split(',')[0].trim().toLowerCase().replace(/\s+/g, ' ');
-        const knownCodes = {
-          johannesburg: 'JHB',
-          pretoria: 'PTA',
-          polokwane: 'PLK',
-          tembisa: 'TEM',
-          benoni: 'BEN',
-          soweto: 'SOW',
-          mokopane: 'MOK',
-          'cape town': 'CPT',
-          durban: 'DUR',
-          bloemfontein: 'BFN',
-          'port elizabeth': 'GQE',
-          'east london': 'ELS',
-          mbombela: 'MBM',
-          nelspruit: 'MBM',
-        };
-        if (knownCodes[normalized]) return knownCodes[normalized];
-        if (!normalized) return '???';
-        return normalized.split(' ').map((part) => part.slice(0, 3).toUpperCase()).join('-');
-      };
       const routeCities = getOrderedRouteCities(shuttle);
       const routeLabel = isMovingVehicle
         ? isTrackedMovingVehicle && coords.source === 'live' ? 'Driver approaching pickup' : movingArea || 'GPS street area unavailable'
-        : isSelected || isSpottedMatch
-          ? routeCities.map(escapeHtml).join(' → ')
-          : routeCities.map(abbreviateCity).map(escapeHtml).join(' → ');
+        : routeCities.map(abbreviateRouteCity).map(escapeHtml).join(' → ');
 
       // Movement breadcrumb trail for live moving vehicles
       if (isLiveGprs) {
@@ -984,9 +986,9 @@ const ShuttleMap = ({
       validStops.forEach((stop) => {
         const stopIcon = L.divIcon({
           className: 'shuttle-pitstop-marker',
-          html: `<div style="background:#facc15;color:#111827;border:2px solid #a16207;border-radius:9999px;padding:3px 8px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.35)">📍 Stop ${stop.stopNumber}: ${escapeHtml(stop.city)}</div>`,
-          iconSize: [140, 26],
-          iconAnchor: [70, 13],
+          html: `<div style="background:#facc15;color:#111827;border:2px solid #a16207;border-radius:9999px;padding:3px 8px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.35)">📍 ${stop.stopNumber} · ${escapeHtml(abbreviateRouteCity(stop.city))}</div>`,
+          iconSize: [92, 26],
+          iconAnchor: [46, 13],
         });
         const stopMarker = L.marker([stop.lat, stop.lng], { icon: stopIcon, zIndexOffset: 1550 }).addTo(leafletMapRef.current);
         shuttlePitstopMarkersRef.current.push(stopMarker);
@@ -997,9 +999,9 @@ const ShuttleMap = ({
         const destPrefix = matchingDestStopIndex >= 0 ? `🏁 Stop ${matchingDestStopIndex + 1} · Final` : '🏁 Final';
         const destIcon = L.divIcon({
           className: 'shuttle-destination-marker',
-          html: `<div style="background:#0f172a;color:#facc15;border:2px solid #facc15;border-radius:9999px;padding:4px 9px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.35)">${destPrefix}: ${escapeHtml(selectedShuttle.destinationCity || 'Destination')}</div>`,
-          iconSize: [160, 28],
-          iconAnchor: [80, 14],
+          html: `<div style="background:#0f172a;color:#facc15;border:2px solid #facc15;border-radius:9999px;padding:4px 9px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.35)">${destPrefix} · ${escapeHtml(abbreviateRouteCity(selectedShuttle.destinationCity || 'Destination'))}</div>`,
+          iconSize: [118, 28],
+          iconAnchor: [59, 14],
         });
         shuttleDestMarkerRef.current = L.marker([destPoint.lat, destPoint.lng], { icon: destIcon, zIndexOffset: 1600 }).addTo(leafletMapRef.current);
       }
@@ -1393,7 +1395,7 @@ const ShuttleMap = ({
         </div>
       )}
 
-      {(selectedRoadEta && (selectedRoadEta.pickupMinutes || selectedRoadEta.routeMinutes) || (selectedShuttle && selectedShuttle.vehicleCategory !== 'moving' && normalizeRouteStopsList(selectedShuttle.routeStops).length > 0)) && !movingTracking?.request && (
+      {selectedRoadEta && (selectedRoadEta.pickupMinutes || selectedRoadEta.routeMinutes) && !movingTracking?.request && (
         <div className="pointer-events-none absolute top-3 left-1/2 z-[1000] flex w-[calc(100%-6.5rem)] max-w-2xl -translate-x-1/2 flex-col items-center gap-1.5">
           {selectedRoadEta && (selectedRoadEta.pickupMinutes || selectedRoadEta.routeMinutes) && (
             <div className="w-max max-w-full rounded-full border border-teal-200 bg-white/95 px-3.5 py-1.5 text-[11px] font-bold text-slate-900 shadow-lg backdrop-blur dark:border-teal-800 dark:bg-gray-950/95 dark:text-white flex items-center gap-2">
@@ -1407,28 +1409,6 @@ const ShuttleMap = ({
                   ? `Trip ${selectedRoadEta.routeDistanceKm} km (${selectedRoadEta.routeEstimated ? '~' : ''}${formatDurationMinutes(selectedRoadEta.routeMinutes)})`
                   : null}
               </span>
-            </div>
-          )}
-          {selectedShuttle && selectedShuttle.vehicleCategory !== 'moving' && normalizeRouteStopsList(selectedShuttle.routeStops).length > 0 && (
-            <div className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-amber-300/80 bg-gray-950/90 px-3 py-1.5 text-[10px] font-bold text-amber-200 shadow-lg backdrop-blur">
-              <span className="text-white">{selectedShuttle.originCity}</span>
-              {normalizeRouteStopsList(selectedShuttle.routeStops).map((stop, idx) => (
-                <React.Fragment key={`${stop.city}-${idx}`}>
-                  <span className="text-amber-400">→</span>
-                  <span className="rounded-full bg-teal-900/80 px-2 py-0.5 text-amber-200 border border-teal-700/70">
-                    Stop {idx + 1}: {stop.city}
-                  </span>
-                </React.Fragment>
-              ))}
-              {selectedShuttle.destinationCity &&
-                !normalizeRouteStopsList(selectedShuttle.routeStops).some((stop) => normalizeCityKey(stop.city) === normalizeCityKey(selectedShuttle.destinationCity)) && (
-                  <>
-                    <span className="text-amber-400">→</span>
-                    <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-amber-300 border border-amber-400/50">
-                      Final: {selectedShuttle.destinationCity}
-                    </span>
-                  </>
-                )}
             </div>
           )}
         </div>

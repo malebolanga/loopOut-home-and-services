@@ -336,6 +336,14 @@ const UberDriverCard = ({
                 <span className="text-sm font-extrabold text-gray-900 dark:text-gray-100 truncate">
                   {driverDisplayName}
                 </span>
+                <span title={hasRatings ? `${displayRating} driver rating` : 'New driver: no ratings yet'} aria-label={hasRatings ? `${displayRating} driver rating` : 'New driver: no ratings yet'} className="inline-flex items-center gap-0.5 font-bold text-amber-500">
+                  <Star className={`h-3 w-3 text-amber-400 ${hasRatings ? 'fill-amber-400' : ''}`} />
+                  <span>{displayRating || '0'}</span>
+                </span>
+                <span title={`${availableSeats} available out of ${totalSeats} seats`} aria-label={`${availableSeats} available out of ${totalSeats} seats`} className="inline-flex h-5 items-center gap-1 rounded-full bg-emerald-50 px-1.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  <Users className="h-3 w-3" />
+                  <span>{availableSeats}/{totalSeats || '—'}</span>
+                </span>
                 <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-yellow-300 text-gray-950 border border-gray-900 font-mono">
                   {plateNumber}
                 </span>
@@ -361,16 +369,6 @@ const UberDriverCard = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-                <span className="flex items-center gap-0.5 text-amber-500 font-bold">
-                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                  <span>{displayRating || 'No ratings yet'}</span>
-                </span>
-                <span>•</span>
-                <span className="truncate">{vehicleDisplayName.split(' ')[0]}</span>
-                <span>•</span>
-                <span className="text-emerald-600 font-semibold">{availableSeats} seats open</span>
-              </div>
             </div>
           </div>
 
@@ -436,8 +434,8 @@ const UberDriverCard = ({
                     {driverDisplayName}
                   </h3>
                   {driverVerificationStatus === 'verified' ? (
-                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800"><ShieldCheck className="w-3 h-3 text-teal-600" /><span>Driver documents approved</span></span>
-                  ) : <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Driver documents pending</span>}
+                    <span title="Driver identity documents verified" aria-label="Driver identity documents verified" className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-300"><ShieldCheck className="h-3.5 w-3.5" /></span>
+                  ) : <span title="Driver documents pending" aria-label="Driver documents pending" className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"><Clock className="h-3.5 w-3.5" /></span>}
                   {/* Live GPRS badge */}
                   {isDriverLiveGprs && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 animate-pulse">
@@ -471,8 +469,11 @@ const UberDriverCard = ({
                   )}
                 </div>
 
-                {/* Driver Contact Number with quick Call / WhatsApp */}
-                <p className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">Driver contact details are shared after your request is approved.</p>
+                <div className="mt-2 flex items-center gap-1.5 text-[10px] font-semibold text-gray-500 dark:text-gray-400">
+                  <span title="Driver identity verified" aria-label="Driver identity verified" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300"><ShieldCheck className="h-3.5 w-3.5" /></span>
+                  <span title={`${totalSeats || 0}-seat vehicle`} aria-label={`${totalSeats || 0}-seat vehicle`} className="inline-flex h-6 items-center gap-1 rounded-full bg-slate-100 px-2 text-slate-700 dark:bg-gray-800 dark:text-gray-200"><Users className="h-3.5 w-3.5" /><span>{totalSeats || '—'}</span></span>
+                  <span title="Contact is shared after approval" aria-label="Contact is shared after approval" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-gray-800 dark:text-gray-300"><Phone className="h-3.5 w-3.5" /></span>
+                </div>
               </div>
             </div>
 

@@ -64,6 +64,7 @@ const TIME_PRESETS = [
 
 const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
   if (!isOpen || !shuttle) return null;
+  const canRepostExistingRoute = ['completed', 'arrived', 'cancelled'].includes(shuttle.currentStatus);
 
   // Route fields
   const [originCity, setOriginCity] = useState(shuttle.originCity || '');
@@ -431,7 +432,7 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
           setError('Changes saved without Stop 1–4 because the connected API server needs a restart/redeploy to store pitstops.');
           return;
         }
-        setSuccessMsg('✓ Shuttle route, departure schedule & live GPS saved successfully!');
+        setSuccessMsg(canRepostExistingRoute ? '✓ Route updated and reposted for its new departure. No duplicate route was created.' : '✓ Shuttle route, departure schedule & live GPS saved successfully!');
         setTimeout(() => onClose(), 1100);
       }
     } catch (err) {
@@ -456,13 +457,13 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
             </div>
             <div>
               <h2 className="text-base font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-                <span>Update Route, Leave Time & Location</span>
+                <span>{canRepostExistingRoute ? 'Edit & Repost Existing Route' : 'Update Route, Leave Time & Location'}</span>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-mono">
                   {shuttle.plateNumber}
                 </span>
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Update departure times anytime (e.g. tomorrow at 10:00 AM), edit routes, or allocate location via phone GPS.
+                {canRepostExistingRoute ? 'Correct spelling, route stops, fares, or other details, then choose a new departure date and time to repost this same route.' : 'Update departure times anytime (e.g. tomorrow at 10:00 AM), edit routes, or allocate location via phone GPS.'}
               </p>
             </div>
           </div>
@@ -927,7 +928,7 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
               ) : (
                 <>
                   <Save className="w-4 h-4" />
-                  <span>Save Route, Schedule & Location</span>
+                  <span>{canRepostExistingRoute ? 'Save changes & repost route' : 'Save Route, Schedule & Location'}</span>
                 </>
               )}
             </button>
