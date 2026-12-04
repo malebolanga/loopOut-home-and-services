@@ -145,7 +145,7 @@ const Rewards = lazy(() => import('./pages/Rewards'));
 const Matchmaker = lazy(() => import('./pages/Matchmaker'));
 const Radar = lazy(() => import('./pages/Radar'));
 const QuickBook = lazy(() => import('./pages/QuickBook'));
-const LunchComingSoon = lazy(() => import('./pages/LunchComingSoon'));
+const FoodMarketplacePage = lazy(() => import('./pages/FoodMarketplacePage'));
 const MyFoodOrders = lazy(() => import('./pages/MyFoodOrders'));
 const MyLoopOut = lazy(() => import('./pages/MyLoopOut'));
 const Splitter = lazy(() => import('./pages/Splitter'));
@@ -169,6 +169,8 @@ const Inbox = lazy(() => import('./pages/Inbox'));
 
 const CreateRequest = lazy(() => import('./pages/CreateRequest'));
 const WorkNow = lazy(() => import('./pages/WorkNow'));
+const TaxiDispatch = lazy(() => import('./pages/TaxiDispatch'));
+const TaxiRideShare = lazy(() => import('./pages/TaxiRideShare'));
 const MicroGigs = lazy(() => import('./pages/MicroGigs'));
 
 // Categories page
@@ -230,6 +232,8 @@ const AnimatedRoutes = () => {
         <Route path="/neighborhood-gigs" element={<PageTransition><MicroGigs /></PageTransition>} />
         <Route path="/create-request" element={<PageTransition><CreateRequest /></PageTransition>} />
         <Route path="/work-now" element={<PageTransition><WorkNow /></PageTransition>} />
+        <Route path="/taxi" element={<PageTransition><TaxiDispatch /></PageTransition>} />
+        <Route path="/taxi/share/:shareToken" element={<PageTransition><TaxiRideShare /></PageTransition>} />
 
         {/* Shuttle & Transport Routes */}
         <Route path="/shuttles" element={<PageTransition><ShuttlePage /></PageTransition>} />
@@ -323,10 +327,10 @@ const AnimatedRoutes = () => {
         <Route path="/how-it-works" element={<PageTransition><HowItWorks /></PageTransition>} />
         <Route path="/newsroom" element={<PageTransition><Newsroom /></PageTransition>} />
         <Route path="/recently-viewed" element={<PageTransition><RecentlyViewedPage /></PageTransition>} />
-        <Route path="/food" element={<PageTransition><LunchComingSoon /></PageTransition>} />
-        <Route path="/food/register" element={<PageTransition><LunchComingSoon /></PageTransition>} />
-        <Route path="/lunch" element={<PageTransition><LunchComingSoon /></PageTransition>} />
-        <Route path="/lunch/register" element={<PageTransition><LunchComingSoon /></PageTransition>} />
+        <Route path="/food" element={<PageTransition><FoodMarketplacePage /></PageTransition>} />
+        <Route path="/food/register" element={<PageTransition><FoodMarketplacePage /></PageTransition>} />
+        <Route path="/lunch" element={<PageTransition><FoodMarketplacePage /></PageTransition>} />
+        <Route path="/lunch/register" element={<PageTransition><FoodMarketplacePage /></PageTransition>} />
         <Route path="/my-orders" element={<PageTransition><MyFoodOrders /></PageTransition>} />
         <Route path="/my-food-orders" element={<PageTransition><MyFoodOrders /></PageTransition>} />
         <Route path="/food/orders" element={<PageTransition><MyFoodOrders /></PageTransition>} />
@@ -576,9 +580,10 @@ function AppContent() {
   const isInboxPage = location.pathname.startsWith('/messages') || location.pathname.startsWith('/inbox');
   const isAdminPage = location.pathname.startsWith('/admin');
   const isShuttlePage = location.pathname.startsWith('/shuttle') || location.pathname.startsWith('/transport');
+  const isTaxiPage = location.pathname === '/taxi';
   const isMyLoopOutPage = location.pathname === '/my-loopout';
   const isHomePage = location.pathname === '/';
-  const hideHeader = hideHeaderPaths.includes(location.pathname) || isSpecializedPage || isStoragePage || isCreateListingPage || isUserListingsPage || isUserProfilePage || isFoodPage || isInboxPage || isAdminPage || isShuttlePage;
+  const hideHeader = hideHeaderPaths.includes(location.pathname) || isSpecializedPage || isStoragePage || isCreateListingPage || isUserListingsPage || isUserProfilePage || isFoodPage || isInboxPage || isAdminPage || isShuttlePage || isTaxiPage;
   // Footer carries required legal links (Privacy, Terms) — keep it reachable
   // even on specialized detail pages, which only suppress the top Header.
   const isListingsPage = location.pathname.startsWith('/listings') || isUserListingsPage;
@@ -608,7 +613,7 @@ function AppContent() {
           <AnimatedRoutes />
         </Suspense>
       </div>
-      {!isStoragePage && !isInboxPage && !isAdminPage && !isShuttlePage && <BottomNav />}
+      {!isStoragePage && !isInboxPage && !isAdminPage && !isShuttlePage && !isTaxiPage && <BottomNav />}
       {!hideFooter && <Footer />}
     </div>
   );

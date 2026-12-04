@@ -33,6 +33,8 @@ import lookingForRouter from './routes/lookingFor.route.js';
 import shuttleRouter from './routes/shuttle.route.js';
 import shuttleBookingRouter from './routes/shuttleBooking.route.js';
 import onDemandRouter from './routes/onDemand.route.js';
+import taxiRouter from './routes/taxi.route.js';
+import { dispatchPendingTaxiRides } from './controllers/taxi.controller.js';
 import aiHelpRouter from './routes/ai-help.route.js';
 import verificationRouter from './routes/verification.route.js';
 import sosRouter from './routes/sos.route.js';
@@ -40,6 +42,7 @@ import aiRouter from './routes/ai.route.js';
 import lunchRouter from './routes/lunch.route.js';
 import { autoCompletePickupOrders } from './controllers/lunch.controller.js';
 import uploadRouter from './routes/upload.route.js';
+import contactRouter from './routes/contact.route.js';
 import statsRouter from './routes/stats.route.js';
 import searchRouter from './routes/search.route.js';
 import { initBookingScheduler } from './utils/bookingScheduler.js';
@@ -175,7 +178,7 @@ const aiLimiter = rateLimit({
 });
 app.use('/api/auth/', authLimiter); app.use('/api/messages', messagesLimiter); app.use(['/api/ai-help', '/api/loopbot', '/api/ai'], aiLimiter); app.use('/api/', apiLimiter);
 app.use((req, res, next) => { const start = Date.now(); res.on('finish', () => console.log(`[API] ${req.method} ${req.url} - ${res.statusCode} (${Date.now() - start}ms)`)); next(); });
-app.use('/api/user', userRouter); app.use('/api/auth', authRouter); app.use('/api/search', searchRouter); app.use('/api/listing', listingRouter); app.use('/api/comments', commentRouter); app.use('/api/comment', commentRouter); app.use('/api/helper', helperRouter); app.use('/api/event', eventRouter); app.use('/api/carwash', carwashRoutes); app.use('/api/service-comments', serviceCommentRouter); app.use('/api/service-comment', serviceCommentRouter); app.use('/api/trips', tripRouter); app.use('/api/helper-comments', helperCommentRouter); app.use('/api/helper-comment', helperCommentRouter); app.use('/api/event-comments', eventCommentRouter); app.use('/api/event-comment', eventCommentRouter); app.use('/api/service', serviceRouter); app.use('/api/notifications', notificationRoute); app.use('/api/messages', messageRouter); app.use('/api/payment', paymentRouter); app.use('/api/promotion', promotionRouter); app.use('/api/wishlist', wishlistRouter); app.use('/api/explore', exploreRouter); app.use('/api/bookings', bookingRouter); app.use('/api/looking-for', lookingForRouter); app.use('/api/shuttles', shuttleRouter); app.use('/api/shuttle-bookings', shuttleBookingRouter); app.use('/api/work-now', onDemandRouter); app.use('/api/ai-help', aiHelpRouter); app.use('/api/loopbot', aiHelpRouter); app.use('/api/verification', verificationRouter); app.use('/api/sos', sosRouter); app.use('/api/ai', aiRouter); app.use('/api/sell', sellRouter); app.use('/api/stats', statsRouter); app.use('/api/lunch', lunchRouter); app.use('/api/uploads', uploadRouter); app.use('/uploads', express.static(path.resolve(__dirname, '../client/public/uploads')), (_req, res) => res.redirect('https://images.pexels.com/photos/1643383/pexels-photo-1643383.jpeg?auto=compress&cs=tinysrgb&w=800'));
+app.use('/api/user', userRouter); app.use('/api/auth', authRouter); app.use('/api/search', searchRouter); app.use('/api/listing', listingRouter); app.use('/api/comments', commentRouter); app.use('/api/comment', commentRouter); app.use('/api/helper', helperRouter); app.use('/api/event', eventRouter); app.use('/api/carwash', carwashRoutes); app.use('/api/service-comments', serviceCommentRouter); app.use('/api/service-comment', serviceCommentRouter); app.use('/api/trips', tripRouter); app.use('/api/helper-comments', helperCommentRouter); app.use('/api/helper-comment', helperCommentRouter); app.use('/api/event-comments', eventCommentRouter); app.use('/api/event-comment', eventCommentRouter); app.use('/api/service', serviceRouter); app.use('/api/notifications', notificationRoute); app.use('/api/messages', messageRouter); app.use('/api/payment', paymentRouter); app.use('/api/promotion', promotionRouter); app.use('/api/wishlist', wishlistRouter); app.use('/api/explore', exploreRouter); app.use('/api/bookings', bookingRouter); app.use('/api/looking-for', lookingForRouter); app.use('/api/shuttles', shuttleRouter); app.use('/api/shuttle-bookings', shuttleBookingRouter); app.use('/api/work-now', onDemandRouter); app.use('/api/taxi', taxiRouter); app.use('/api/ai-help', aiHelpRouter); app.use('/api/loopbot', aiHelpRouter); app.use('/api/verification', verificationRouter); app.use('/api/sos', sosRouter); app.use('/api/ai', aiRouter); app.use('/api/sell', sellRouter); app.use('/api/stats', statsRouter); app.use('/api/lunch', lunchRouter); app.use('/api/uploads', uploadRouter); app.use('/api/contact', contactRouter); app.use('/uploads', express.static(path.resolve(__dirname, '../client/public/uploads')), (_req, res) => res.redirect('https://images.pexels.com/photos/1643383/pexels-photo-1643383.jpeg?auto=compress&cs=tinysrgb&w=800'));
 app.get('/api/health', (_req, res) => {
     const databaseConnected = mongoose.connection.readyState === 1;
     res.status(databaseConnected ? 200 : 503).json({
@@ -199,6 +202,8 @@ const startServer = async () => {
         sweepPickupOrders();
         const pickupOrderSweep = setInterval(sweepPickupOrders, 60_000);
         pickupOrderSweep.unref?.();
+        const taxiDispatchSweep = setInterval(() => dispatchPendingTaxiRides(), 20_000);
+        taxiDispatchSweep.unref?.();
         const port = process.env.PORT || 3000;
         const server = app.listen(port, () => console.log(`Server is running on port ${port}!`));
         server.on('error', (error) => {

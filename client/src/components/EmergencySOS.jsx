@@ -1,19 +1,40 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ExclamationTriangleIcon, MapPinIcon } from '@heroicons/react/24/outline';
 import { AlertCircle, Loader2, X, Phone, MessageSquareText, ExternalLink } from 'lucide-react';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 
 export default function EmergencySOS() {
     const navigate = useNavigate();
+    const location = useLocation();
     const { currentUser } = useSelector((state) => state.user);
     const [isOpen, setIsOpen] = useState(false);
+    const [isMobileHomeFeedScrolled, setIsMobileHomeFeedScrolled] = useState(false);
     const [isTriggering, setIsTriggering] = useState(false);
     const [triggered, setTriggered] = useState(false);
     const [error, setError] = useState(null);
     const [alertData, setAlertData] = useState(null);
     const [isClosingAlert, setIsClosingAlert] = useState(false);
+
+    // Keep the panic shortcut out of listing content while scrolling the mobile home feed.
+    // The control returns at the top and remains available while an alert is open.
+    useEffect(() => {
+        const updateShortcutVisibility = () => {
+            setIsMobileHomeFeedScrolled(
+                location.pathname === '/' &&
+                window.matchMedia('(max-width: 639px)').matches &&
+                window.scrollY > 240
+            );
+        };
+        updateShortcutVisibility();
+        window.addEventListener('scroll', updateShortcutVisibility, { passive: true });
+        window.addEventListener('resize', updateShortcutVisibility);
+        return () => {
+            window.removeEventListener('scroll', updateShortcutVisibility);
+            window.removeEventListener('resize', updateShortcutVisibility);
+        };
+    }, [location.pathname]);
 
     // This panic tool is intended for service providers.
     if (!currentUser || currentUser.offeringType !== 'services') return null;
@@ -81,7 +102,7 @@ export default function EmergencySOS() {
     };
 
     return (
-        <div className="fixed bottom-48 right-4 md:bottom-8 md:right-8 z-[9999]">
+        <div className={`fixed bottom-[5.25rem] left-3 md:bottom-6 md:left-6 z-[9999] transition-opacity duration-200 ${isMobileHomeFeedScrolled && !isOpen && !triggered ? 'pointer-events-none opacity-0' : 'opacity-100'}`}>
             {/* SOS Trigger Button */}
             {!isOpen && !triggered && (
                 <button 
@@ -89,7 +110,7 @@ export default function EmergencySOS() {
                     aria-label="Open service provider panic alert"
                     title="Panic alert"
                     onClick={() => setIsOpen(true)}
-                    className="w-14 h-14 md:w-16 md:h-16 bg-rose-600 hover:bg-rose-700 text-white rounded-full flex items-center justify-center shadow-[0_10px_40px_rgba(225,29,72,0.6)] hover:scale-110 active:scale-95 transition-all duration-300 group"
+                    className="w-12 h-12 md:w-14 md:h-14 bg-rose-600 hover:bg-rose-700 text-white rounded-full flex items-center justify-center shadow-[0_10px_40px_rgba(225,29,72,0.6)] hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all duration-300 group"
                 >
                     <AlertCircle className="w-6 h-6 md:w-8 md:h-8 animate-pulse text-white group-hover:animate-none" />
                 </button>
@@ -107,7 +128,8 @@ export default function EmergencySOS() {
                             <ExclamationTriangleIcon className="w-8 h-8 text-rose-500" />
                         </div>
                         <h3 className="text-xl font-black text-white tracking-tight">EMERGENCY PROTOCOL</h3>
-                        <p className="text-sm text-gray-400">Record your GPS location with LoopOut and prepare a message containing your alert code and map pin. You choose when to text each trusted contact.</p>
+                        <p className="text-sm text-gray-400">For immediate danger, call 112. This button records your GPS location with LoopOut; it does not contact emergency services or text trusted contacts. You choose when to share the alert.</p>
+                        <a href="tel:112" className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/50 px-4 py-3 text-sm font-bold text-white"><Phone size={16} />Call emergency services · 112</a>
 
                         {(!currentUser?.contacts || currentUser.contacts.length === 0) && (
                             <div className="bg-rose-950/50 border border-rose-500/30 rounded-xl p-3 w-full text-left mt-2">
@@ -145,7 +167,8 @@ export default function EmergencySOS() {
                 <div role="status" className="absolute bottom-0 right-0 w-[min(22rem,calc(100vw-2rem))] max-h-[75vh] overflow-y-auto bg-rose-700 rounded-[2rem] p-5 shadow-2xl text-white">
                     <MapPinIcon className="w-10 h-10 text-white mb-3" />
                     <h3 className="text-xl font-black tracking-tight">ALERT RECORDED</h3>
-                    <p className="mt-1 text-sm text-rose-100">LoopOut saved your GPS location. Your trusted contacts have not been contacted automatically.</p>
+                    <p className="mt-1 text-sm text-rose-100">LoopOut saved your GPS location. No one has been contacted automatically. Call 112 for immediate danger or share this alert with a trusted contact below.</p>
+                    <a href="tel:112" className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-3 py-3 text-sm font-black text-rose-700"><Phone size={16} />Call emergency services · 112</a>
                     <div className="mt-4 rounded-xl border border-white/20 bg-black/15 p-3 text-left">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-rose-100">Panic alert code</p>
                         <p className="mt-1 font-mono text-lg font-black tracking-widest">{alertData?.alert?.code || 'Code unavailable'}</p>

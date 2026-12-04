@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
+import PropTypes from 'prop-types';
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { uploadFiles } from "../services/upload.service";
 import {
   HomeIcon,
-  BriefcaseIcon,
   UserGroupIcon,
   CalendarIcon,
   CameraIcon,
@@ -11,14 +11,7 @@ import {
   CheckCircleIcon,
   XMarkIcon,
   ArrowRightIcon,
-  CreditCardIcon,
-  DevicePhoneMobileIcon,
   BuildingLibraryIcon,
-  TruckIcon,
-  ScissorsIcon,
-  CakeIcon,
-  PhotoIcon,
-  AcademicCapIcon,
   MapPinIcon,
   PhoneIcon,
   UserIcon,
@@ -26,53 +19,24 @@ import {
   TagIcon,
   ShieldCheckIcon,
   ExclamationTriangleIcon,
-  KeyIcon,
-  HeartIcon,
-  BeakerIcon,
-  BookOpenIcon,
   ArrowLeftIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  StarIcon,
   HomeModernIcon,
-  BuildingOfficeIcon,
   MapIcon,
   CurrencyDollarIcon,
   InformationCircleIcon,
   PlusIcon,
-  MinusIcon,
-  QuestionMarkCircleIcon,
-  IdentificationIcon,
   ShieldExclamationIcon,
   CheckBadgeIcon,
 } from "@heroicons/react/24/outline";
-import { Sparkles, Users } from 'lucide-react';
-import Header from '../components/Header';
-import Footer from '../components/Footer';
+import { Sparkles } from 'lucide-react';
 import imageCompression from 'browser-image-compression';
-import MutualFriends from '../components/MutualFriends';
 import { motion, AnimatePresence } from "framer-motion";
 import { useSelector, useDispatch } from "react-redux";
 import { authenticatedFetch } from "../utils/authenticatedFetch";
 import { updateUserSuccess } from "../redux/user/userSlice";
 import { getServiceProviderVerificationStatus } from "../utils/offeringPermissions";
-
-const CustomHeartIcon = () => (
-  <svg 
-    xmlns="http://www.w3.org/2000/svg" 
-    fill="none" 
-    viewBox="0 0 24 24" 
-    stroke="currentColor" 
-    className="w-full h-full"
-  >
-    <path 
-      strokeLinecap="round" 
-      strokeLinejoin="round" 
-      strokeWidth="2" 
-      d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" 
-    />
-  </svg>
-);
 
 const PROFANITY_LIST = ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'dick', 'pussy', 'bastard', 'slut', 'whore', 'faggot', 'nigger', 'retard', 'dumbass', 'motherfucker', 'twat', 'idiot', 'stupid'];
 
@@ -99,6 +63,7 @@ const ProfanityWarning = ({ text }) => {
     </div>
   );
 };
+ProfanityWarning.propTypes = { text: PropTypes.string };
 
 // Professional Airbnb/Stripe-grade UI Components
 const SectionCard = ({ title, subtitle, children, className = "" }) => (
@@ -115,6 +80,12 @@ const SectionCard = ({ title, subtitle, children, className = "" }) => (
     {children}
   </motion.div>
 );
+SectionCard.propTypes = {
+  title: PropTypes.string.isRequired,
+  subtitle: PropTypes.string,
+  children: PropTypes.node,
+  className: PropTypes.string,
+};
 
 const FormInput = ({ label, icon: Icon, type = "text", id, value, onChange, placeholder, required = false, className = "", rows = 4, helpText = "", children = null, showCurrency = true, min, max }) => (
   <div className={`group/form ${className}`}>
@@ -188,6 +159,23 @@ const FormInput = ({ label, icon: Icon, type = "text", id, value, onChange, plac
     {helpText && <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400 ml-1">{helpText}</p>}
   </div>
 );
+FormInput.propTypes = {
+  label: PropTypes.string,
+  icon: PropTypes.elementType,
+  type: PropTypes.string,
+  id: PropTypes.string,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  onChange: PropTypes.func,
+  placeholder: PropTypes.string,
+  required: PropTypes.bool,
+  className: PropTypes.string,
+  rows: PropTypes.number,
+  helpText: PropTypes.string,
+  children: PropTypes.node,
+  showCurrency: PropTypes.bool,
+  min: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  max: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+};
 
 const CategoryCard = ({ id, emoji, label, description, selected, onSelect }) => (
   <div
@@ -223,6 +211,14 @@ const CategoryCard = ({ id, emoji, label, description, selected, onSelect }) => 
     </div>
   </div>
 );
+CategoryCard.propTypes = {
+  id: PropTypes.string.isRequired,
+  emoji: PropTypes.node,
+  label: PropTypes.string.isRequired,
+  description: PropTypes.string,
+  selected: PropTypes.bool,
+  onSelect: PropTypes.func.isRequired,
+};
 
 const TypeCard = ({ id, label, icon: Icon, emoji, selected, onSelect, compact = false }) => (
   <div
@@ -251,6 +247,15 @@ const TypeCard = ({ id, label, icon: Icon, emoji, selected, onSelect, compact = 
     )}
   </div>
 );
+TypeCard.propTypes = {
+  id: PropTypes.string.isRequired,
+  label: PropTypes.string.isRequired,
+  icon: PropTypes.elementType,
+  emoji: PropTypes.node,
+  selected: PropTypes.bool,
+  onSelect: PropTypes.func.isRequired,
+  compact: PropTypes.bool,
+};
 
 const AmenityCard = ({ id, label, emoji, checked, onChange }) => (
   <label className={`
@@ -281,8 +286,15 @@ const AmenityCard = ({ id, label, emoji, checked, onChange }) => (
     )}
   </label>
 );
+AmenityCard.propTypes = {
+  id: PropTypes.string.isRequired,
+  label: PropTypes.string.isRequired,
+  emoji: PropTypes.node,
+  checked: PropTypes.bool,
+  onChange: PropTypes.func.isRequired,
+};
 
-const MediaUploadArea = ({ type = 'image', onChange, onSubmit, filesCount, maxFiles = 20, label, uploading, uploadProgress }) => (
+const MediaUploadArea = ({ type = 'image', onChange, onSubmit, filesCount, label, uploading, uploadProgress }) => (
   <div className="space-y-4">
     <div className="flex flex-col gap-4">
       <input
@@ -347,6 +359,15 @@ const MediaUploadArea = ({ type = 'image', onChange, onSubmit, filesCount, maxFi
     </div>
   </div>
 );
+MediaUploadArea.propTypes = {
+  type: PropTypes.string,
+  onChange: PropTypes.func.isRequired,
+  onSubmit: PropTypes.func.isRequired,
+  filesCount: PropTypes.number,
+  label: PropTypes.string,
+  uploading: PropTypes.bool,
+  uploadProgress: PropTypes.number,
+};
 
 const getVisibleSteps = (category, type) => {
   const allSteps = [
@@ -419,6 +440,12 @@ const getPhaseMeta = (phase) => {
     phase: 3,
     label: 'Finish & Publish',
   };
+};
+
+const StepProgressPropTypes = {
+  currentStep: PropTypes.number.isRequired,
+  category: PropTypes.string,
+  type: PropTypes.string,
 };
 
 const StepProgress = ({ currentStep, category, type }) => {
@@ -494,14 +521,20 @@ const StepProgress = ({ currentStep, category, type }) => {
     </div>
   );
 };
+StepProgress.propTypes = StepProgressPropTypes;
 
 export default function CreateListing() {
   const { currentUser } = useSelector((state) => state.user);
+  const currentUserRef = useRef(currentUser);
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const helperTypesScrollerRef = useRef(null);
   const sellingTypesScrollerRef = useRef(null);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
 
   useEffect(() => {
     const className = 'create-listing-scrollbars-hidden';
@@ -515,16 +548,16 @@ export default function CreateListing() {
 
   // Verification state for service providers / helpers
   const [verificationStatus, setVerificationStatus] = useState(() => getServiceProviderVerificationStatus(currentUser));
-  const [checkingVerification, setCheckingVerification] = useState(false);
+  const [, setCheckingVerification] = useState(false);
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   
   // Scroll state
-  const [isScrolled, setIsScrolled] = useState(false);
+  const [, setIsScrolled] = useState(false);
   
   // Multi-step form state
   const [currentStep, setCurrentStep] = useState(1);
   const [fadeIn, setFadeIn] = useState(true);
-  const [direction, setDirection] = useState('next');
+  const [, setDirection] = useState('next');
   
   // Listing type selection
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -540,10 +573,9 @@ export default function CreateListing() {
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [performerUploading, setPerformerUploading] = useState(false);
-  const [performerFile, setPerformerFile] = useState(null);
   const [serviceUploading, setServiceUploading] = useState(false);
-  const [postLimitReached, setPostLimitReached] = useState(false);
-  const [paymentRequired, setPaymentRequired] = useState(false);
+  const [, setPostLimitReached] = useState(false);
+  const [, setPaymentRequired] = useState(false);
   const [newListingId, setNewListingId] = useState(null);
   const [promotionSteps, setPromotionSteps] = useState(0);
   const [promotionPackage, setPromotionPackage] = useState('');
@@ -724,7 +756,7 @@ export default function CreateListing() {
 
   const [foundHost, setFoundHost] = useState(null);
   const [mutualConnections, setMutualConnections] = useState([]);
-  const [checkingPhone, setCheckingPhone] = useState(false);
+  const [, setCheckingPhone] = useState(false);
   const stepRef = useRef(null);
 
   // Handle scroll effect for header
@@ -827,14 +859,15 @@ export default function CreateListing() {
 
   // Live verification compliance check for service providers and helpers
   useEffect(() => {
-    if (currentUser?._id && currentUser?.offeringType === 'services') {
+    const user = currentUserRef.current;
+    if (user?._id && user?.offeringType === 'services') {
       const fetchVerificationStatus = async () => {
         try {
           setCheckingVerification(true);
           const res = await fetch('/api/verification/status', {
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${localStorage.getItem('token') || localStorage.getItem('access_token') || currentUser.token || ''}`
+              'Authorization': `Bearer ${localStorage.getItem('token') || localStorage.getItem('access_token') || user.token || ''}`
             },
             credentials: 'include'
           });
@@ -853,13 +886,13 @@ export default function CreateListing() {
             setVerificationStatus(status);
             if (data.idDocumentUrl || data.liveSelfieUrl || data.avatar) {
               dispatch(updateUserSuccess({
-                ...currentUser,
-                idDocumentUrl: data.idDocumentUrl || currentUser.idDocumentUrl,
-                liveSelfieUrl: data.liveSelfieUrl || currentUser.liveSelfieUrl,
-                avatar: data.avatar || currentUser.avatar,
-                kycStatus: data.kycStatus || currentUser.kycStatus,
-                kycReviewNote: data.kycReviewNote || currentUser.kycReviewNote,
-                isVerified: data.isVerified !== undefined ? data.isVerified : currentUser.isVerified
+                ...user,
+                idDocumentUrl: data.idDocumentUrl || user.idDocumentUrl,
+                liveSelfieUrl: data.liveSelfieUrl || user.liveSelfieUrl,
+                avatar: data.avatar || user.avatar,
+                kycStatus: data.kycStatus || user.kycStatus,
+                kycReviewNote: data.kycReviewNote || user.kycReviewNote,
+                isVerified: data.isVerified !== undefined ? data.isVerified : user.isVerified
               }));
             }
           }
@@ -871,26 +904,27 @@ export default function CreateListing() {
       };
       fetchVerificationStatus();
     }
-  }, [currentUser?._id, currentUser?.offeringType]);
+  }, [currentUser?._id, currentUser?.offeringType, dispatch]);
 
   // Check post limit
   useEffect(() => {
     setLoading(true);
     const timer = setTimeout(() => {
       const fetchPostCount = async () => {
-        if (!currentUser) {
+        const user = currentUserRef.current;
+        if (!user) {
           setLoading(false);
           return;
         }
 
         try {
-          const userId = currentUser._id || currentUser.id;
+          const userId = user._id || user.id;
           if (!userId) {
             setLoading(false);
             return;
           }
 
-          const token = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser.token || currentUser.access_token || '';
+          const token = localStorage.getItem('access_token') || localStorage.getItem('token') || user.token || user.access_token || '';
           const headers = {
             'Content-Type': 'application/json',
             ...(token ? { 'Authorization': `Bearer ${token}` } : {})
@@ -971,7 +1005,7 @@ export default function CreateListing() {
               setFoundHost(data);
               
               // If found, also fetch mutual connections for current user with this found host
-              if (currentUser && currentUser._id !== data._id) {
+              if (currentUserRef.current && currentUserRef.current._id !== data._id) {
                  const mutualRes = await fetch(`/api/user/mutual/${data._id}`, {
                    headers: { 
                      'Authorization': `Bearer ${localStorage.getItem('access_token')}`
@@ -1016,10 +1050,10 @@ export default function CreateListing() {
       return;
     }
 
-    if (currentStep === 1 && (currentUser?.offeringType === 'services' || selectedCategory === 'experiences' || selectedCategory === 'online')) {
+    if (currentStep === 1 && (currentUser?.offeringType === 'services' || selectedCategory === 'property' || selectedCategory === 'experiences' || selectedCategory === 'online')) {
       if (!verificationStatus.isCompliant) {
         setShowVerificationModal(true);
-        setError(`Identity verification required: As a service provider or helper, you must submit your ${verificationStatus.missing.join(', ')} before continuing.`);
+        setError(`Identity verification required: ${selectedCategory === 'property' ? 'Hosts' : 'Service providers'} must submit their ${verificationStatus.missing.join(', ')} before continuing.`);
         return;
       }
     }
@@ -1287,41 +1321,6 @@ export default function CreateListing() {
     return adultKeywords.some(keyword => lowerFilename.includes(keyword));
   };
 
-  const detectInsultsClient = (data) => {
-    const offensiveWords = [
-      'bastard', 'fuck', 'asshole', 'bitch', 'idiot', 'stupid', 'jerk',
-      'cunt', 'dick', 'pussy', 'shit', 'motherfucker', 'whore', 'slut',
-      'nigger', 'faggot', 'retard', 'bastards', 'fucking', 'assholes',
-      'bitches', 'idiots', 'stupids', 'jerks', 'cunts', 'dicks', 'pussies',
-      'shits', 'motherfuckers', 'whores', 'sluts', 'niggers', 'faggots', 'retards'
-    ];
-    const obfuscatedPatterns = [
-      /f[u*x@1k]/i,
-      /a[s*$5]{2}h[o*0]l[e*]/i,
-      /b[i*1]tch/i,
-      /d[i*1]ck/i,
-      /p[u*y]{2}y/i,
-      /sh[i*1]t/i,
-      /c[u*]nt/i,
-      /m[o*]th[e*]rf[u*]ck[e*]r/i
-    ];
-
-    const fields = [data.name, data.description, data.rules, data.near, data.address, data.host];
-    for (const val of fields) {
-      if (val && typeof val === 'string') {
-        const lowerVal = val.toLowerCase();
-        for (const word of offensiveWords) {
-          const regex = new RegExp(`\\b${word}\\b`, 'i');
-          if (regex.test(lowerVal)) return true;
-        }
-        for (const pattern of obfuscatedPatterns) {
-          if (pattern.test(lowerVal)) return true;
-        }
-      }
-    }
-    return false;
-  };
-
   const compressImage = async (file) => {
     // Preserve vector and animated formats without lossy re-encoding
     if (file.type === 'image/svg+xml' || file.type === 'image/gif' || file.name.match(/\.(svg|gif)$/i)) {
@@ -1585,25 +1584,6 @@ export default function CreateListing() {
     }
   };
 
-  const handleAddService = () => {
-    setListingForm({
-      ...listingForm,
-      serviceList: [...listingForm.serviceList, { name: "", price: "" }]
-    });
-  };
-
-  const handleRemoveService = (index) => {
-    const newList = [...listingForm.serviceList];
-    newList.splice(index, 1);
-    setListingForm({ ...listingForm, serviceList: newList });
-  };
-
-  const handleServiceChange = (index, field, value) => {
-    const newList = [...listingForm.serviceList];
-    newList[index][field] = value;
-    setListingForm({ ...listingForm, serviceList: newList });
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     
@@ -1611,10 +1591,10 @@ export default function CreateListing() {
       return setError("As a service provider, you can only create Services or Helper listings.");
     }
 
-    if (currentUser?.offeringType === 'services' || selectedCategory === 'experiences' || selectedCategory === 'online') {
+    if (currentUser?.offeringType === 'services' || selectedCategory === 'property' || selectedCategory === 'experiences' || selectedCategory === 'online') {
       if (!verificationStatus.isCompliant) {
         setShowVerificationModal(true);
-        return setError(`Identity verification required: As a service provider or helper, you must submit your ${verificationStatus.missing.join(', ')} before publishing.`);
+        return setError(`Identity verification required: ${selectedCategory === 'property' ? 'Hosts' : 'Service providers'} must submit their ${verificationStatus.missing.join(', ')} before publishing.`);
       }
     }
 
@@ -2028,29 +2008,6 @@ export default function CreateListing() {
     form.submit();
   };
 
-  const handlePayment = async () => {
-    try {
-      const res = await fetch("/api/payment", {
-        method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${localStorage.getItem('access_token')}`
-        },
-        credentials: 'include',
-        body: JSON.stringify({}),
-      });
-      const data = await res.json();
-      if (data.success) {
-        redirectToPayFast(data.payfast);
-      } else {
-        setError("Payment failed. Please try again.");
-      }
-    } catch (err) {
-      setError("Payment error. Please try again later.");
-      console.error("Payment error:", err);
-    }
-  };
-
   const handlePromoteListing = async () => {
     try {
       const res = await fetch("/api/promotion/payment", {
@@ -2100,11 +2057,6 @@ export default function CreateListing() {
   const visibleSteps = getVisibleSteps(selectedCategory, selectedType);
   const currStepIdx = Math.max(0, visibleSteps.findIndex(s => s.id === currentStep));
   const isLastStep = currStepIdx === visibleSteps.length - 1;
-  const nextStepObj = currStepIdx < visibleSteps.length - 1 ? visibleSteps[currStepIdx + 1] : null;
-  const nextPhase = nextStepObj ? getCurrentPhase(nextStepObj.id) : 3;
-  const isPhaseTransition = nextStepObj && nextPhase > currentPhase;
-  const nextPhaseMeta = getPhaseMeta(nextPhase, selectedCategory);
-
   return (
     <div className="min-h-screen relative overflow-x-hidden bg-gray-50/70 dark:bg-gray-950 pb-[70px] md:pb-8">
       {/* Sleek Modern Header */}
@@ -2157,7 +2109,7 @@ export default function CreateListing() {
               <SectionCard title="Choose your listing path" subtitle="Select one option to start. You can review every detail before publishing.">
                 <div className="space-y-5">
                   {/* Service Provider Verification Alert Banner */}
-                  {(currentUser?.offeringType === 'services' || selectedCategory === 'experiences' || selectedCategory === 'online') && !verificationStatus.isCompliant && (
+                  {(currentUser?.offeringType === 'services' || selectedCategory === 'property' || selectedCategory === 'experiences' || selectedCategory === 'online') && !verificationStatus.isCompliant && (
                     <div className="rounded-[1.75rem] border-2 border-amber-300 bg-gradient-to-br from-amber-50 via-orange-50/50 to-white p-5 sm:p-6 shadow-sm dark:border-amber-700/60 dark:from-amber-950/40 dark:via-gray-900 dark:to-gray-900">
                       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-amber-200/60 dark:border-amber-800/40">
                         <div className="flex items-center gap-3">
@@ -2170,7 +2122,7 @@ export default function CreateListing() {
                               {verificationStatus.kycStatus === 'pending' ? 'Identity Review Pending' : verificationStatus.kycStatus === 'rejected' ? 'Identity Review Needs Changes' : 'Verification Required to Post'}
                             </div>
                             <h4 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                              Complete your Provider Credentials
+                              {selectedCategory === 'property' ? 'Verify your host identity' : 'Complete your Provider Credentials'}
                             </h4>
                           </div>
                         </div>
@@ -4024,7 +3976,6 @@ export default function CreateListing() {
                       onChange={(e) => setVideoFile(e.target.files[0])}
                       onSubmit={handleVideoUpload}
                       filesCount={videoFile ? 1 : 0}
-                      maxFiles={1}
                       uploading={uploading}
                       uploadProgress={uploadProgress}
                     />

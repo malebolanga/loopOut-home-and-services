@@ -19,10 +19,30 @@ export const requireOfferingType = (...allowedTypes) => async (req, res, next) =
       return next();
     }
 
-    // Accounts created before offering roles were added keep their existing access.
-    if (!user.offeringType) return next();
-    if (user.offeringType === 'viewer' || !allowedTypes.includes(user.offeringType)) {
+    // Accounts created before offering roles were added keep their existing access,
+    // but still have to meet the trust checks for the listing type they publish.
+    if (user.offeringType && (user.offeringType === 'viewer' || !allowedTypes.includes(user.offeringType))) {
       return res.status(403).json({ success: false, message: 'Your account is set up for browsing, booking, and requests. Choose a matching provider account to publish.' });
+    }
+
+    if (allowedTypes.includes('property')) {
+      const hasIdDocument = Boolean(user.idDocumentUrl && user.idDocumentUrl.trim() !== '');
+      const hasFaceScan = Boolean(user.liveSelfieUrl?.trim() || user.faceData?.imageUrl?.trim());
+      const isDefaultAvatar = !user.avatar || user.avatar.includes('blank-profile-picture') || user.avatar.trim() === '';
+      const hasProfilePicture = !isDefaultAvatar;
+      const identityReviewed = user.kycStatus === 'verified';
+      if (!hasIdDocument || !hasFaceScan || !hasProfilePicture || !identityReviewed) {
+        const missing = [];
+        if (!hasIdDocument) missing.push('ID document or passport');
+        if (!hasFaceScan) missing.push('live selfie');
+        if (!hasProfilePicture) missing.push('profile picture');
+        if (!identityReviewed) missing.push(user.kycStatus === 'rejected' ? 'resubmitted identity documents for review' : 'administrator identity approval');
+        return res.status(403).json({
+          success: false,
+          requiresVerification: true,
+          message: `Hosts must complete identity review before publishing a property listing. Please complete: ${missing.join(', ')}.`,
+        });
+      }
     }
 
     // Service providers & helpers must have submitted documents, completed face scan, and uploaded a profile picture

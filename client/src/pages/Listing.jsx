@@ -22,7 +22,7 @@ import { authenticatedFetch } from '../utils/authenticatedFetch';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
 import ListingDetailShell from '../components/ListingDetailShell';
 import ListingWeatherForecast from '../components/ListingWeatherForecast';
-import { formatListingTitle, getPropertyRatePeriod } from '../utils/listingDisplay';
+import { formatListingTitle, getPropertyRatePeriod, isDirectPayAccommodation } from '../utils/listingDisplay';
 
 
 import { HomeIcon, HeartIcon, ShareIcon, StarIcon, MapPinIcon, XMarkIcon, ChevronLeftIcon, ChevronRightIcon, CheckCircleIcon, PhoneIcon, EnvelopeIcon, ChatBubbleLeftRightIcon, FlagIcon, UserIcon, CameraIcon, Squares2X2Icon, ArrowLeftIcon, PhotoIcon, UserGroupIcon, CalendarIcon, CalendarDaysIcon, ClockIcon, HomeModernIcon, TagIcon, ArrowPathIcon, TicketIcon, BanknotesIcon } from '@heroicons/react/24/outline';
@@ -1377,6 +1377,7 @@ export default function Listing() {
   const isRent = pricePeriod === 'month';
   const showCalendar = isDailyStay || isHourlyRoom;
   const isSaleOrRent = isRent;
+  const isDirectAccommodation = isDirectPayAccommodation(listing);
 
   // Calculate prices
   const hasOfferPrice = !isRent && listing.offer && Number(listing.discountPrice) > 0 && Number(listing.discountPrice) < Number(listing.regularPrice);
@@ -1905,12 +1906,13 @@ export default function Listing() {
                     <BanknotesIcon className="w-7 h-7 text-green-600 dark:text-emerald-400" />
                   </div>
                   <div>
-                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 dark:text-white tracking-tight">Monthly Payment Schedule</h2>
-                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mt-0.5">Accepted payment windows</p>
+                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 dark:text-white tracking-tight">Rent and Deposit Terms</h2>
+                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mt-0.5">Agree payment dates directly with the host</p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <p className="text-sm text-gray-600 dark:text-gray-400">LoopOut does not collect rent or set payment dates. Meet the host, review the property, and agree on rent, deposit, lease, and payment schedule together.</p>
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Window 1: 15th – 17th */}
                   <div className="flex items-center justify-between p-5 rounded-3xl border border-green-100 dark:border-emerald-900/50 bg-green-50/40 dark:bg-emerald-950/30 shadow-sm">
                     <div className="flex items-center gap-4">
@@ -1918,13 +1920,13 @@ export default function Listing() {
                         💳
                       </div>
                       <div>
-                        <span className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Payment Window 1</span>
-                        <span className="text-lg font-bold text-gray-900 dark:text-white mt-0.5 block">15th – 17th</span>
-                        <span className="text-sm text-gray-600 dark:text-gray-300">of every month</span>
+                        <span className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Discuss with host</span>
+                        <span className="text-lg font-bold text-gray-900 dark:text-white mt-0.5 block">Rent due date</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300">Agree before signing</span>
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="text-xs font-bold text-green-700 dark:text-emerald-300 uppercase tracking-wide bg-green-100 dark:bg-emerald-900/60 px-3 py-1 rounded-full">Window 1</span>
+                      <span className="text-xs font-bold text-green-700 dark:text-emerald-300 uppercase tracking-wide bg-green-100 dark:bg-emerald-900/60 px-3 py-1 rounded-full">Direct</span>
                     </div>
                   </div>
 
@@ -1935,13 +1937,13 @@ export default function Listing() {
                         💳
                       </div>
                       <div>
-                        <span className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Payment Window 2</span>
-                        <span className="text-lg font-bold text-gray-900 dark:text-white mt-0.5 block">30th – 5th</span>
-                        <span className="text-sm text-gray-600 dark:text-gray-300">end of month to 5th</span>
+                        <span className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Discuss with host</span>
+                        <span className="text-lg font-bold text-gray-900 dark:text-white mt-0.5 block">Deposit amount</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300">Confirm terms in writing</span>
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="text-xs font-bold text-green-700 dark:text-emerald-300 uppercase tracking-wide bg-green-100 dark:bg-emerald-900/60 px-3 py-1 rounded-full">Window 2</span>
+                      <span className="text-xs font-bold text-green-700 dark:text-emerald-300 uppercase tracking-wide bg-green-100 dark:bg-emerald-900/60 px-3 py-1 rounded-full">Direct</span>
                     </div>
                   </div>
                 </div>
@@ -2234,11 +2236,11 @@ export default function Listing() {
                       <>
                         <p className="flex items-center gap-2">
                           <BanknotesIcon className="w-5 h-5 text-green-500 flex-shrink-0" />
-                          Pay between 15th – 17th
+                          Agree rent due date and deposit directly with the host
                         </p>
                         <p className="flex items-center gap-2">
                           <BanknotesIcon className="w-5 h-5 text-green-500 flex-shrink-0" />
-                          Pay between 30th – 5th
+                          Agree payment method directly with the host
                         </p>
                         {listing.rules ? (
                           listing.rules.split('\n').slice(0, 2).map((rule, i) => (
@@ -2348,14 +2350,14 @@ export default function Listing() {
                         </p>
                       )}
                       <div className="pt-2 border-t border-gray-200 dark:border-gray-700 space-y-1.5">
-                        <p className="font-semibold text-gray-600 dark:text-gray-400 text-xs uppercase tracking-wide">Payment Windows</p>
+                        <p className="font-semibold text-gray-600 dark:text-gray-400 text-xs uppercase tracking-wide">Direct payment</p>
                         <p className="flex items-center gap-2 text-green-700 dark:text-emerald-400 font-semibold">
                           <BanknotesIcon className="w-5 h-5" />
-                          15th – 17th of every month
+                          Agree rent due dates, deposit, and payment method with the host.
                         </p>
                         <p className="flex items-center gap-2 text-green-700 dark:text-emerald-400 font-semibold">
                           <BanknotesIcon className="w-5 h-5" />
-                          30th – 5th (end of month)
+                          LoopOut does not collect rent.
                         </p>
                       </div>
                     </>
@@ -2399,16 +2401,16 @@ export default function Listing() {
                 >
                   {isSaleOrRent ? 'Contact host' : 'Reserve'}
                 </button>
-                <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">You won’t be charged yet</p>
+                <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">{isDirectAccommodation ? 'Payment is arranged directly with the host after you meet and agree on terms.' : 'You won’t be charged yet'}</p>
 
-                <button
+                {!isDirectAccommodation && <button
                   onClick={handleEscrowCheckout}
                   disabled={isContacting}
                   className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-3 text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100 transition-colors hover:bg-slate-50 dark:hover:bg-gray-700 disabled:opacity-60"
                 >
                   <FaShieldAlt className="text-xl text-indigo-600 dark:text-indigo-400" />
                   {isContacting ? 'Starting checkout...' : `Pay R${escrowUnitTotal.toLocaleString('en-ZA')} via escrow`}
-                </button>
+                </button>}
 
 
                 <p className="text-center text-gray-500 dark:text-gray-400 text-sm mt-2">

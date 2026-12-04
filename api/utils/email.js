@@ -13,7 +13,7 @@ dotenv.config();
 /**
  * Send an email using SMTP (e.g. Gmail, SendGrid, etc.)
  */
-export const sendEmail = async (to, subject, text, html) => {
+export const sendEmail = async (to, subject, text, html, options = {}) => {
   try {
     if (process.env.NODE_ENV === 'test') {
       return { success: true, simulated: true };
@@ -63,6 +63,7 @@ export const sendEmail = async (to, subject, text, html) => {
         info = await transporter.sendMail({
           from: `"LoopOut Support" <${emailUser}>`,
           to,
+          ...(options.replyTo ? { replyTo: options.replyTo } : {}),
           subject,
           text,
           html: html || text,

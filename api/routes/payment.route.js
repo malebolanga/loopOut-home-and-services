@@ -75,6 +75,14 @@ router.post('/escrow', verifyToken, async (req, res) => {
     }
     if (!item) return res.status(404).json({ success: false, message: 'Item not found.' });
 
+    if (itemType === 'listing' && (
+      item.listingType === 'property'
+      || ['rent', 'rent-short', 'rent-long', 'apartment', 'over', 'hotel', 'land', 'resort'].includes(String(item.type || '').toLowerCase())
+      || ['night', 'month'].includes(String(item.pricePeriod || '').toLowerCase())
+    )) {
+      return res.status(400).json({ success: false, message: 'Accommodation payments are arranged directly between the guest and host.' });
+    }
+
     const providerId = item.userRef || item.creator;
     const basePrice = Number(item.regularPrice ?? item.price);
     const hasOffer = itemType === 'listing' && item.offer && Number(item.discountPrice) > 0 && Number(item.discountPrice) < basePrice;
@@ -142,13 +150,18 @@ router.post('/itn', async (req, res) => {
 
         // Find existing booking or create one
         let booking = await Booking.findOne({ 
-          $or: [{ listing: intent.itemId }, { helper: intent.itemId }, { service: intent.itemId }],
+          $or: [{ listing: intent.itemId }, { helper: intent.itemId }, { service: intent.itemId }, { event: intent.itemId }],
           user: intent.purchaserId,
           status: 'pending'
         }).sort({ createdAt: -1 });
 
         if (booking) {
           booking.status = 'confirmed';
+          booking.paymentMethod = 'PayFast Escrow';
+          booking.paymentStatus = 'Paid into LoopOut Escrow';
+          booking.paymentConfirmedBy = 'PayFast ITN verified';
+          booking.paymentFailureReason = '';
+          booking.lastPaymentAttemptAt = new Date();
           await booking.save();
         }
 
@@ -196,6 +209,8 @@ router.post('/itn', async (req, res) => {
         }
 
         shuttleBooking.status = 'paid';
+        shuttleBooking.paymentStatus = 'paid';
+        shuttleBooking.paymentFailureReason = '';
         shuttleBooking.paidAt = new Date();
         shuttleBooking.paymentMethod = 'PayFast Card / Instant EFT';
         await shuttleBooking.save();
@@ -222,6 +237,66 @@ router.post('/itn', async (req, res) => {
           shuttleId: String(shuttleBooking.shuttleRef?._id || shuttleBooking.shuttleRef),
           status: 'paid',
         });
+      }
+    } else if (['FAILED', 'CANCELLED'].includes(String(itnData.payment_status || '').toUpperCase())) {
+      const paymentId = String(itnData.m_payment_id || '');
+      const paymentOutcome = String(itnData.payment_status).toUpperCase();
+      const reason = paymentOutcome === 'CANCELLED'
+        ? 'Payment was cancelled before completion. You can retry checkout or pay the provider directly.'
+        : 'Online payment failed at checkout. Retry payment or switch to direct payment.';
+
+      if (paymentId.startsWith('escrow-')) {
+        const intentId = paymentId.slice('escrow-'.length);
+        const intent = await PaymentIntent.findById(intentId);
+        if (intent && intent.status !== 'paid') {
+          intent.status = paymentOutcome === 'CANCELLED' ? 'cancelled' : 'failed';
+          intent.failureReason = reason;
+          await intent.save();
+
+          const booking = await Booking.findOne({
+            $or: [{ listing: intent.itemId }, { helper: intent.itemId }, { service: intent.itemId }, { event: intent.itemId }],
+            user: intent.purchaserId,
+            status: { $in: ['pending', 'confirmed'] },
+          }).sort({ createdAt: -1 });
+
+          if (booking) {
+            booking.paymentStatus = 'Payment failed — action needed';
+            booking.paymentFailureReason = reason;
+            booking.lastPaymentAttemptAt = new Date();
+            await booking.save();
+          }
+
+          await Notification.create({
+            userId: intent.purchaserId,
+            type: 'booking',
+            title: 'Payment not completed — retry or recover',
+            message: `${reason} Open Upcoming Bookings to recover or arrange payment directly.`,
+            data: { bookingId: booking?._id, paymentIntentId: intent._id, link: '/upcoming-bookings', status: intent.status },
+          }).catch(() => {});
+        }
+      } else if (paymentId.startsWith('shuttle-')) {
+        const shuttleBookingId = paymentId.slice('shuttle-'.length);
+        const shuttleBooking = await ShuttleBooking.findById(shuttleBookingId);
+        if (shuttleBooking && shuttleBooking.status !== 'paid') {
+          shuttleBooking.paymentStatus = paymentOutcome === 'CANCELLED' ? 'cancelled' : 'failed';
+          shuttleBooking.paymentFailureReason = reason;
+          await shuttleBooking.save();
+
+          await Notification.create({
+            userId: shuttleBooking.passengerRef,
+            type: 'shuttle',
+            title: 'Shuttle payment not completed',
+            message: `${reason} Your seat remains held until your payment deadline.`,
+            data: { bookingId: shuttleBooking._id, ticketCode: shuttleBooking.ticketCode, route: '/shuttles?tab=my-tickets' },
+          }).catch(() => {});
+
+          emitUserShuttleEvent([shuttleBooking.passengerRef, shuttleBooking.driverRef], 'booking:updated', {
+            bookingId: String(shuttleBooking._id),
+            shuttleId: String(shuttleBooking.shuttleRef),
+            status: shuttleBooking.status,
+            paymentStatus: shuttleBooking.paymentStatus,
+          });
+        }
       }
     }
 

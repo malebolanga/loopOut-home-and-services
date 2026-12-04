@@ -1033,10 +1033,10 @@ const ShuttlePage = () => {
             {loading ? <p className="text-sm text-slate-600 dark:text-slate-300">Loading available transport…</p>
               : error ? <><p className="text-sm font-medium text-rose-700 dark:text-rose-300">{error}</p><button type="button" onClick={fetchShuttles} className="mt-2 text-xs font-bold text-teal-700 underline dark:text-teal-300">Try again</button></>
                 : hasActiveRouteSearch && matchedShuttles.length === 0
-                  ? <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No shuttle available for this route.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">No live drivers matched {originFilter && destFilter ? `${originFilter} → ${destFilter}` : originFilter || destFilter || searchTerm}.</p><div className="mt-3 flex flex-wrap items-center justify-center gap-2"><button type="button" onClick={handleClearRouteSearch} className="rounded-full bg-teal-700 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-teal-800">Show all vehicles</button><button type="button" onClick={() => setShowSearchModal(true)} className="rounded-full border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Search another route</button></div></>
+                  ? <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No live shuttle matches this route right now.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">No active drivers matched {originFilter && destFilter ? `${originFilter} → ${destFilter}` : originFilter || destFilter || searchTerm}. Coverage changes as drivers come online.</p><div className="mt-3 flex flex-wrap items-center justify-center gap-2"><button type="button" onClick={handleClearRouteSearch} className="rounded-full bg-teal-700 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-teal-800">Show all vehicles</button><button type="button" onClick={() => setShowSearchModal(true)} className="rounded-full border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Search another route</button></div></>
                 : selectedMapVehicleType === 'moving'
                   ? <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No approved moving vehicles within 300 km.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Allow location access and make sure your phone GPS is on, or check again later.</p></>
-                  : <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No shuttle available right now.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Only active online drivers with an upcoming departure appear here.</p><div className="mt-3 flex flex-wrap items-center justify-center gap-2"><button type="button" onClick={() => setShowSearchModal(true)} className="rounded-full border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Search routes</button>{canOfferTransport && <button type="button" onClick={() => { setProviderIntent('shuttle'); setShowDriverVerificationGate(true); }} className="rounded-full bg-amber-400 px-3 py-2 text-xs font-bold text-gray-950 transition hover:bg-amber-300">Add a shuttle route</button>}</div></>}
+                  : <><p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No live shuttles on the map right now.</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Only active drivers with an upcoming departure appear here. Local coverage depends on which drivers are online.</p><div className="mt-3 flex flex-wrap items-center justify-center gap-2"><button type="button" onClick={() => setShowSearchModal(true)} className="rounded-full border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Search routes</button>{canOfferTransport && <button type="button" onClick={() => { setProviderIntent('shuttle'); setShowDriverVerificationGate(true); }} className="rounded-full bg-amber-400 px-3 py-2 text-xs font-bold text-gray-950 transition hover:bg-amber-300">Add a shuttle route</button>}</div></>}
           </div>
         </div>}
         {/* ── 2km Trip Proximity Alert Banner ── */}
@@ -1208,7 +1208,7 @@ const ShuttlePage = () => {
             <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-800/40 flex items-center justify-between">
               <div className="flex items-center gap-2 font-bold text-sm text-gray-900 dark:text-gray-100">
                 <Search className="w-4 h-4 text-teal-600" />
-                <span>Search Shuttle Routes</span>
+                <span>Find a shuttle route</span>
               </div>
               <button
                 type="button"
@@ -1300,12 +1300,15 @@ const ShuttlePage = () => {
               </div>
 
               {/* Submit */}
-              <div className="pt-2">
+              <p className="text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
+                Check the seat fare and departure details before you request a seat. A live pickup ETA appears when the driver is sharing GPS.
+              </p>
+              <div className="pt-1">
                 <button
                   type="submit"
                   className="w-full py-3 px-5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm shadow-md transition"
                 >
-                  Filter Map Vehicles
+                  Show matching routes
                 </button>
               </div>
             </form>

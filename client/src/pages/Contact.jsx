@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { resolveApiUrl } from '../utils/apiBaseUrl';
 
 export default function ContactPage() {
   const [formData, setFormData] = useState({
@@ -8,6 +9,8 @@ export default function ContactPage() {
   });
 
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   // Handle input change
   const handleChange = (e) => {
@@ -16,17 +19,25 @@ export default function ContactPage() {
   };
 
   // Handle form submission
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-
-    // Placeholder for form submission logic
-    console.log('Form submitted:', formData);
-
-    // Reset form and show confirmation
-    setSubmitted(true);
-    setFormData({ name: '', email: '', message: '' });
-
-    // Add API call here if needed to send data to a backend
+    setSubmitting(true);
+    setError('');
+    try {
+      const response = await fetch(resolveApiUrl('/api/contact'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'We could not send your message. Please try again.');
+      setSubmitted(true);
+      setFormData({ name: '', email: '', message: '' });
+    } catch (submitError) {
+      setError(submitError.message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -70,6 +81,7 @@ export default function ContactPage() {
             <>
               <h2 className="text-2xl font-semibold mb-4">Send Us a Message</h2>
               <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
                 {/* Name */}
                 <div>
                   <label htmlFor="name" className="block mb-1 font-medium">
@@ -82,7 +94,7 @@ export default function ContactPage() {
                     value={formData.name}
                     onChange={handleChange}
                     className="w-full p-3 border rounded-lg"
-                    required
+                    required maxLength={100}
                   />
                 </div>
 
@@ -98,7 +110,7 @@ export default function ContactPage() {
                     value={formData.email}
                     onChange={handleChange}
                     className="w-full p-3 border rounded-lg"
-                    required
+                    required maxLength={254}
                   />
                 </div>
 
@@ -113,16 +125,17 @@ export default function ContactPage() {
                     value={formData.message}
                     onChange={handleChange}
                     className="w-full p-3 border rounded-lg h-32 resize-none"
-                    required
+                    required minLength={10} maxLength={5000}
                   ></textarea>
                 </div>
 
                 {/* Submit Button */}
                 <button
                   type="submit"
-                  className="w-full bg-blue-500 text-white font-semibold py-3 rounded-lg hover:bg-blue-600 transition"
+                  disabled={submitting}
+                  className="w-full bg-blue-500 text-white font-semibold py-3 rounded-lg hover:bg-blue-600 transition disabled:cursor-wait disabled:opacity-60"
                 >
-                  Send Message
+                  {submitting ? 'Sending…' : 'Send Message'}
                 </button>
               </form>
             </>

@@ -424,6 +424,10 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {visibleBookings.map((booking) => {
           const shuttle = booking.shuttleRef || {};
+          const departureDate = shuttle.departureDate && Number.isFinite(new Date(shuttle.departureDate).getTime())
+            ? new Date(shuttle.departureDate).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+            : 'Date to be confirmed';
+          const departureLabel = shuttle.departureTime || (shuttle.leavesWhenFull !== false ? 'Leaves when full' : 'Time to be confirmed');
           const isPending = booking.status === 'pending_approval';
           const isApproved = booking.status === 'approved';
           const isPaymentReported = booking.status === 'payment_reported';
@@ -560,8 +564,8 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
 
                   <div className="flex items-center justify-between">
                     <span className="text-gray-500">Departure:</span>
-                    <span className="font-medium">
-                      {shuttle.leavesWhenFull !== false ? '⚡ Leaves When Full' : shuttle.departureTime}
+                    <span className="font-medium text-right">
+                      {departureDate} · {departureLabel}
                     </span>
                   </div>
 
@@ -690,9 +694,15 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
                             <p>Contact the driver directly at <a href={`tel:${shuttle.driverPhone}`} className="underline font-bold">{shuttle.driverPhone}</a> for banking details to pay R{booking.totalPrice}.</p>
                           </div>
                         )}
+                        {['failed', 'cancelled'].includes(booking.paymentStatus) && booking.paymentFailureReason && (
+                          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
+                            <p className="font-bold">Payment not completed</p>
+                            <p className="mt-0.5">{booking.paymentFailureReason}</p>
+                          </div>
+                        )}
                         <label className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-700 dark:border-gray-700 dark:bg-gray-800/70 dark:text-gray-200">
                           <input type="checkbox" checked={paymentTermsAcceptedFor === String(booking._id)} onChange={(event) => setPaymentTermsAcceptedFor(event.target.checked ? String(booking._id) : '')} className="mt-0.5" />
-                          <span><strong>Payment terms:</strong> Online payment is processed by PayFast. Your ticket activates only after payment confirmation. You may cancel before departure subject to the driver’s cancellation terms. Refunds are not automatic; request help from the driver or LoopOut support if the trip is cancelled or disputed.</span>
+                          <span><strong>Payment terms:</strong> Online payment is processed by PayFast. Your ticket activates only after payment confirmation. You may cancel before departure subject to the driver’s cancellation terms. Refunds are not automatic; <a href="/contact" className="underline font-semibold">contact LoopOut support</a> or the driver if the trip is cancelled or disputed.</span>
                         </label>
                         <button
                           type="button"

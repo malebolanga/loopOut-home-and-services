@@ -27,7 +27,7 @@ import { MdChildCare, MdDirectionsBus } from 'react-icons/md';
 import { pushPhoneNotification } from './PhoneNotificationManager';
 import useLocationCoords from '../hooks/useGeolocation';
 import { calculateDistance } from '../utils/locationUtils';
-import { formatListingTitle, getPropertyRatePeriod } from '../utils/listingDisplay';
+import { formatListingTitle, getPropertyRatePeriod, isDirectPayAccommodation } from '../utils/listingDisplay';
 
 
 
@@ -520,6 +520,7 @@ export default function ListingBookingSheet({
     specialRequests: '',
     viewingDate: '',
     viewingTime: '10:00',
+    moveInDate: '',
     leaseDuration: '12 Months',
   });
 
@@ -536,7 +537,7 @@ export default function ListingBookingSheet({
   const isDailyStay = ratePeriod === 'day' || ratePeriod === 'night';
   const selectedRoomType = listing?.roomTypes?.find(room => room.name === bookingDetails.selectedUnit);
   const availableRoomCount = Math.max(1, Number(selectedRoomType?.count || (supportsEntireProperty ? (listing?.bedrooms || listing?.numberOfRooms || listing?.totalUnits) : (listing?.numberOfRooms || listing?.numberOfApartments || listing?.totalUnits || listing?.bedrooms)) || 1));
-  const maxBookableRooms = Math.min(5, availableRoomCount);
+  const maxBookableRooms = 5;
   const isWholePropertyBooking = bookingDetails.accommodationSelection === 'entire' || (!supportsEntireProperty ? false : bookingDetails.accommodationSelection !== 'rooms');
   const propertyLabel = (propertyKind.includes('apartment') || propertyKind.includes('flat'))
     ? 'Full apartment'
@@ -700,6 +701,9 @@ export default function ListingBookingSheet({
         if (!bookingDetails.selectedDate) newErrors.selectedDate = 'Date is required';
       }
     }
+    if (step === 2 && isRent && !bookingDetails.moveInDate) {
+      newErrors.moveInDate = 'Preferred move-in date is required';
+    }
     if (Object.keys(newErrors).length > 0) { setErrors(newErrors); return; }
     setStep(prev => Math.min(3, prev + 1));
   };
@@ -754,6 +758,8 @@ export default function ListingBookingSheet({
       msg += `👤 *Prospect:* ${bookingDetails.fullName} (${bookingDetails.phone})\n`;
       if (bookingDetails.viewingDate) msg += `📅 *Viewing:* ${formatDate(bookingDetails.viewingDate)} at ${bookingDetails.viewingTime}\n`;
       if (bookingDetails.leaseDuration) msg += `⏳ *Lease Term:* ${bookingDetails.leaseDuration}\n`;
+      msg += `📦 *Preferred move-in:* ${formatDate(bookingDetails.moveInDate)}\n`;
+      msg += '🤝 *Payment:* Arrange directly with the host after agreeing on terms. LoopOut does not collect this rent.\n';
       msg += `💰 *${ratePeriod === 'night' ? 'Nightly Rate' : ratePeriod === 'day' ? 'Daily Rate' : ratePeriod === 'hour' ? 'Hourly Rate' : 'Monthly Rent'}:* R${listing?.regularPrice?.toLocaleString()}/${ratePeriod}\n`;
     } else {
       msg += `*${config.waMsgPrefix}*\n\n`;
@@ -776,7 +782,7 @@ export default function ListingBookingSheet({
         msg += `🔄 *Frequency:* ${bookingDetails.sessionFrequency === 'once' ? 'Once-off' : bookingDetails.sessionFrequency}\n`;
       }
     }
-    msg += `💵 *TOTAL: R${totalPrice.toLocaleString()}*\n\n`;
+    if (!isRent) msg += `💵 *TOTAL: R${totalPrice.toLocaleString()}*\n\n`;
     if (acceptLink) msg += `✅ *ACCEPT:*\n${acceptLink}\n\n`;
     if (declineLink) msg += `❌ *REJECT:*\n${declineLink}\n\n`;
     msg += `🔐 *Verification Code:* \`${verificationCode}\`\n_Sent via loopOut_`;
@@ -803,6 +809,17 @@ export default function ListingBookingSheet({
         : new Date(Date.now() + 86400000).toISOString().split('T')[0];
 
       if (isDailyStay) { startDateStr = bookingDetails.checkIn; endDateStr = bookingDetails.checkOut; }
+      if (isRent && bookingDetails.moveInDate) {
+        const moveIn = new Date(`${bookingDetails.moveInDate}T12:00:00`);
+        const months = bookingDetails.leaseDuration === '6 Months' ? 6 : bookingDetails.leaseDuration === '24 Months' ? 24 : bookingDetails.leaseDuration === 'Month-to-month' ? 1 : 12;
+        const end = new Date(moveIn);
+        const day = end.getDate();
+        end.setDate(1);
+        end.setMonth(end.getMonth() + months);
+        end.setDate(Math.min(day, new Date(end.getFullYear(), end.getMonth() + 1, 0).getDate()));
+        startDateStr = bookingDetails.moveInDate;
+        endDateStr = end.toISOString().split('T')[0];
+      }
 
       const token = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser?.token || currentUser?.access_token;
       const bookingRes = await fetch('/api/bookings', {
@@ -816,7 +833,7 @@ export default function ListingBookingSheet({
           totalPrice: totalPrice,
           price: totalPrice,
           phone: bookingDetails.phone,
-          message: `${bookingDetails.selectedUnit ? `[${config.unitLabel}: ${bookingDetails.selectedUnit}] ` : ''}${bookingDetails.specialRequests || ''}`.trim(),
+          message: `${isRent ? `Rental inquiry: move-in ${bookingDetails.moveInDate}; lease ${bookingDetails.leaseDuration}; viewing ${bookingDetails.viewingDate || 'not specified'} at ${bookingDetails.viewingTime}. Payment arranged directly with host. ` : ''}${bookingDetails.selectedUnit ? `[${config.unitLabel}: ${bookingDetails.selectedUnit}] ` : ''}${bookingDetails.specialRequests || ''}`.trim(),
           subtype: bookingDetails.selectedUnit || undefined,
           numberOfGuests: Number(bookingDetails.guests || bookingDetails.numberOfGuests) || 1,
           numberOfRooms: isDailyStay ? (isWholePropertyBooking ? availableRoomCount : (Number(bookingDetails.rooms) || 1)) : undefined,
@@ -1390,6 +1407,14 @@ export default function ListingBookingSheet({
 
                 {isRent && (
                   <div>
+                    <label className={labelCls}>Preferred Move-in Date</label>
+                    <input type="date" name="moveInDate" min={new Date().toISOString().split('T')[0]} value={bookingDetails.moveInDate} onChange={handleChange} className={inputCls(!!errors.moveInDate)} />
+                    {errors.moveInDate && <p className="mt-1 text-xs text-rose-500">{errors.moveInDate}</p>}
+                  </div>
+                )}
+
+                {isRent && (
+                  <div>
                     <label className={labelCls}>Lease Duration</label>
                     <select name="leaseDuration" value={bookingDetails.leaseDuration} onChange={handleChange} className={inputCls(false)}>
                       <option value="6 Months">6 Months</option>
@@ -1413,7 +1438,7 @@ export default function ListingBookingSheet({
             {/* ─── STEP 3 ─── */}
             {step === 3 && (
               <div className="space-y-5">
-                <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-3.5 py-3 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">You can cancel up to 48 hours before the scheduled start or check-in. Any payment or refund is arranged directly with the host.</p>
+                <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-3.5 py-3 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">{isRent ? 'This is a rental inquiry. Agree on the lease, deposit, payment method, and cancellation terms directly with the host. LoopOut does not collect rent.' : 'You can cancel up to 48 hours before the scheduled start or check-in. Any payment or refund is arranged directly with the host.'}</p>
                 <div className="bg-slate-900 rounded-3xl p-5 text-white space-y-3 shadow-xl">
                   {isServiceMode && (
                     <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gradient-to-r ${config.color} text-white text-xs font-black mb-1`}>
@@ -1513,8 +1538,8 @@ export default function ListingBookingSheet({
                   )}
 
                   <div className="pt-3 border-t border-white/10 flex justify-between items-center">
-                    <span className="text-xs font-black uppercase tracking-widest text-slate-300">Estimated Total</span>
-                    <span className="text-2xl font-black text-emerald-400">R{totalPrice.toLocaleString()}</span>
+                    <span className="text-xs font-black uppercase tracking-widest text-slate-300">{isRent ? 'Monthly rent (paid directly)' : 'Estimated Total'}</span>
+                    <span className="text-2xl font-black text-emerald-400">R{totalPrice.toLocaleString()}{isRent ? '/month' : ''}</span>
                   </div>
                 </div>
 
@@ -1527,18 +1552,18 @@ export default function ListingBookingSheet({
                       <><FaWhatsapp className="text-xl" /> Reserve via WhatsApp</>
                     )}
                   </button>
-                  <button type="button" onClick={handleEscrow} disabled={isEscrowLoading}
+                  {!isDirectPayAccommodation(listing) && <button type="button" onClick={handleEscrow} disabled={isEscrowLoading}
                     className="w-full py-3.5 bg-slate-100 hover:bg-slate-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-900 dark:text-white font-black text-xs uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2 active:scale-95">
                     {isEscrowLoading ? (
                       <><FaSpinner className="animate-spin text-sm" /> Starting Escrow…</>
                     ) : (
                       <><FaShieldAlt className="text-sm text-indigo-500" /> Secure Escrow Checkout</>
                     )}
-                  </button>
+                  </button>}
                 </div>
 
                 <p className="text-[10px] text-gray-500 font-bold text-center italic bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-xl py-2 px-3">
-                  ⚠️ Never pay cash before confirmation. Avoid scams with loopOut Escrow!
+                  {isDirectPayAccommodation(listing) ? 'Meet the host and agree on payment, deposit, and stay terms directly. LoopOut does not collect accommodation payments.' : 'Use LoopOut escrow where available, and confirm service details with the provider.'}
                 </p>
               </div>
             )}

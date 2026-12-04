@@ -220,7 +220,7 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
       role="link"
       tabIndex={0}
       aria-label={`Open ${formatListingTitle(item.name || item.title || 'listing')}`}
-      className="cursor-pointer flex flex-col bg-transparent w-full border-0 shadow-none rounded-none "
+      className="cursor-pointer flex flex-col bg-transparent w-full border-0 shadow-none rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 dark:focus-visible:ring-white"
     >
       {/* Image section */}
       <div className={`home-image-card relative overflow-hidden bg-gray-100 dark:bg-gray-800 ring-1 ring-black/5 ${reducedSize ? 'aspect-[16/10] rounded-xl mb-1.5' : 'aspect-[4/3] rounded-2xl mb-2'}`}>
@@ -238,23 +238,24 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
             Identity checked
           </span>
         )}
-        {/* Favorite button */}
+        {/* Favorite button (44x44px touch target) */}
         <button
+          type="button"
           onClick={(e) => { e.stopPropagation(); toggleFavorite(); }}
-          className={`absolute flex items-center justify-center text-white active:scale-90 transition-transform z-20 drop-shadow-md ${reducedSize ? 'top-2 left-2 p-1' : 'top-3 left-3 p-2'}`}
+          className={`absolute flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 active:scale-90 transition z-20 drop-shadow-md ${reducedSize ? 'top-1.5 left-1.5' : 'top-2.5 left-2.5'}`}
           aria-label={`${isFavorite ? 'Remove' : 'Add'} ${formatListingTitle(item.name || item.title || 'listing')} ${isFavorite ? 'from' : 'to'} saved listings`}
           title={isFavorite ? 'Remove from saved listings' : 'Save listing'}
         >
           {isFavorite ? (
-            <HeartIconSolid className={`text-rose-500 fill-rose-500 ${reducedSize ? 'w-5 h-5' : 'w-7 h-7'}`} />
+            <HeartIconSolid className={`text-rose-500 fill-rose-500 ${reducedSize ? 'w-5 h-5' : 'w-6 h-6'}`} />
           ) : (
-            <HeartIcon className={`stroke-[2.5px] ${reducedSize ? 'w-5 h-5' : 'w-7 h-7'}`} />
+            <HeartIcon className={`stroke-[2.5px] ${reducedSize ? 'w-5 h-5' : 'w-6 h-6'}`} />
           )}
         </button>
         {/* Guest favorite badge */}
         {isGuestFavorite && type === 'property' && (
           <div className="absolute bottom-2.5 left-2.5 bg-white/95 backdrop-blur-md px-2 py-0.5 rounded-md shadow-sm border border-black/5 z-20">
-            <span className="text-[8px] font-bold text-gray-900 uppercase tracking-wide">Guest favorite</span>
+            <span className="text-[10px] font-bold text-gray-900 uppercase tracking-wide">Guest favorite</span>
           </div>
         )}
       </div>
@@ -330,9 +331,9 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
 
         {/* Legacy _distance display removed — now shown via distanceLabel above */}
 
-        <div className={`flex items-baseline gap-1 ${reducedSize ? 'mt-0' : 'mt-1'}`}>
-          <span className={`font-semibold text-gray-900 dark:text-white ${reducedSize ? 'text-[12px]' : 'text-[13px]'}`}>{formatPrice()}</span>
-          <span className={`text-gray-500 dark:text-white font-normal ${reducedSize ? 'text-[10px]' : 'text-[12px]'}`}>{getPriceSuffix()}</span>
+        <div className={`flex items-baseline gap-1 ${reducedSize ? 'mt-0.5' : 'mt-1'}`}>
+          <span className={`font-semibold text-gray-900 dark:text-white ${reducedSize ? 'text-xs' : 'text-[13px]'}`}>{formatPrice()}</span>
+          <span className={`text-gray-600 dark:text-gray-300 font-normal ${reducedSize ? 'text-[11px]' : 'text-xs'}`}>{getPriceSuffix()}</span>
         </div>
       </div>
     </div>

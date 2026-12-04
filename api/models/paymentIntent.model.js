@@ -6,7 +6,8 @@ const paymentIntentSchema = new mongoose.Schema({
   itemId: { type: mongoose.Schema.Types.ObjectId, required: true },
   itemType: { type: String, enum: ['listing', 'helper', 'service', 'event'], required: true },
   amount: { type: Number, required: true, min: 5 },
-  status: { type: String, enum: ['pending', 'paid', 'failed'], default: 'pending' },
+  status: { type: String, enum: ['pending', 'paid', 'failed', 'cancelled'], default: 'pending' },
+  failureReason: { type: String, trim: true, maxlength: 500, default: '' },
   payfastPaymentId: { type: String, unique: true, sparse: true },
 }, { timestamps: true });
 

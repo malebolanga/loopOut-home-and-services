@@ -12,6 +12,7 @@ import Comment from '../models/comment.model.js';
 import EventComment from '../models/event-comment.model.js';
 import ProviderLiveLocation from '../models/ProviderLiveLocation.js';
 import BookingSlotLock from '../models/BookingSlotLock.js';
+import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 
@@ -160,7 +161,12 @@ export const createBooking = async (req, res) => {
     } else if (listingId && ratePeriod === 'week') {
       resolvedTotalPrice = unitPrice * Math.max(1, Math.ceil(timeDifference / (7 * 24 * 60 * 60 * 1000)));
     } else if (listingId && ratePeriod === 'month') {
-      resolvedTotalPrice = unitPrice * Math.max(1, Math.ceil(timeDifference / (30 * 24 * 60 * 60 * 1000)));
+      const rentalMonths = Math.max(1,
+        (end.getFullYear() - start.getFullYear()) * 12
+        + end.getMonth() - start.getMonth()
+        + (end.getDate() > start.getDate() ? 1 : 0)
+      );
+      resolvedTotalPrice = unitPrice * rentalMonths;
     }
 
     // Resolve helper/service options from the saved listing. Client totals are
@@ -1035,7 +1041,111 @@ export const getListingBookingSummary = async (req, res) => {
   }
 };
 
-// Get booking summary for a specific event
+export const openBookingDispute = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+    if (!reason) {
+      return res.status(400).json({ error: 'Describe what went wrong before submitting a dispute.' });
+    }
+
+    const booking = await Booking.findById(bookingId)
+      .populate({ path: 'listing', select: 'name title userRef' })
+      .populate({ path: 'helper', select: 'name title userRef' })
+      .populate({ path: 'service', select: 'name title userRef creator' })
+      .populate({ path: 'event', select: 'name title userRef' })
+      .populate('user', 'username email');
+    if (!booking) return res.status(404).json({ error: 'Booking not found' });
+
+    const item = booking.listing || booking.helper || booking.service || booking.event;
+    const hostId = item?.userRef?._id?.toString() || item?.userRef?.toString() || item?.creator?._id?.toString() || item?.creator?.toString();
+    const bookingUserId = booking.user?._id?.toString() || booking.user?.toString();
+    const callerId = String(req.user.id || '');
+    if (callerId !== hostId && callerId !== bookingUserId && !req.user.isAdmin) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const openedBy = req.user.isAdmin ? 'admin' : callerId === bookingUserId ? 'client' : 'provider';
+    booking.dispute = {
+      status: 'open',
+      reason,
+      openedAt: new Date(),
+      openedBy,
+      resolutionNote: '',
+    };
+    await booking.save();
+
+    await Escrow.updateMany(
+      { bookingId: booking._id, status: 'held' },
+      { $set: { status: 'disputed' } }
+    );
+
+    const itemName = item?.name || item?.title || 'Booking';
+    const recipientId = callerId === bookingUserId ? hostId : bookingUserId;
+    if (recipientId && recipientId !== callerId) {
+      await Notification.create({
+        userId: recipientId,
+        type: 'booking',
+        title: 'Booking dispute opened',
+        message: `A dispute was opened on "${itemName}": ${reason}. Visit Upcoming Bookings or Contact Support to resolve.`,
+        data: { bookingId: booking._id, status: 'disputed', link: '/upcoming-bookings' },
+      }).catch(() => {});
+    }
+
+    await notifyLoopOutAdmins({
+      title: 'Booking payment dispute opened',
+      message: `${openedBy} opened a dispute on "${itemName}" (${booking._id}): ${reason}`,
+      data: { adminAlertType: 'booking_dispute', bookingId: String(booking._id), route: '/upcoming-bookings' },
+    }).catch(() => {});
+
+    return res.status(200).json({
+      success: true,
+      booking,
+      supportRoute: '/contact',
+      helpRoute: '/help-center',
+    });
+  } catch (error) {
+    console.error('[openBookingDispute] error:', error.message);
+    return res.status(500).json({ error: 'Unable to open booking dispute' });
+  }
+};
+
+export const recoverBookingPayment = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const action = req.body?.action === 'retry_checkout' ? 'retry_checkout' : req.body?.action === 'switch_direct' ? 'switch_direct' : '';
+    if (!action) {
+      return res.status(400).json({ error: 'Choose retry_checkout or switch_direct to recover payment.' });
+    }
+
+    const booking = await Booking.findById(bookingId);
+    if (!booking) return res.status(404).json({ error: 'Booking not found' });
+
+    const bookingUserId = booking.user?.toString();
+    if (String(req.user.id || '') !== bookingUserId && !req.user.isAdmin) {
+      return res.status(403).json({ error: 'Only the booking owner can recover payment.' });
+    }
+    if (['cancelled', 'declined', 'completed'].includes(booking.status)) {
+      return res.status(409).json({ error: 'Cannot recover payment on a closed booking.' });
+    }
+
+    if (action === 'switch_direct') {
+      booking.paymentMethod = 'Arrange directly with provider';
+      booking.paymentStatus = 'Arrange directly — recovered from failed checkout';
+      booking.paymentConfirmedBy = 'Provider confirms receipt directly';
+    } else {
+      booking.paymentStatus = 'Pending retry checkout';
+    }
+    booking.paymentFailureReason = '';
+    booking.lastPaymentAttemptAt = new Date();
+    await booking.save();
+
+    return res.status(200).json({ success: true, booking, nextAction: action });
+  } catch (error) {
+    console.error('[recoverBookingPayment] error:', error.message);
+    return res.status(500).json({ error: 'Unable to update payment recovery option' });
+  }
+};
 export const getEventBookingSummary = async (req, res) => {
   try {
     const { eventId } = req.params;

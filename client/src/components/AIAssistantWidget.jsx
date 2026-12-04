@@ -56,6 +56,7 @@ export default function AIAssistantWidget() {
   const [isTyping, setIsTyping] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [isMobileHomeFeedScrolled, setIsMobileHomeFeedScrolled] = useState(false);
   const messagesEndRef = useRef(null);
   const dragAreaRef = useRef(null);
   const isDraggingRef = useRef(false);
@@ -84,6 +85,25 @@ export default function AIAssistantWidget() {
     window.addEventListener('open-loopbot', handleOpenLoopBot);
     return () => window.removeEventListener('open-loopbot', handleOpenLoopBot);
   }, []);
+
+  // Keep the launcher out of listing cards on small home screens. It returns
+  // when the user scrolls back to the top, and stays visible while the chat is open.
+  useEffect(() => {
+    const updateLauncherVisibility = () => {
+      setIsMobileHomeFeedScrolled(
+        location.pathname === '/' &&
+        window.matchMedia('(max-width: 639px)').matches &&
+        window.scrollY > 240
+      );
+    };
+    updateLauncherVisibility();
+    window.addEventListener('scroll', updateLauncherVisibility, { passive: true });
+    window.addEventListener('resize', updateLauncherVisibility);
+    return () => {
+      window.removeEventListener('scroll', updateLauncherVisibility);
+      window.removeEventListener('resize', updateLauncherVisibility);
+    };
+  }, [location.pathname]);
 
   // Hide the floating widget on pages where it obstructs the page controls.
   if (['/ai-help-center', '/loopbot', '/my-loopout', '/sign-in', '/sign-up', '/forgot-password', '/admin/verification'].includes(location.pathname)) {
@@ -205,11 +225,11 @@ export default function AIAssistantWidget() {
           }
         }}
         initial={{ scale: 0, opacity: 0, y: 20 }}
-        animate={
-          isOpen
-            ? { scale: 0, opacity: 0, pointerEvents: 'none' }
-            : { scale: 1, opacity: 1, pointerEvents: 'auto' }
-        }
+        animate={isOpen
+          ? { scale: 0, opacity: 0, pointerEvents: 'none' }
+          : isMobileHomeFeedScrolled
+            ? { scale: 0.85, opacity: 0, pointerEvents: 'none' }
+            : { scale: 1, opacity: 1, pointerEvents: 'auto' }}
         whileHover={{ scale: isDragging ? 1.15 : 1.08 }}
         whileDrag={{
           scale: 1.16,
@@ -217,7 +237,7 @@ export default function AIAssistantWidget() {
           cursor: 'grabbing'
         }}
         transition={{ type: 'spring', stiffness: 280, damping: 22 }}
-        className={`fixed ${isNativeApp() ? 'bottom-44' : 'bottom-24'} right-4 sm:bottom-8 sm:right-8 z-50 touch-none select-none cursor-grab active:cursor-grabbing`}
+        className={`fixed ${isNativeApp() ? 'bottom-44' : 'bottom-[5.25rem]'} right-3 sm:bottom-6 sm:right-6 z-50 touch-none select-none cursor-grab active:cursor-grabbing`}
         title="Hold & drag anywhere to move LoopBot • Tap to open"
       >
         <button
@@ -231,7 +251,7 @@ export default function AIAssistantWidget() {
             setIsOpen(true);
           }}
           aria-label="Open LoopBot AI Assistant (drag to reposition)"
-          className="relative h-[3.25rem] w-[3.25rem] rounded-full bg-gradient-to-tr from-rose-600 via-orange-500 to-amber-400 p-[2px] shadow-[0_8px_25px_rgba(244,63,94,0.36)] flex items-center justify-center group focus:outline-none sm:h-14 sm:w-14 cursor-grab active:cursor-grabbing transition-shadow duration-300 hover:shadow-[0_12px_30px_rgba(244,63,94,0.45)]"
+          className="relative h-12 w-12 rounded-full bg-gradient-to-tr from-rose-600 via-orange-500 to-amber-400 p-[2px] shadow-[0_8px_25px_rgba(244,63,94,0.36)] flex items-center justify-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:h-14 sm:w-14 cursor-grab active:cursor-grabbing transition-shadow duration-300 hover:shadow-[0_12px_30px_rgba(244,63,94,0.45)]"
         >
           {/* Desktop tooltip indicating it can be dragged */}
           <span className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-950/90 text-white text-[10px] font-semibold whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-200 shadow-md border border-white/10 hidden sm:flex items-center gap-1">

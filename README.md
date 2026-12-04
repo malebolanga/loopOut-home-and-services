@@ -41,6 +41,12 @@ Backend variables are documented in [`api/.env.example`](api/.env.example). In p
 are required; the server refuses to start without them. `CLIENT_URL`, `APP_URL`, `BACKEND_URL`, `EMAIL_USER`,
 `EMAIL_PASS` and `FIREBASE_SERVICE_ACCOUNT_JSON` are strongly recommended.
 
+Passenger taxi dispatch requires `TAXI_BASE_FARE_RAND` and `TAXI_PER_KM_RATE_RAND` to be set in the API environment. Drivers are offered rides inside `TAXI_DISPATCH_RADIUS_KM`; requests stay active for up to 10 minutes and retry with an expanding radius up to `TAXI_MAX_DISPATCH_RADIUS_KM`. An admin-only 30-day demand and wait-time summary is available at `/api/taxi/admin/metrics?days=30`.
+
+Set `TAXI_ROUTING_BASE_URL` to an OSRM-compatible routing service for driving-route distances. If no route service is configured or it is temporarily unavailable, the fare uses a distance approximation and the app labels it as approximate. Configure `CONTACT_EMAIL` to choose the Contact form inbox; it defaults to `EMAIL_USER`.
+Quotes use the configured base fare plus the per-kilometre rate and are estimates; the driver confirms a final fare
+and the passenger approves it before pickup. `TAXI_DISPATCH_RADIUS_KM` defaults to 15 km.
+
 Web client variables are in [`client/.env.example`](client/.env.example). `VITE_API_BASE_URL` is needed whenever the
 client is **not** served by the API itself (Firebase Hosting build, Android, iOS). If it is missing, those builds fall
 back to the production API URL.

@@ -7,6 +7,18 @@ import { fuzzItemsLocation, fuzzSingleItemLocation } from '../utils/locationFuzz
 import { validateListingText, validateImages } from '../utils/moderationHelper.js';
 import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
 
+const PROPERTY_LISTING_TYPES = ['sale', 'rent', 'rent-short', 'rent-long', 'over', 'office', 'land', 'resort', 'guest_house', 'hotel', 'apartment', 'guesthouse'];
+
+const findVerifiedHostIds = () => User.distinct('_id', {
+  kycStatus: 'verified',
+  idDocumentUrl: { $exists: true, $nin: ['', null] },
+  avatar: { $not: /blank-profile-picture/i },
+  $or: [
+    { liveSelfieUrl: { $exists: true, $nin: ['', null] } },
+    { 'faceData.imageUrl': { $exists: true, $nin: ['', null] } },
+  ],
+});
+
 // Create Listing
 export const createListing = async (req, res, next) => {
   try {
@@ -210,6 +222,23 @@ export const updateListing = async (req, res, next) => {
     return next(errorHandler(401, 'You can only update your own listings!'));
   }
 
+  const isPropertyListing = listing.listingType === 'property'
+    || ['rent', 'rent-short', 'rent-long', 'over', 'hotel', 'land', 'resort', 'apartment', 'guest_house', 'guesthouse', 'office'].includes(String(listing.type || '').toLowerCase());
+  if (isPropertyListing) {
+    let host;
+    try {
+      host = await User.findById(req.user.id).select('idDocumentUrl liveSelfieUrl faceData avatar kycStatus');
+    } catch (error) {
+      return next(error);
+    }
+    const hasIdDocument = Boolean(host?.idDocumentUrl?.trim());
+    const hasFaceScan = Boolean(host?.liveSelfieUrl?.trim() || host?.faceData?.imageUrl?.trim());
+    const hasProfilePicture = Boolean(host?.avatar?.trim() && !host.avatar.includes('blank-profile-picture'));
+    if (!hasIdDocument || !hasFaceScan || !hasProfilePicture || host?.kycStatus !== 'verified') {
+      return next(errorHandler(403, 'Hosts must complete identity review before updating a property listing. Please finish ID, selfie, profile photo, and administrator approval.'));
+    }
+  }
+
   try {
 
     if (req.body.imageUrls) {
@@ -292,6 +321,14 @@ export const getListing = async (req, res, next) => {
     const listing = await Listing.findById(req.params.id).populate('userRef');
     if (!listing) {
       return next(errorHandler(404, 'Listing not found!'));
+    }
+
+    const isPropertyListing = listing.listingType === 'property'
+      || PROPERTY_LISTING_TYPES.includes(String(listing.type || '').toLowerCase());
+    if (isPropertyListing) {
+      const hostId = listing.userRef?._id || listing.userRef;
+      const host = hostId ? await User.findById(hostId).select('kycStatus') : null;
+      if (host?.kycStatus !== 'verified') return next(errorHandler(404, 'This property listing is unavailable while the host identity review is incomplete.'));
     }
     
     // Check if the user is the owner (if authenticated)
@@ -478,6 +515,18 @@ export const getListings = async (req, res, next) => {
       ];
     }
 
+    const requestedTypes = Array.isArray(type?.$in) ? type.$in : [type];
+    if (requestedTypes.some((listingType) => PROPERTY_LISTING_TYPES.includes(String(listingType || '').toLowerCase()))) {
+      const verifiedHostIds = await findVerifiedHostIds();
+      filter.$and = [
+        ...(filter.$and || []),
+        { $or: [
+          { listingType: { $ne: 'property' }, type: { $nin: PROPERTY_LISTING_TYPES } },
+          { userRef: { $in: verifiedHostIds } },
+        ] },
+      ];
+    }
+
     if (address && address.trim() !== '') {
       filter.address = { $regex: address.trim(), $options: 'i' };
     }
@@ -502,11 +551,15 @@ export const getSimilarListings = async (req, res, next) => {
       return next(errorHandler(404, 'Listing not found!'));
     }
 
-    const similarListings = await Listing.find({
+    const similarFilter = {
       _id: { $ne: req.params.id },
       type: listing.type,
       // Optional: try to match address/city if possible
-    })
+    };
+    if (listing.listingType === 'property' || PROPERTY_LISTING_TYPES.includes(String(listing.type || '').toLowerCase())) {
+      similarFilter.userRef = { $in: await findVerifiedHostIds() };
+    }
+    const similarListings = await Listing.find(similarFilter)
       .limit(4)
       .sort({ createdAt: -1 });
 

@@ -717,7 +717,7 @@ export const formatCollectionDateTime = (ord) => {
   };
 };
 
-export default function LunchComingSoon() {
+export default function FoodMarketplacePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { currentUser } = useSelector((state) => state.user || {});

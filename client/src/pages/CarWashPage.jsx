@@ -34,6 +34,7 @@ import CommentsSidePanelService from '../components/CommentsSidePanelService';
 import HelperBookingSheet from '../components/HelperBookingSheet';
 import { useBookedSlots } from '../hooks/useBookedSlots';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
+import { uploadFiles } from '../services/upload.service';
 
 export default function CarWashPage() {
   const { currentUser } = useSelector((state) => state.user);
@@ -306,12 +307,12 @@ export default function CarWashPage() {
     setAttachments(attachments.filter((_, i) => i !== index));
   };
 
-  // Upload files to cloud storage (mock implementation)
+  // Upload attachments through the same authenticated storage service as listings.
   const uploadFilesToCloud = async (files) => {
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    return files.map(file => ({
+    const urls = await uploadFiles(files);
+    return files.map((file, index) => ({
       name: file.name,
-      url: `https://example.com/uploads/${Date.now()}_${file.name}`,
+      url: urls[index],
       type: file.type.startsWith('image/') ? 'image' : 'pdf',
       size: file.size
     }));
@@ -487,7 +488,7 @@ export default function CarWashPage() {
     if (uploadedFiles.length > 0) {
       message += `*📎 ATTACHMENTS*%0A`;
       uploadedFiles.forEach((file) => {
-        message += `• ${file.type === 'image' ? '🖼️' : '📄'} ${file.name}%0A`;
+        message += `• ${file.type === 'image' ? '🖼️' : '📄'} ${file.name}: ${file.url}%0A`;
       });
       message += `%0A`;
     }

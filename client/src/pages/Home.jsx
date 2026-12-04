@@ -60,6 +60,7 @@ import ContinueSearchingCard from '../components/home/ContinueSearchingCard';
 import FoodCollectionReadyBanner from '../components/home/FoodCollectionReadyBanner';
 import CaughtUpHub from '../components/home/CaughtUpHub';
 import { TOP_CATEGORIES } from '../data/categories';
+import { CORE_RECENT_SUBCATEGORIES, LAUNCH_FOCUS } from '../config/launchFocus';
 import ImageWithFallback from '../components/ImageWithFallback';
 import { CategoriesSlider } from '../components/home/CategoriesSlider';
 import { HomeHero } from '../components/home/HomeHero';
@@ -176,8 +177,11 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
 
   const handleQuickPlan = (event) => {
     event.preventDefault();
-    const combined = [pickupInput.trim(), destinationInput.trim()].filter(Boolean).join(' ');
-    navigate(combined ? `/shuttles?q=${encodeURIComponent(combined)}` : '/shuttles');
+    const route = new URLSearchParams();
+    if (pickupInput.trim()) route.set('origin', pickupInput.trim());
+    if (destinationInput.trim()) route.set('destination', destinationInput.trim());
+    const query = route.toString();
+    navigate(query ? `/shuttles?${query}` : '/shuttles');
   };
 
   const isRecentTab = activeTab === 'RecentAdded' || activeTab === 'Recent Added' || activeTab === 'Recent';
@@ -186,8 +190,8 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
     {
       id: 'Shuttle',
       title: 'Transport',
-      description: 'Find scheduled shuttle seats across South Africa.',
-      cta: 'Book seat',
+      description: 'Compare seat fares and departure times across launch corridors.',
+      cta: 'View routes',
       emoji: '🚐',
       isActive: activeTab === 'Shuttle' || activeTab === 'Shuttles',
       action: () => navigate('/shuttles'),
@@ -213,20 +217,11 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
     {
       id: 'Lunch',
       title: 'Food',
-      description: 'Browse local menus and order for collection, or shop delivery where offered.',
+      description: 'Browse local menus and order for collection or nearby delivery.',
       cta: 'Order',
       emoji: '🍕',
       isActive: activeTab === 'Lunch',
       action: () => onChoose('Lunch'),
-    },
-    {
-      id: 'Selling',
-      title: 'Items',
-      description: 'Buy and sell local items nearby.',
-      cta: 'Browse items',
-      emoji: '🛍️',
-      isActive: ['Selling', 'Sell', 'Marketplace', 'Events'].includes(activeTab),
-      action: () => onChoose('Selling'),
     },
   ];
 
@@ -239,14 +234,18 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
         {/* 1. Uber ZA Split Hero */}
         <div className="grid items-center gap-8 lg:grid-cols-12">
           <div className="lg:col-span-6">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+              {LAUNCH_FOCUS.heroTagline}
+            </span>
             <h1
               id="welcome-choices-title"
-              className="text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-5xl sm:leading-[1.08]"
+              className="mt-3 text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-5xl sm:leading-[1.08]"
             >
               Go anywhere with LoopOut
             </h1>
             <p className="mt-3 max-w-lg text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-              Choose one thing to do: transport, food, services, property, or items nearby.
+              {LAUNCH_FOCUS.heroDescription}
             </p>
 
             {/* Vertical dot-to-square Uber input stack */}
@@ -263,8 +262,8 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                     type="text"
                     value={pickupInput}
                     onChange={(event) => setPickupInput(event.target.value)}
-                    placeholder="Pickup city or area"
-                    aria-label="Pickup city or area"
+                    placeholder="Pickup city or suburb"
+                    aria-label="Pickup city or suburb"
                     className="w-full bg-transparent text-sm font-medium text-slate-950 outline-none placeholder:text-slate-500 dark:text-white dark:placeholder:text-slate-400"
                   />
                 </div>
@@ -275,8 +274,8 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                     type="text"
                     value={destinationInput}
                     onChange={(event) => setDestinationInput(event.target.value)}
-                    placeholder="Drop-off city or service"
-                    aria-label="Drop-off city or service"
+                    placeholder="Destination city or suburb"
+                    aria-label="Destination city or suburb"
                     className="w-full bg-transparent text-sm font-medium text-slate-950 outline-none placeholder:text-slate-500 dark:text-white dark:placeholder:text-slate-400"
                   />
                 </div>
@@ -287,14 +286,14 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                   type="submit"
                   className="rounded-lg bg-slate-950 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-800 active:scale-[0.98] dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
                 >
-                  See shuttles
+                  Find shuttles
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigate('/shuttles?tab=moving')}
+                  onClick={() => navigate('/shuttles?vehicleType=moving')}
                   className="rounded-lg bg-slate-100 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-slate-200 active:scale-[0.98] dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700"
                 >
-                  Hire a truck
+                  Moving help
                 </button>
               </div>
             </form>
@@ -327,9 +326,9 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
         </div>
 
         {/* 2. Uber "Suggestions" Cards (side-scrolling on mobile, clean grid on desktop) */}
-        <div className="mt-8">
-          <div className="mb-3.5 flex items-center justify-between gap-3">
-            <h2 className="text-xl font-black tracking-tight text-slate-950 dark:text-white sm:text-2xl">
+        <div className="mt-6">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="text-lg font-black tracking-tight text-slate-950 dark:text-white sm:text-xl">
               Choose a category
             </h2>
             {!isRecentTab && (
@@ -342,7 +341,7 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
               </button>
             )}
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-hide snap-x snap-mandatory sm:grid sm:grid-cols-2 lg:grid-cols-5">
+          <div className="flex gap-2.5 overflow-x-auto pb-1 scrollbar-hide snap-x snap-mandatory sm:grid sm:grid-cols-2 lg:grid-cols-4">
             {suggestions.map((item) => (
               <div
                 key={item.id}
@@ -356,7 +355,7 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                     item.action();
                   }
                 }}
-                className={`group relative flex w-[156px] shrink-0 snap-start cursor-pointer flex-col items-start gap-2 rounded-xl p-3.5 text-left transition-all sm:w-auto ${
+                className={`group relative flex w-[148px] min-h-[120px] shrink-0 snap-start cursor-pointer flex-col items-start gap-1.5 rounded-xl p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 dark:focus-visible:ring-white sm:w-auto ${
                   item.isActive
                     ? 'bg-slate-950/5 ring-2 ring-slate-950 dark:bg-slate-800 dark:ring-white'
                     : 'bg-[#F3F3F3] hover:bg-slate-200/80 dark:bg-slate-900 dark:hover:bg-slate-800'
@@ -364,7 +363,7 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
               >
                 <div className="flex min-w-0 flex-1 flex-col items-start">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-slate-950 dark:text-white">
+                    <h3 className="text-sm font-bold text-slate-950 dark:text-white">
                       {item.title}
                     </h3>
                     {item.badge && (
@@ -373,11 +372,11 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-600 dark:text-slate-300">
                     {item.description}
                   </p>
                   <span
-                    className={`mt-2 inline-flex items-center rounded-full px-3 py-1.5 text-[11px] font-bold shadow-sm transition ${
+                    className={`mt-2 inline-flex min-h-[28px] items-center rounded-full px-3 py-1 text-[11px] font-bold shadow-sm transition ${
                       item.isActive
                         ? 'bg-slate-950 text-white dark:bg-white dark:text-slate-950'
                         : 'bg-white text-slate-950 group-hover:bg-slate-950 group-hover:text-white dark:bg-slate-800 dark:text-white dark:group-hover:bg-white dark:group-hover:text-slate-950'
@@ -386,7 +385,7 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                     {item.isActive ? 'Selected' : item.cta}
                   </span>
                 </div>
-                <span className="shrink-0 text-3xl leading-none transition-transform group-hover:scale-105" aria-hidden="true">
+                <span className="shrink-0 text-2xl leading-none transition-transform group-hover:scale-105" aria-hidden="true">
                   {item.emoji}
                 </span>
               </div>
@@ -3785,8 +3784,8 @@ const FoodSpecialsStrip = ({ navigate, className = '', browseMode = false }) => 
             exit={{ scale: 0, opacity: 0, y: 20 }}
             transition={{ type: 'spring', stiffness: 280, damping: 20 }}
             className={`fixed ${
-              isNativeApp() ? 'bottom-[14.75rem]' : 'bottom-[9.75rem]'
-            } right-4 sm:bottom-24 sm:right-8 z-50`}
+              isNativeApp() ? 'bottom-[15rem]' : 'bottom-[9.5rem]'
+            } right-3 sm:bottom-24 sm:right-6 z-50`}
           >
             <motion.button
               type="button"
@@ -3959,8 +3958,17 @@ const LookingForFeedCard = ({ item, navigate }) => {
   return (
     <motion.div
       whileHover={{ y: -4 }}
+      role="button"
+      tabIndex={0}
+      aria-label={`View community request ${item.title || username}`}
       onClick={() => navigate('/micro-gigs')}
-      className="cursor-pointer h-full flex flex-col justify-between rounded-[1.75rem] bg-white dark:bg-gray-900 border border-slate-200/80 dark:border-gray-800 p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.05)] hover:shadow-[0_16px_36px_-6px_rgba(15,23,42,0.12)] transition-all duration-300 group relative"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          navigate('/micro-gigs');
+        }
+      }}
+      className="cursor-pointer h-full flex flex-col justify-between rounded-[1.75rem] bg-white dark:bg-gray-900 border border-slate-200/80 dark:border-gray-800 p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.05)] hover:shadow-[0_16px_36px_-6px_rgba(15,23,42,0.12)] transition-all duration-300 group relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
     >
       <div>
         <div className="flex items-center justify-between gap-2 mb-3">
@@ -4075,8 +4083,8 @@ const RecentlyViewedStrip = ({ items = [], navigate }) => {
           <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">Continue exploring</h2>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <button type="button" onClick={() => scrollStrip(-1)} aria-label="Scroll recently viewed left" className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-900 hover:text-white dark:bg-slate-800 dark:text-gray-200 dark:ring-slate-700"><ChevronLeft className="h-4 w-4" /></button>
-          <button type="button" onClick={() => scrollStrip(1)} aria-label="Scroll recently viewed right" className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-900 hover:text-white dark:bg-slate-800 dark:text-gray-200 dark:ring-slate-700"><ChevronRight className="h-4 w-4" /></button>
+          <button type="button" onClick={() => scrollStrip(-1)} aria-label="Scroll recently viewed left" className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:bg-slate-800 dark:text-gray-200 dark:ring-slate-700 dark:focus-visible:ring-white"><ChevronLeft className="h-4 w-4" /></button>
+          <button type="button" onClick={() => scrollStrip(1)} aria-label="Scroll recently viewed right" className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:bg-slate-800 dark:text-gray-200 dark:ring-slate-700 dark:focus-visible:ring-white"><ChevronRight className="h-4 w-4" /></button>
         </div>
       </div>
       <div ref={stripRef} className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 scrollbar-hide sm:gap-4">
@@ -4338,13 +4346,7 @@ function MobileAppHomepage({
       desc: 'New listings',
       textColor: 'text-rose-600',
       bgColor: 'bg-rose-500',
-      subcategories: [
-        { id: 'all', label: 'All Recent', emoji: '✨', desc: 'All new additions' },
-        { id: 'property', label: 'Property', emoji: '🏡', desc: 'Recent properties & stays' },
-        { id: 'service', label: 'Services', emoji: '🛠️', desc: 'Recent services & pros' },
-        { id: 'helper', label: 'Helper', emoji: '🧹', desc: 'Recent helpers & bookings' },
-        { id: 'selling', label: 'Item for Sale', emoji: '🏷️', desc: 'Recent marketplace items' }
-      ]
+      subcategories: CORE_RECENT_SUBCATEGORIES
     },
     {
       id: 'Property',
@@ -4394,24 +4396,6 @@ function MobileAppHomepage({
         { id: 'carwash', label: 'Car Wash', emoji: '🚗💦', desc: 'Car cleaning & detailing' },
         { id: 'moving', label: 'Moving', emoji: '🚚', desc: 'Home and office relocation' },
         { id: 'other', label: 'Other Services', emoji: '✨', desc: 'Other skills and services' }
-      ]
-    },
-    {
-      id: 'Selling',
-      label: 'Marketplace',
-      emoji: '🏷️',
-      icon: Tags,
-      desc: 'Buy & sell',
-      textColor: 'text-teal-600',
-      bgColor: 'bg-teal-500',
-      subcategories: [
-        { id: 'all', label: 'All Items', emoji: '🏷️' },
-        { id: 'furniture', label: 'Furniture', emoji: '🛋️' },
-        { id: 'electronics', label: 'Electronics', emoji: '💻' },
-        { id: 'clothes', label: 'Clothes', emoji: '👕' },
-        { id: 'universities', label: 'Universities', emoji: '🎓' },
-        { id: 'books', label: 'Books', emoji: '📚' },
-        { id: 'other', label: 'Other Items', emoji: '🏷️' }
       ]
     },
     {
@@ -4824,8 +4808,12 @@ function MobileAppHomepage({
             </div>
           )}
 
-          {/* Listing Grid (capped at 3 rows = 6 items on mobile) */}
-          <div className={`grid ${activeTab === 'LookingFor' ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3' : 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3'} gap-3 sm:gap-4`}>
+          {/* Listing Grid */}
+          <div className={`grid ${activeTab === 'LookingFor'
+            ? 'grid-cols-1 sm:grid-cols-2'
+            : ['RecentAdded', 'Recent Added', 'Recent'].includes(activeTab)
+              ? 'grid-cols-2'
+              : 'grid-cols-1 min-[400px]:grid-cols-2'} gap-4`}>
             {isLoadingCurrentTab ? (
               Array.from({ length: 4 }).map((_, idx) => (
                 <AirbnbCardSkeleton key={`skeleton-${idx}`} />
@@ -5188,7 +5176,7 @@ function DesktopHomepage({
                 <span className="text-slate-900 dark:text-white">Recent listings</span>
               )}
             </h1>
-            <p className="text-[10px] text-slate-400 font-bold mt-1.5 uppercase tracking-[0.2em]">Curated · South Africa &amp; Beyond</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-bold mt-1.5 uppercase tracking-[0.18em]">Curated · {LAUNCH_FOCUS.regionLabel} launch</p>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-full shadow-sm dark:bg-slate-900 dark:border-slate-700">
@@ -5286,7 +5274,11 @@ function DesktopHomepage({
           </div>
         ) : filteredDesktopItems.length > 0 ? (
           <div>
-            <div className={`grid ${activeTab === 'LookingFor' ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'} gap-4`}>
+            <div className={`grid ${activeTab === 'LookingFor'
+              ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4'
+              : ['RecentAdded', 'Recent Added', 'Recent'].includes(activeTab)
+                ? 'grid-cols-2 md:grid-cols-2 xl:grid-cols-4'
+                : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'} gap-4`}>
               {filteredDesktopItems.slice(0, 12).map((item, idx) => (
                 <div key={item._id || idx}>
                   {activeTab === 'LookingFor' ? (

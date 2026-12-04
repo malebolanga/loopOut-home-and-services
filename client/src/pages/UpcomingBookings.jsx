@@ -17,6 +17,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { StarIcon } from '@heroicons/react/24/solid';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
+import { getBookingOutcomeSummary, SUPPORT_ROUTES } from '../utils/bookingOutcome';
 import RatingModal from '../components/RatingModal';
 import BookingLiveLocation from '../components/BookingLiveLocation';
 
@@ -30,9 +31,16 @@ export default function UpcomingBookings() {
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [ratingBooking, setRatingBooking] = useState(null);
   const [closingId, setClosingId] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [showCancelForm, setShowCancelForm] = useState(false);
+  const [disputeReason, setDisputeReason] = useState('');
+  const [showDisputeForm, setShowDisputeForm] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState(null);
 
   // Filters & Search
   const [filterType, setFilterType] = useState('all');
+  const [filterOutcome, setFilterOutcome] = useState('active');
   const [filterUrgency, setFilterUrgency] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -58,15 +66,10 @@ export default function UpcomingBookings() {
         now.setHours(0, 0, 0, 0);
 
         const formatted = (Array.isArray(data) ? data : [])
-          .filter((b) => {
-            const d = new Date(b.startDate || b.date || b.createdAt);
-            d.setHours(0, 0, 0, 0);
-            return d >= now && !['cancelled', 'declined', 'completed'].includes(b.status) && !b.service;
-          })
-          .sort((a, b) => new Date(a.startDate || a.date) - new Date(b.startDate || b.date))
+          .filter((b) => !b.service)
+          .sort((a, b) => new Date(a.startDate || a.date || a.createdAt) - new Date(b.startDate || b.date || b.createdAt))
           .map((b) => {
             const due = new Date(b.startDate || b.date || b.createdAt);
-            const diffMs = due - new Date();
             const dayKey = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
             const diffDays = Math.round((dayKey(due) - dayKey(now)) / 86400000);
             const isToday = diffDays === 0;
@@ -91,9 +94,11 @@ export default function UpcomingBookings() {
               title: targetItem.name || targetItem.title || 'Booking Request',
               image: targetItem.imageUrls?.[0] || targetItem.images?.[0] || targetItem.image || null,
               status: b.status || 'pending',
+              startDate: b.startDate || b.date || b.createdAt,
               dateStr: due.toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
               timeStr: due.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
               diffDays,
+              isUpcoming: due >= now,
               urgency,
               isToday,
               isTomorrow,
@@ -110,6 +115,9 @@ export default function UpcomingBookings() {
               paymentMethod: b.paymentMethod || 'Arrange directly with provider',
               paymentStatus: b.paymentStatus || 'Not paid in LoopOut',
               paymentConfirmedBy: b.paymentConfirmedBy || 'Provider confirms receipt directly',
+              paymentFailureReason: b.paymentFailureReason || '',
+              cancellationReason: b.cancellationReason || '',
+              dispute: b.dispute || { status: 'none' },
               refundPolicy: b.refundPolicy || 'No automatic refund. Contact the provider or LoopOut support if there is a dispute.',
               notes: b.notes || b.specialInstructions || '',
               selectedPerformer: b.selectedPerformer || null,
@@ -167,6 +175,95 @@ export default function UpcomingBookings() {
     upcoming: { pill: 'bg-slate-700 text-white', bar: 'bg-slate-400', label: 'UPCOMING' }
   };
 
+  const syncBookingRecord = (id, patch) => {
+    setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+    setSelectedBooking((prev) => (prev?.id === id ? { ...prev, ...patch } : prev));
+  };
+
+  const handleCancelBooking = async (booking) => {
+    if (!booking || !cancelReason.trim()) {
+      setActionFeedback({ type: 'error', text: 'Please enter a short reason before cancelling.' });
+      return;
+    }
+    try {
+      setActionBusy(true);
+      setActionFeedback(null);
+      const res = await authenticatedFetch(`/api/bookings/update/${booking.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled', cancellationReason: cancelReason.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not cancel this booking.');
+      syncBookingRecord(booking.id, { status: 'cancelled', cancellationReason: cancelReason.trim() });
+      setShowCancelForm(false);
+      setCancelReason('');
+      setActionFeedback({ type: 'success', text: 'Booking cancelled and provider notified.' });
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: err.message || 'Cancellation failed.' });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleOpenDispute = async (booking) => {
+    if (!booking || !disputeReason.trim()) {
+      setActionFeedback({ type: 'error', text: 'Describe the issue before submitting a dispute.' });
+      return;
+    }
+    try {
+      setActionBusy(true);
+      setActionFeedback(null);
+      const res = await authenticatedFetch(`/api/bookings/${booking.id}/dispute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: disputeReason.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not open dispute.');
+      const nextDispute = data.booking?.dispute || { status: 'open', reason: disputeReason.trim() };
+      syncBookingRecord(booking.id, { dispute: nextDispute });
+      setShowDisputeForm(false);
+      setDisputeReason('');
+      setActionFeedback({ type: 'success', text: 'Dispute logged and LoopOut support notified.' });
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: err.message || 'Dispute could not be submitted.' });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRecoverPayment = async (booking, action) => {
+    if (!booking) return;
+    try {
+      setActionBusy(true);
+      setActionFeedback(null);
+      const res = await authenticatedFetch(`/api/bookings/${booking.id}/payment-recovery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not update payment method.');
+      syncBookingRecord(booking.id, {
+        paymentMethod: data.booking?.paymentMethod || booking.paymentMethod,
+        paymentStatus: data.booking?.paymentStatus || booking.paymentStatus,
+        paymentConfirmedBy: data.booking?.paymentConfirmedBy || booking.paymentConfirmedBy,
+        paymentFailureReason: '',
+      });
+      setActionFeedback({
+        type: 'success',
+        text: action === 'switch_direct'
+          ? 'Switched to direct provider payment. Confirm receipt details directly with your host.'
+          : 'Ready to retry payment. Open the listing or contact support if the error repeats.',
+      });
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: err.message || 'Payment recovery update failed.' });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const statusColors = {
     pending: 'text-amber-600 bg-amber-50 border-amber-200',
     confirmed: 'text-emerald-600 bg-emerald-50 border-emerald-200',
@@ -175,12 +272,18 @@ export default function UpcomingBookings() {
     enroute: 'text-indigo-600 bg-indigo-50 border-indigo-200',
     ongoing: 'text-rose-600 bg-rose-50 border-rose-200',
     work_completed: 'text-purple-700 bg-purple-50 border-purple-200',
-    completed: 'text-slate-600 bg-slate-50 border-slate-200'
+    completed: 'text-slate-600 bg-slate-50 border-slate-200',
+    cancelled: 'text-rose-700 bg-rose-50 border-rose-200',
+    declined: 'text-slate-600 bg-slate-100 border-slate-200'
   };
 
   // Filtered Bookings
   const filteredBookings = useMemo(() => {
     return bookings.filter((b) => {
+      const outcome = getBookingOutcomeSummary(b);
+      if (filterOutcome === 'active' && (['cancelled', 'declined', 'completed'].includes(b.status) || !b.isUpcoming)) return false;
+      if (filterOutcome === 'attention' && !outcome.hasPaymentFailure && !outcome.isDisputed && b.status !== 'work_completed') return false;
+      if (filterOutcome === 'closed' && !['cancelled', 'declined', 'completed'].includes(b.status) && b.isUpcoming) return false;
       if (filterType !== 'all' && b.type !== filterType) return false;
       if (filterUrgency === 'today' && !b.isToday) return false;
       if (filterUrgency === 'tomorrow' && !b.isTomorrow) return false;
@@ -196,7 +299,12 @@ export default function UpcomingBookings() {
 
       return true;
     });
-  }, [bookings, filterType, filterUrgency, searchQuery]);
+  }, [bookings, filterType, filterOutcome, filterUrgency, searchQuery]);
+
+  const selectedOutcome = useMemo(
+    () => (selectedBooking ? getBookingOutcomeSummary(selectedBooking) : null),
+    [selectedBooking]
+  );
 
   return (
     <div className="min-h-screen bg-white app-safe-content-bottom pb-36 md:pb-12">
@@ -275,6 +383,29 @@ export default function UpcomingBookings() {
               >
                 <span>{tab.emoji}</span>
                 <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Outcome Filters */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-1">
+            {[
+              { id: 'active', label: 'Active' },
+              { id: 'attention', label: 'Needs Action' },
+              { id: 'closed', label: 'Cancelled & Past' },
+              { id: 'all', label: 'All' }
+            ].map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => setFilterOutcome(o.id)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  filterOutcome === o.id
+                    ? 'bg-emerald-700 text-white shadow-sm'
+                    : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                {o.label}
               </button>
             ))}
           </div>
@@ -371,17 +502,34 @@ export default function UpcomingBookings() {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6 pt-6">
             {filteredBookings.map((b, i) => {
               const u = urgencyStyles[b.urgency];
-              const sc = statusColors[b.status] || 'text-gray-500 bg-gray-50 border-gray-200';
+              const outcome = getBookingOutcomeSummary(b);
 
               return (
                 <motion.div
                   key={b.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open booking details for ${b.title} (${outcome.stateLabel})`}
                   initial={{ opacity: 0, y: 15 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: i * 0.04 }}
                   whileHover={{ y: -4 }}
-                  onClick={() => setSelectedBooking(b)}
-                  className="cursor-pointer flex flex-col bg-transparent border-0 shadow-none rounded-none group"
+                  onClick={() => {
+                    setSelectedBooking(b);
+                    setShowCancelForm(false);
+                    setShowDisputeForm(false);
+                    setActionFeedback(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedBooking(b);
+                      setShowCancelForm(false);
+                      setShowDisputeForm(false);
+                      setActionFeedback(null);
+                    }
+                  }}
+                  className="cursor-pointer flex flex-col bg-transparent border-0 shadow-none rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 group"
                 >
                   {/* Borderless Airbnb aspect-[4/3] image */}
                   <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-gray-100 mb-2">
@@ -431,10 +579,13 @@ export default function UpcomingBookings() {
                       <span className="font-semibold text-gray-900 text-[14px]">
                         {b.price ? (typeof b.price === 'number' ? `R${b.price.toLocaleString()}` : `R${b.price}`) : 'Confirmed'}
                       </span>
-                      <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border ${sc}`}>
-                        {b.status}
+                      <span className={`text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md border ${outcome.badgeClass}`}>
+                        {outcome.stateLabel}
                       </span>
                     </div>
+                    <p className="mt-1 text-[11px] leading-snug text-slate-600 line-clamp-2">
+                      {outcome.nextAction}
+                    </p>
                   </div>
                 </motion.div>
               );
@@ -585,14 +736,130 @@ export default function UpcomingBookings() {
                   </div>
                 )}
 
+                {/* Clear Booking State & Next Action Guidance */}
+                {selectedOutcome && (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Booking outcome &amp; next step</span>
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${selectedOutcome.badgeClass}`}>
+                        {selectedOutcome.stateLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs font-medium leading-relaxed text-slate-800">{selectedOutcome.nextAction}</p>
+                    {actionFeedback && (
+                      <p role="status" className={`rounded-xl px-3 py-2 text-xs font-bold ${actionFeedback.type === 'error' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                        {actionFeedback.text}
+                      </p>
+                    )}
+                    {selectedOutcome.hasPaymentFailure && (
+                      <div className="pt-2 space-y-2 border-t border-slate-200">
+                        <p className="text-[11px] font-bold text-rose-700">Payment recovery options:</p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => handleRecoverPayment(selectedBooking, 'switch_direct')}
+                            className="min-h-[38px] rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-black disabled:opacity-50"
+                          >
+                            Pay provider directly
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => handleRecoverPayment(selectedBooking, 'retry_checkout')}
+                            className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                          >
+                            Reset to retry checkout
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-sm dark:border-gray-800 dark:bg-gray-900">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-gray-400">Payment and cancellation</p>
+                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-gray-400">Payment, cancellation &amp; support</p>
                   <dl className="mt-3 space-y-2 text-slate-700 dark:text-gray-200">
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Payment method</dt><dd className="text-right font-bold">{selectedBooking.paymentMethod}</dd></div>
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Payment status</dt><dd className="text-right font-bold">{selectedBooking.paymentStatus}</dd></div>
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Confirmation</dt><dd className="text-right font-bold">{selectedBooking.paymentConfirmedBy}</dd></div>
                   </dl>
-                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Cancellation and refunds:</strong> Customers can cancel up to 48 hours before the scheduled start. LoopOut does not automatically hold or refund direct payments; contact the provider or LoopOut support if there is a dispute.</p>
+                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Cancellation and refunds:</strong> Customers can cancel up to 48 hours before the scheduled start. LoopOut does not automatically hold or refund direct payments; open a dispute or contact support below if there is an issue.</p>
+                  {selectedOutcome?.cancelDisabledReason && (
+                    <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">{selectedOutcome.cancelDisabledReason}</p>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                    {selectedOutcome?.canCancel && !showCancelForm && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowCancelForm(true); setShowDisputeForm(false); }}
+                        className="min-h-[38px] rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        Cancel booking
+                      </button>
+                    )}
+                    {selectedOutcome?.canDispute && !showDisputeForm && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowDisputeForm(true); setShowCancelForm(false); }}
+                        className="min-h-[38px] rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                      >
+                        Report payment / dispute issue
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { setSelectedBooking(null); navigate(SUPPORT_ROUTES.contact); }}
+                      className="min-h-[38px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                    >
+                      Contact Support
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setSelectedBooking(null); navigate(SUPPORT_ROUTES.helpCenter); }}
+                      className="min-h-[38px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Help Centre
+                    </button>
+                  </div>
+
+                  {showCancelForm && (
+                    <div className="mt-3 space-y-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3">
+                      <label className="block text-xs font-bold text-rose-900">
+                        Reason for cancellation
+                        <textarea
+                          rows={2}
+                          value={cancelReason}
+                          onChange={(e) => setCancelReason(e.target.value)}
+                          placeholder="Let the provider know why you are cancelling..."
+                          className="mt-1 w-full rounded-lg border border-rose-200 bg-white p-2 text-xs text-slate-900"
+                        />
+                      </label>
+                      <div className="flex gap-2">
+                        <button type="button" disabled={actionBusy} onClick={() => handleCancelBooking(selectedBooking)} className="min-h-[38px] flex-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50">Confirm cancel</button>
+                        <button type="button" onClick={() => setShowCancelForm(false)} className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Back</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {showDisputeForm && (
+                    <div className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                      <label className="block text-xs font-bold text-amber-950">
+                        Describe the payment or booking dispute
+                        <textarea
+                          rows={2}
+                          value={disputeReason}
+                          onChange={(e) => setDisputeReason(e.target.value)}
+                          placeholder="Describe the payment failure, missing refund, or service issue..."
+                          className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2 text-xs text-slate-900"
+                        />
+                      </label>
+                      <div className="flex gap-2">
+                        <button type="button" disabled={actionBusy} onClick={() => handleOpenDispute(selectedBooking)} className="min-h-[38px] flex-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50">Submit dispute</button>
+                        <button type="button" onClick={() => setShowDisputeForm(false)} className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Back</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Work Completion Banner for Client Closure */}

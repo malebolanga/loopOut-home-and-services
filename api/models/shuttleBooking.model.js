@@ -127,6 +127,17 @@ const shuttleBookingSchema = new mongoose.Schema(
       type: String,
       default: 'LoopPay / Card / Cash on Boarding',
     },
+    paymentStatus: {
+      type: String,
+      enum: ['unpaid', 'reported', 'paid', 'failed', 'cancelled', 'disputed'],
+      default: 'unpaid',
+    },
+    paymentFailureReason: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: '',
+    },
     ticketCode: {
       type: String,
       uppercase: true,

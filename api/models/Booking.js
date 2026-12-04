@@ -15,6 +15,15 @@ const bookingSchema = new mongoose.Schema({
   paymentStatus: { type: String, default: 'Not paid in LoopOut' },
   paymentConfirmedBy: { type: String, default: 'Provider confirms receipt directly' },
   refundPolicy: { type: String, default: 'No automatic refund. Contact the provider or LoopOut support if there is a dispute.' },
+  paymentFailureReason: { type: String, trim: true, maxlength: 500, default: '' },
+  lastPaymentAttemptAt: { type: Date, default: null },
+  dispute: {
+    status: { type: String, enum: ['none', 'open', 'resolved'], default: 'none' },
+    reason: { type: String, trim: true, maxlength: 500, default: '' },
+    openedAt: { type: Date, default: null },
+    openedBy: { type: String, enum: ['client', 'provider', 'admin', ''], default: '' },
+    resolutionNote: { type: String, trim: true, maxlength: 500, default: '' },
+  },
   status: { 
     type: String, 
     enum: ['pending', 'confirmed', 'cancelled', 'completed', 'approved', 'declined', 'assigned', 'enroute', 'ongoing', 'work_completed'],
