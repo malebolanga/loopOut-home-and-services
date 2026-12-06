@@ -52,6 +52,7 @@ const HELPER_ICON_CONFIG = {
   photography:  { icon: Camera,        bg: 'bg-violet-50',  text: 'text-violet-700',  label: 'Media' },
   chef:         { icon: User,          bg: 'bg-orange-50',  text: 'text-orange-700',  label: 'Culinary' },
   carwash:      { icon: Sparkles,      bg: 'bg-cyan-50',     text: 'text-cyan-700',    label: 'Car Wash' },
+  tyre:         { icon: Wrench,        bg: 'bg-slate-100',   text: 'text-slate-800',   label: 'Tyre Help' },
   moving:       { icon: Wrench,        bg: 'bg-amber-50',    text: 'text-amber-700',   label: 'Moving' },
   other:        { icon: Briefcase,     bg: 'bg-rose-50',     text: 'text-rose-700',    label: 'Other Services' },
 };

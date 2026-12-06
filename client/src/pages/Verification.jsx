@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { updateUserSuccess } from '../redux/user/userSlice';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
@@ -39,6 +39,7 @@ import {
 
 export default function Verification() {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
   const { currentUser } = useSelector((state) => state.user);
   const [error, setError] = useState(null);
@@ -57,6 +58,11 @@ export default function Verification() {
   const [selfieUrl, setSelfieUrl] = useState('');
   const [idDocumentNumber, setIdDocumentNumber] = useState('');
   const fileRef = useRef(null);
+  const returnTo = typeof location.state?.returnTo === 'string'
+    && location.state.returnTo.startsWith('/')
+    && !location.state.returnTo.startsWith('//')
+    ? location.state.returnTo
+    : '/profile';
 
   useEffect(() => {
     if (currentUser?.offeringType === 'services' && currentUser?.kycStatus !== 'pending' && currentUser?.kycStatus !== 'verified') {
@@ -87,9 +93,9 @@ export default function Verification() {
         // Convert dataUrl to Blob for resumable upload
         const fetchResponse = await fetch(fileOrBase64);
         const blob = await fetchResponse.blob();
-        uploadTask = uploadBytesResumable(storageRef, blob);
+        uploadTask = uploadBytesResumable(storageRef, blob, { contentType: folder === 'idDocuments' ? 'application/pdf' : 'image/jpeg' });
     } else {
-        uploadTask = uploadBytesResumable(storageRef, fileOrBase64);
+        uploadTask = uploadBytesResumable(storageRef, fileOrBase64, { contentType: fileOrBase64.type || (folder === 'idDocuments' ? 'application/pdf' : 'image/jpeg') });
     }
 
     uploadTask.on('state_changed', 
@@ -180,7 +186,7 @@ export default function Verification() {
 
   const handleBack = () => {
     if (step > 1) setStep(step - 1);
-    else navigate('/profile');
+    else navigate(returnTo);
   };
 
   const startVerification = (methodId) => {
@@ -629,10 +635,10 @@ export default function Verification() {
               </div>
 
               <button 
-                onClick={() => navigate('/profile')}
+                onClick={() => navigate(returnTo)}
                 className="flex items-center gap-4 px-12 py-6 bg-gray-950 text-white hover:bg-black rounded-[2.5rem] text-xs font-black uppercase tracking-[0.2em] shadow-2xl transition-all active:scale-95"
               >
-                Back to profile
+                {returnTo === '/tyre-assist/register' ? 'Return to tyre profile' : 'Back to profile'}
                 <ChevronRightIcon className="w-5 h-5 hover:translate-x-1 transition-transform" />
               </button>
             </motion.div>

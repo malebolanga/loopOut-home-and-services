@@ -321,6 +321,12 @@ export default function HelperPage() {
       { id: 'pickupDelivery', name: 'Pickup & Delivery', icon: <FaTruck className="text-gray-600" /> }
     ];
 
+    const tyreOptions = [
+      { id: 'puncture-repair', name: 'Roadside puncture repair', type: 'Tyre service', description: 'Mobile inspection and puncture repair. Confirm the call-out fee and final quote directly with the provider.', icon: <FaTools className="text-slate-700" /> },
+      { id: 'stuck-wheel', name: 'Stuck or seized wheel help', type: 'Tyre service', description: 'On-site help to remove a stuck wheel and check the tyre.', icon: <FaCar className="text-slate-700" /> },
+      { id: 'spare-wheel', name: 'Spare wheel fitting', type: 'Tyre service', description: 'A provider can fit your spare wheel at your location.', icon: <FaTruck className="text-slate-700" /> },
+    ];
+
     const animalOptions = [
       { id: 'dogWalking', name: 'Dog Walking', icon: <FaDog className="text-amber-600" /> },
       { id: 'petSitting', name: 'Pet Sitting', icon: <FaPaw className="text-amber-500" /> },
@@ -382,6 +388,8 @@ export default function HelperPage() {
         return washingmatOptions;
       case 'animals':
         return animalOptions;
+      case 'tyre':
+        return tyreOptions;
       case 'transport':
         return transportOptions;
       default:
@@ -409,7 +417,7 @@ export default function HelperPage() {
     { id: 'houseCleaning', name: 'House cleaning', type: 'Cleaning', description: 'Tidying and cleaning for living areas.', icon: <FaBroom className="text-emerald-500" /> },
     { id: 'kitchenUpkeep', name: 'Kitchen upkeep', type: 'Home care', description: 'Help keeping kitchen areas clean and organised.', icon: <FaUtensils className="text-amber-500" /> },
   ] : [];
-  const serviceOptions = savedServiceOptions.length > 0 ? savedServiceOptions : domesticWorkOptions;
+  const serviceOptions = savedServiceOptions.length > 0 ? savedServiceOptions : helper?.type === 'tyre' ? getServiceOptions(helper.type) : domesticWorkOptions;
 
   // Full page overlay state for booking form
   const [showBookingFormOverlay, setShowBookingFormOverlay] = useState(false);
@@ -438,6 +446,7 @@ export default function HelperPage() {
       washingmat: 'Mat Washer',
       animals: 'Animal Care Professional',
       carwash: 'Car Wash Professional',
+      tyre: 'Mobile Tyre Professional',
       moving: 'Moving Service',
       other: 'Other Service Provider',
       transport: 'Transport Service',
@@ -465,6 +474,7 @@ export default function HelperPage() {
       washingmat: 'cyan',
       animals: 'amber',
       carwash: 'cyan',
+      tyre: 'gray',
       moving: 'orange',
       other: 'red',
       transport: 'orange',

@@ -36,7 +36,7 @@ const helperSchema = new mongoose.Schema({
     type: {
         type: String,
         required: true,
-        enum: ['domestic', 'handyman', 'errand', 'tutor', 'chef', 'beauty', 'tattoo', 'barber', 'photography', 'baker', 'sneaker', 'washingmat', 'animals', 'carwash', 'moving', 'other'],
+        enum: ['domestic', 'handyman', 'errand', 'tutor', 'chef', 'beauty', 'tattoo', 'barber', 'photography', 'baker', 'sneaker', 'washingmat', 'animals', 'carwash', 'tyre', 'moving', 'other'],
     },
     regularPrice: {
         type: Number,

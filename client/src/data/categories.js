@@ -45,6 +45,14 @@ export const TOP_CATEGORIES = [
     emoji: '🧼'
   },
   {
+    id: 'tyre-assistance',
+    name: 'Tyre Assistance',
+    image: 'https://images.pexels.com/photos/3807329/pexels-photo-3807329.jpeg?auto=compress&cs=tinysrgb&w=800',
+    count: 'Nearby help',
+    color: 'from-slate-700 to-slate-950',
+    emoji: '🛞'
+  },
+  {
     id: 'delivery',
     name: 'Delivery',
     image: 'https://images.pexels.com/photos/4391470/pexels-photo-4391470.jpeg?auto=compress&cs=tinysrgb&w=800',

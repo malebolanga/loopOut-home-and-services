@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ListingItem from '../components/ListingItem';
+import MapView from '../components/MapView';
 import { 
   Search,
   SlidersHorizontal,
-  Map,
-  List as ListIcon,
-  MapPin
+  Map
 } from 'lucide-react';
 
 const categories = [
@@ -203,10 +202,10 @@ const ListingsHomePage = () => {
          {/* Show Map Toggle Floating Button (Airbnb style) */}
          <button 
            onClick={() => setShowMap(!showMap)}
-           className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white rounded-full px-5 py-3.5 flex items-center gap-2 shadow-xl hover:scale-105 transition-transform font-semibold text-sm"
+           className="mb-5 mx-auto flex items-center gap-2 rounded-full bg-gray-900 px-5 py-3.5 text-sm font-semibold text-white shadow-xl transition-transform hover:scale-105 lg:mx-0 lg:ml-auto"
          >
            {showMap ? (
-             <><span>Show list</span> <ListIcon className="w-4 h-4" /></>
+             <><span>Hide map</span> <Map className="w-4 h-4" /></>
            ) : (
              <><span>Show map</span> <Map className="w-4 h-4" /></>
            )}
@@ -235,11 +234,8 @@ const ListingsHomePage = () => {
             
             {/* Map Area */}
             {showMap && (
-               <div className="hidden lg:block lg:w-[40%] xl:w-[35%] h-[calc(100vh-220px)] sticky top-[190px] rounded-2xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-800">
-                  <div className="w-full h-full flex flex-col items-center justify-center">
-                     <MapPin className="w-12 h-12 text-gray-400 mb-4" />
-                     <p className="font-semibold text-gray-900 dark:text-white">Map integration available soon</p>
-                  </div>
+               <div className="h-[55vh] min-h-72 w-full overflow-hidden rounded-2xl border border-gray-200 bg-gray-100 dark:border-gray-800 dark:bg-gray-800 lg:sticky lg:top-[190px] lg:h-[calc(100vh-220px)] lg:w-[40%] xl:w-[35%]">
+                  <MapView items={filteredListings} searchType="properties" location={searchQuery || 'Gauteng & Limpopo'} onItemClick={(listing) => navigate(`/property/${listing._id}`)} />
                </div>
             )}
          </div>

@@ -223,6 +223,15 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
       isActive: activeTab === 'Lunch',
       action: () => onChoose('Lunch'),
     },
+    {
+      id: 'TyreHelp',
+      title: 'Tyre help',
+      description: 'Request a nearby verified tyre professional for a puncture or stuck wheel.',
+      cta: 'Get help',
+      emoji: '🛞',
+      isActive: false,
+      action: () => navigate('/tyre-assist'),
+    },
   ];
 
   return (
@@ -290,10 +299,10 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigate('/shuttles?vehicleType=moving')}
+                  onClick={() => navigate('/search?category=delivery')}
                   className="rounded-lg bg-slate-100 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-slate-200 active:scale-[0.98] dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700"
                 >
-                  Moving help
+                  Delivery help
                 </button>
               </div>
             </form>

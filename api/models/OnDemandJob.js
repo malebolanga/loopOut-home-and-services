@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 const onDemandJobSchema = new mongoose.Schema({
   customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   serviceType: { type: String, required: true, trim: true, lowercase: true, index: true },
+  vehicleType: { type: String, trim: true, maxlength: 40 },
+  issueType: { type: String, trim: true, maxlength: 80 },
   description: { type: String, required: true, trim: true, maxlength: 1200 },
   address: { type: String, required: true, trim: true, maxlength: 500 },
   latitude: { type: Number, required: true, min: -90, max: 90 },
@@ -13,6 +15,11 @@ const onDemandJobSchema = new mongoose.Schema({
   offeredTo: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   declinedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   acceptedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  quoteAmount: { type: Number, min: 0 },
+  quoteNote: { type: String, trim: true, maxlength: 500 },
+  quoteStatus: { type: String, enum: ['not_submitted', 'pending', 'approved', 'rejected'], default: 'not_submitted' },
+  quoteSubmittedAt: { type: Date },
+  quoteReviewedAt: { type: Date },
   status: { type: String, enum: ['searching', 'accepted', 'enroute', 'ongoing', 'completed', 'cancelled', 'unmatched'], default: 'searching', index: true },
 }, { timestamps: true });
 

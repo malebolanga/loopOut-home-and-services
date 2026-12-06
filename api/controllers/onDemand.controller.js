@@ -3,11 +3,14 @@ import User from '../models/user.model.js';
 import Helper from '../models/helper.model.js';
 import Service from '../models/service.model.js';
 import OnDemandJob from '../models/OnDemandJob.js';
+import TyreProvider from '../models/TyreProvider.js';
 import Notification from '../models/notification.model.js';
 
 const EARTH_RADIUS_KM = 6371;
 const ONLINE_STALE_MS = 10 * 60 * 1000;
-const ALLOWED_TYPES = new Set(['cleaning', 'domestic', 'maid', 'nanny', 'handyman', 'errand', 'moving', 'carwash', 'barber', 'beauty', 'tattoo', 'chef', 'photography', 'baker', 'tutor', 'sneaker', 'washingmat', 'animals', 'landscaping', 'catering', 'daycare', 'storage', 'other']);
+const ALLOWED_TYPES = new Set(['cleaning', 'domestic', 'maid', 'nanny', 'handyman', 'errand', 'moving', 'carwash', 'tyre', 'barber', 'beauty', 'tattoo', 'chef', 'photography', 'baker', 'tutor', 'sneaker', 'washingmat', 'animals', 'landscaping', 'catering', 'daycare', 'storage', 'other']);
+const ALLOWED_TYRE_VEHICLES = new Set(['car', 'bakkie', 'truck', 'motorcycle', 'other']);
+const ALLOWED_TYRE_ISSUES = new Set(['puncture', 'flat-tyre', 'stuck-wheel', 'spare-wheel', 'multiple-tyres', 'other']);
 const userId = (req) => req.user?.id;
 const distanceKm = (aLat, aLng, bLat, bLng) => {
   const rad = (value) => value * Math.PI / 180;
@@ -32,6 +35,17 @@ const notify = async (recipient, title, message, job, extra = {}) => {
   }
 };
 
+const redactTyrePickupForProvider = (job) => {
+  const result = job.toObject ? job.toObject() : { ...job };
+  if (result.serviceType === 'tyre') {
+    result.address = 'Exact pickup location shared after the rider approves the quote.';
+    delete result.latitude;
+    delete result.longitude;
+    if (result.customer && typeof result.customer === 'object') delete result.customer.phone;
+  }
+  return result;
+};
+
 export const getWorkerAvailability = async (req, res) => {
   const user = await User.findById(userId(req)).select('workerAvailability');
   if (!user) return res.status(404).json({ message: 'Account not found.' });
@@ -44,12 +58,17 @@ export const updateWorkerAvailability = async (req, res) => {
   const { latitude, longitude } = req.body;
   if (online && !validCoords(latitude, longitude)) return res.status(400).json({ message: 'Allow location access to go online for nearby service requests.' });
 
-  const [helpers, services] = await Promise.all([
+  const [helpers, services, tyreProvider] = await Promise.all([
     Helper.find({ userRef: id }).select('type'),
     Service.find({ $or: [{ userRef: id }, { creator: id }] }).select('type'),
+    TyreProvider.exists({ userRef: id, status: 'active' }),
   ]);
-  if (!helpers.length && !services.length) return res.status(403).json({ message: 'Create a helper or service listing before going online.' });
-  const serviceTypes = [...new Set([...helpers, ...services].map((item) => String(item.type || '').trim().toLowerCase()).filter((type) => ALLOWED_TYPES.has(type)))];
+  if (!helpers.length && !services.length && !tyreProvider) return res.status(403).json({ message: 'Create a helper, service listing, or tyre-assistance profile before going online.' });
+  const serviceTypes = [...new Set([
+    ...helpers.map((item) => String(item.type || '').trim().toLowerCase()),
+    ...services.map((item) => String(item.type || '').trim().toLowerCase()),
+    ...(tyreProvider ? ['tyre'] : []),
+  ].filter((type) => ALLOWED_TYPES.has(type)))];
   if (online && !serviceTypes.length) return res.status(400).json({ message: 'Your current listings do not match an on-demand service category yet.' });
 
   const availability = { online, serviceTypes: online ? serviceTypes : [], updatedAt: new Date() };
@@ -68,12 +87,17 @@ export const createOnDemandJob = async (req, res) => {
   const customerId = userId(req);
   const serviceType = String(req.body.serviceType || '').trim().toLowerCase();
   const description = String(req.body.description || '').trim().slice(0, 1200);
+  const vehicleType = String(req.body.vehicleType || '').trim().slice(0, 40);
+  const issueType = String(req.body.issueType || '').trim().slice(0, 80);
   const address = String(req.body.address || '').trim().slice(0, 500);
   const latitude = Number(req.body.latitude);
   const longitude = Number(req.body.longitude);
   const scheduledFor = new Date(req.body.scheduledFor);
   const budget = Number(req.body.budget || 0);
   const radiusKm = Math.min(50, Math.max(1, Number(req.body.radiusKm) || 15));
+  if (serviceType === 'tyre' && (!ALLOWED_TYRE_VEHICLES.has(vehicleType) || !ALLOWED_TYRE_ISSUES.has(issueType))) {
+    return res.status(400).json({ message: 'Choose the vehicle type and tyre issue so the right professional can respond.' });
+  }
   if (!ALLOWED_TYPES.has(serviceType) || !description || !address || !validCoords(latitude, longitude) || !Number.isFinite(scheduledFor.getTime()) || scheduledFor <= new Date() || !Number.isFinite(budget) || budget < 0) {
     return res.status(400).json({ message: 'Enter a service, job description, future time, address and valid location.' });
   }
@@ -83,15 +107,28 @@ export const createOnDemandJob = async (req, res) => {
     'workerAvailability.online': true,
     'workerAvailability.serviceTypes': serviceType,
     'workerAvailability.updatedAt': { $gte: new Date(Date.now() - ONLINE_STALE_MS) },
+    ...(serviceType === 'tyre' ? { kycStatus: 'verified' } : {}),
   }).select('_id username workerAvailability');
+  let eligibleTyreProviders = null;
+  if (serviceType === 'tyre') {
+    const profiles = await TyreProvider.find({
+      userRef: { $in: onlineWorkers.map((worker) => worker._id) },
+      status: 'active',
+      vehicleTypes: vehicleType,
+      issueTypes: issueType,
+    }).select('userRef');
+    eligibleTyreProviders = new Set(profiles.map((profile) => String(profile.userRef)));
+  }
   const candidates = onlineWorkers.filter((worker) => {
     const location = worker.workerAvailability || {};
-    return validCoords(location.latitude, location.longitude) && distanceKm(latitude, longitude, Number(location.latitude), Number(location.longitude)) <= radiusKm;
+    return (serviceType !== 'tyre' || eligibleTyreProviders.has(String(worker._id)))
+      && validCoords(location.latitude, location.longitude)
+      && distanceKm(latitude, longitude, Number(location.latitude), Number(location.longitude)) <= radiusKm;
   });
   if (!candidates.length) return res.status(409).json({ message: `No ${serviceType} workers are online within ${radiusKm} km right now. Try a larger area or schedule later.` });
 
   const job = await OnDemandJob.create({
-    customer: customerId, serviceType, description, address, latitude, longitude, scheduledFor, budget, radiusKm,
+    customer: customerId, serviceType, vehicleType, issueType, description, address, latitude, longitude, scheduledFor, budget, radiusKm,
     offeredTo: candidates.map((worker) => worker._id), status: 'searching',
   });
   const customer = await User.findById(customerId).select('username');
@@ -100,25 +137,56 @@ export const createOnDemandJob = async (req, res) => {
     'Nearby service request',
     `${customer?.username || 'A customer'} needs ${serviceType} help ${distanceKm(latitude, longitude, worker.workerAvailability.latitude, worker.workerAvailability.longitude).toFixed(1)} km away. Open Work Now to respond.`,
     job,
+    { link: '/work-now?view=requests' },
   )));
   res.status(201).json({ job, matchedWorkers: candidates.length });
 };
 
 export const listOnDemandJobs = async (req, res) => {
   const id = userId(req);
-  const jobs = await OnDemandJob.find({ $or: [{ customer: id }, { offeredTo: id }, { acceptedBy: id }] })
-    .sort({ createdAt: -1 }).limit(100)
-    .populate('customer', 'username avatar phone')
-    .populate('acceptedBy', 'username avatar phone');
+  const [jobs, viewer] = await Promise.all([
+    OnDemandJob.find({ $or: [{ customer: id }, { offeredTo: id }, { acceptedBy: id }] })
+      .sort({ createdAt: -1 }).limit(100)
+      .populate('customer', 'username avatar phone')
+      .populate('acceptedBy', 'username avatar phone'),
+    User.findById(id).select('workerAvailability.latitude workerAvailability.longitude'),
+  ]);
+  const tyreProviderIds = jobs.filter((job) => job.serviceType === 'tyre' && job.acceptedBy).map((job) => job.acceptedBy._id || job.acceptedBy);
+  const tyreProfiles = tyreProviderIds.length
+    ? await TyreProvider.find({ userRef: { $in: tyreProviderIds } }).select('userRef businessName').lean()
+    : [];
+  const tyreNamesByUser = new Map(tyreProfiles.map((profile) => [String(profile.userRef), profile.businessName]));
   const safeJobs = jobs.map((job) => {
     const result = job.toObject();
+    if (result.serviceType === 'tyre' && result.acceptedBy) {
+      result.acceptedBy.tyreProviderName = tyreNamesByUser.get(String(result.acceptedBy._id || result.acceptedBy)) || '';
+    }
     const isCustomer = String(result.customer?._id || result.customer) === String(id);
     const isAssignedWorker = String(result.acceptedBy?._id || result.acceptedBy || '') === String(id);
     if (!isCustomer && !isAssignedWorker) {
       result.address = 'Exact address shared after a worker accepts.';
       delete result.latitude;
       delete result.longitude;
+      delete result.quoteAmount;
+      delete result.quoteNote;
+      delete result.quoteStatus;
+      delete result.quoteSubmittedAt;
+      delete result.quoteReviewedAt;
       if (result.customer && typeof result.customer === 'object') delete result.customer.phone;
+    }
+    if (result.serviceType === 'tyre' && !isCustomer && (!isAssignedWorker || result.quoteStatus !== 'approved')) {
+      result.address = isAssignedWorker ? 'Exact pickup location shared after the rider approves the quote.' : 'Exact address shared after a worker accepts.';
+      delete result.latitude;
+      delete result.longitude;
+      if (result.customer && typeof result.customer === 'object') delete result.customer.phone;
+    }
+    if (result.serviceType === 'tyre' && !isCustomer && validCoords(viewer?.workerAvailability?.latitude, viewer?.workerAvailability?.longitude)) {
+      result.approximateDistanceKm = Number(distanceKm(
+        Number(viewer.workerAvailability.latitude),
+        Number(viewer.workerAvailability.longitude),
+        Number(result.latitude ?? job.latitude),
+        Number(result.longitude ?? job.longitude),
+      ).toFixed(1));
     }
     return result;
   });
@@ -137,8 +205,8 @@ export const respondToOnDemandJob = async (req, res) => {
       { new: true },
     ).populate('customer', 'username avatar phone');
     if (!job) return res.status(409).json({ message: 'This request was already claimed or is no longer available.' });
-    await notify(job.customer._id, 'Worker accepted your request', `A nearby worker accepted your ${job.serviceType} request.`, job, { status: job.status });
-    return res.json({ job });
+    await notify(job.customer._id, 'Worker accepted your request', `A nearby worker accepted your ${job.serviceType} request.`, job, { status: job.status, link: '/work-now?view=requested' });
+    return res.json({ job: redactTyrePickupForProvider(job) });
   }
   if (action === 'decline') {
     const job = await OnDemandJob.findOneAndUpdate(
@@ -149,11 +217,55 @@ export const respondToOnDemandJob = async (req, res) => {
     if (!job) return res.status(409).json({ message: 'This request is no longer available.' });
     if (job.offeredTo.length && job.offeredTo.every((workerId) => job.declinedBy.some((declinedId) => String(declinedId) === String(workerId)))) {
       const unmatchedJob = await OnDemandJob.findOneAndUpdate({ _id: job._id, status: 'searching', acceptedBy: null }, { $set: { status: 'unmatched' } }, { new: true });
-      if (unmatchedJob) await notify(unmatchedJob.customer, 'No worker accepted yet', 'No nearby worker accepted this request. Try again later or choose a specific provider.', unmatchedJob, { status: 'unmatched' });
+      if (unmatchedJob) await notify(unmatchedJob.customer, 'No worker accepted yet', 'No nearby worker accepted this request. Try again later or choose a specific provider.', unmatchedJob, { status: 'unmatched', link: '/work-now?view=completed' });
     }
-    return res.json({ job });
+    return res.json({ job: redactTyrePickupForProvider(job) });
   }
   return res.status(400).json({ message: 'Choose accept or decline.' });
+};
+
+export const submitOnDemandQuote = async (req, res) => {
+  const id = userId(req);
+  const { jobId } = req.params;
+  const amount = Number(req.body.amount);
+  const note = String(req.body.note || '').trim().slice(0, 500);
+  if (!mongoose.isValidObjectId(jobId)) return res.status(400).json({ message: 'Invalid service request.' });
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) return res.status(400).json({ message: 'Enter a valid quote amount greater than R0.' });
+
+  const job = await OnDemandJob.findOneAndUpdate(
+    {
+      _id: jobId,
+      acceptedBy: id,
+      serviceType: 'tyre',
+      status: 'accepted',
+      quoteStatus: { $in: ['not_submitted', 'rejected', null] },
+    },
+    { $set: { quoteAmount: amount, quoteNote: note, quoteStatus: 'pending', quoteSubmittedAt: new Date(), quoteReviewedAt: null } },
+    { new: true },
+  );
+  if (!job) return res.status(409).json({ message: 'A quote can only be sent for an accepted tyre request before you start driving. You may revise a declined quote.' });
+  await notify(job.customer, 'Tyre quote needs your approval', `Your tyre professional quoted R${amount.toFixed(2)}. Review it before they travel to you.`, job, { quoteStatus: job.quoteStatus, quoteAmount: amount, link: '/work-now?view=requested' });
+  return res.json({ job: redactTyrePickupForProvider(job) });
+};
+
+export const respondToOnDemandQuote = async (req, res) => {
+  const id = userId(req);
+  const { jobId } = req.params;
+  const { action } = req.body;
+  if (!mongoose.isValidObjectId(jobId)) return res.status(400).json({ message: 'Invalid service request.' });
+  if (!['approve', 'decline'].includes(action)) return res.status(400).json({ message: 'Choose approve or decline for this quote.' });
+
+  const job = await OnDemandJob.findOneAndUpdate(
+    { _id: jobId, customer: id, serviceType: 'tyre', status: 'accepted', quoteStatus: 'pending' },
+    { $set: { quoteStatus: action === 'approve' ? 'approved' : 'rejected', quoteReviewedAt: new Date() } },
+    { new: true },
+  );
+  if (!job) return res.status(409).json({ message: 'There is no pending tyre quote to review.' });
+  const message = action === 'approve'
+    ? `The rider approved your R${Number(job.quoteAmount).toFixed(2)} tyre quote. You may now travel to the pickup.`
+    : 'The rider declined your tyre quote. You may send a revised quote before travelling.';
+  await notify(job.acceptedBy, action === 'approve' ? 'Tyre quote approved' : 'Tyre quote declined', message, job, { quoteStatus: job.quoteStatus, quoteAmount: job.quoteAmount, link: '/work-now?view=requests' });
+  return res.json({ job });
 };
 
 export const updateOnDemandJobStatus = async (req, res) => {
@@ -161,12 +273,28 @@ export const updateOnDemandJobStatus = async (req, res) => {
   const { status } = req.body;
   const previousStatuses = { enroute: ['accepted'], ongoing: ['accepted', 'enroute'], completed: ['ongoing'] };
   if (!Object.hasOwn(previousStatuses, status)) return res.status(400).json({ message: 'Invalid service status.' });
+  if (!mongoose.isValidObjectId(req.params.jobId)) return res.status(400).json({ message: 'Invalid service request.' });
+  const existing = await OnDemandJob.findOne({ _id: req.params.jobId, acceptedBy: id });
+  if (!existing || !previousStatuses[status].includes(existing.status)) return res.status(409).json({ message: 'This request cannot move to that status.' });
+  if (existing.serviceType === 'tyre' && status === 'enroute' && existing.quoteStatus !== 'approved') {
+    return res.status(409).json({ message: 'Wait for the rider to approve your quote before travelling to the pickup.' });
+  }
+  if (existing.serviceType === 'tyre' && status === 'ongoing' && existing.status !== 'enroute') {
+    return res.status(409).json({ message: 'Mark yourself on the way after quote approval before starting the tyre job.' });
+  }
+  const allowedStatuses = existing.serviceType === 'tyre' && status === 'ongoing' ? ['enroute'] : previousStatuses[status];
+  const statusFilter = {
+    _id: existing._id,
+    acceptedBy: id,
+    status: { $in: allowedStatuses },
+    ...(existing.serviceType === 'tyre' && status === 'enroute' ? { quoteStatus: 'approved' } : {}),
+  };
   const job = await OnDemandJob.findOneAndUpdate(
-    { _id: req.params.jobId, acceptedBy: id, status: { $in: previousStatuses[status] } },
+    statusFilter,
     { $set: { status } }, { new: true },
   );
   if (!job) return res.status(409).json({ message: 'This request cannot move to that status.' });
-  await notify(job.customer, 'Service request update', `Your ${job.serviceType} request is now ${status.replace('_', ' ')}.`, job, { status });
+  await notify(job.customer, 'Service request update', `Your ${job.serviceType} request is now ${status.replace('_', ' ')}.`, job, { status, link: status === 'completed' ? '/work-now?view=completed' : '/work-now?view=requested' });
   return res.json({ job });
 };
 

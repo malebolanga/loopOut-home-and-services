@@ -510,7 +510,7 @@ export const getHostBookings = async (req, res) => {
     })
       // Return only fields the host dashboard renders. Populating a User
       // without a projection would expose private profile fields to the API.
-      .populate({ path: 'listing', select: 'name title kind bedrooms imageUrls address regularPrice userRef totalUnits numberOfRooms numberOfApartments roomTypes', populate: { path: 'userRef', select: 'username avatar location' } })
+      .populate({ path: 'listing', select: 'name title kind type pricePeriod bedrooms imageUrls address regularPrice userRef totalUnits numberOfRooms numberOfApartments roomTypes', populate: { path: 'userRef', select: 'username avatar location' } })
       .populate({ path: 'helper', select: 'name title imageUrls address regularPrice userRef', populate: { path: 'userRef', select: 'username avatar location' } })
       .populate({ path: 'service', select: 'name title imageUrls address regularPrice price userRef creator', populate: [{ path: 'userRef', select: 'username avatar location' }, { path: 'creator', select: 'username avatar location' }] })
       .populate({ path: 'event', select: 'name title imageUrls address regularPrice userRef', populate: { path: 'userRef', select: 'username avatar location' } })
@@ -544,7 +544,7 @@ export const getUserBookings = async (req, res) => {
     let bookings;
     try {
       bookings = await Booking.find({ user: userId })
-        .populate({ path: 'listing', select: 'name title kind bedrooms imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
+        .populate({ path: 'listing', select: 'name title kind type pricePeriod bedrooms imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
         .populate({ path: 'helper', select: 'name title type imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
         .populate({ path: 'service', select: 'name title type imageUrls address businessAddress location price userRef creator contact phone', populate: [{ path: 'userRef', select: 'username avatar phone' }, { path: 'creator', select: 'username avatar phone' }] })
         .populate({ path: 'event', select: 'name title imageUrls address businessAddress location price userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })

@@ -3,6 +3,55 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import MovingIssuesReview from '../components/shuttle/MovingIssuesReview';
+import { getDownloadURL, ref } from 'firebase/storage';
+import { storage } from '../firebase';
+
+function PhotoEvidence({ src, alt, className = 'h-52 w-full' }) {
+  const [imageSrc, setImageSrc] = useState(src || '');
+  const [failed, setFailed] = useState(false);
+  const [refreshAttempted, setRefreshAttempted] = useState(false);
+
+  useEffect(() => {
+    setImageSrc(src || '');
+    setFailed(false);
+    setRefreshAttempted(false);
+  }, [src]);
+
+  const refreshImageUrl = async () => {
+    if (!src || refreshAttempted) { setFailed(true); return; }
+    setRefreshAttempted(true);
+    try {
+      const parsed = new URL(src);
+      const objectMatch = parsed.pathname.match(/\/b\/([^/]+)\/o\/(.+)$/);
+      const bucket = objectMatch ? decodeURIComponent(objectMatch[1]) : '';
+      if (parsed.hostname !== 'firebasestorage.googleapis.com' || bucket !== storage.app.options.storageBucket || !objectMatch?.[2]) {
+        setFailed(true);
+        return;
+      }
+      const freshUrl = await getDownloadURL(ref(storage, decodeURIComponent(objectMatch[2])));
+      if (freshUrl !== imageSrc) setImageSrc(freshUrl);
+      else setFailed(true);
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  if (!src || failed) {
+    return (
+      <div role="status" className={`${className} flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-center dark:border-gray-700 dark:bg-gray-800`}>
+        <span aria-hidden="true" className="text-2xl">📷</span>
+        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{src ? 'Photo could not be displayed' : 'No photo was submitted'}</span>
+        {src && <a href={imageSrc || src} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" className="text-xs font-bold text-teal-700 underline dark:text-teal-300">Open original photo</a>}
+      </div>
+    );
+  }
+
+  return (
+    <a href={imageSrc} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" aria-label={`Open ${alt}`} className={`block overflow-hidden rounded-lg bg-slate-100 dark:bg-gray-800 ${className}`}>
+      <img src={imageSrc} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={refreshImageUrl} className="h-full w-full object-contain" />
+    </a>
+  );
+}
 
 const ACTIVITY_ACTION_LABELS = {
   search_submitted: 'Submitted a search (search terms are not stored)',
@@ -493,7 +542,7 @@ export default function AdminVerificationReview() {
                   ];
                   return <article key={vehicleId} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
                     <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-bold text-slate-900 dark:text-white">{vehicle.vehicleDescription} · {vehicle.vehicleType}</h3><p className="text-xs text-slate-500 dark:text-slate-400">Colour: {vehicle.carColor} · Plate: {vehicle.plateNumber}</p></div><p className="text-xs text-slate-500 dark:text-slate-400">Submitted {vehicle.verificationSubmittedAt ? new Date(vehicle.verificationSubmittedAt).toLocaleString() : 'date not recorded'}</p></div>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="text-xs font-bold">Assigned driver</p><p className="mt-1 text-sm">{vehicle.driverDisplayName} · {driver.email || 'email unavailable'}</p><p className="mt-1 text-xs text-gray-500">LoopOut account: {driver.username || 'unknown'}</p>{vehicle.driverPhotoUrl && <img src={vehicle.driverPhotoUrl} alt="Submitted driver" className="mt-2 h-28 w-28 rounded-lg object-cover" />}</div><div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold">Truck or minivan photo</p>{vehicle.vehicleImageUrl && <a href={vehicle.vehicleImageUrl} target="_blank" rel="noreferrer" referrerPolicy="no-referrer"><img src={vehicle.vehicleImageUrl} alt={`Submitted ${vehicle.vehicleType} · ${vehicle.carColor}`} className="mb-2 h-36 w-full rounded-lg bg-slate-100 object-cover dark:bg-gray-800" /></a>}<p className="mb-2 text-xs font-bold">Vehicle licence / registration PDF</p><a href={vehicle.vehicleLicenceDocumentUrl} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" className="text-xs font-semibold text-teal-700 underline dark:text-teal-300">Open submitted document</a></div></div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="text-xs font-bold">Assigned driver</p><p className="mt-1 text-sm">{vehicle.driverDisplayName} · {driver.email || 'email unavailable'}</p><p className="mt-1 text-xs text-gray-500">LoopOut account: {driver.username || 'unknown'}</p><PhotoEvidence src={vehicle.driverPhotoUrl} alt="Submitted driver" className="mt-2 h-28 w-28" /></div><div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold">Truck or minivan photo</p><PhotoEvidence src={vehicle.vehicleImageUrl} alt={`Submitted ${vehicle.vehicleType} · ${vehicle.carColor}`} className="mb-2 h-36 w-full" /><p className="mb-2 text-xs font-bold">Vehicle licence / registration PDF</p><a href={vehicle.vehicleLicenceDocumentUrl} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" className="text-xs font-semibold text-teal-700 underline dark:text-teal-300">Open submitted document</a></div></div>
                     <fieldset className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-gray-800"><legend className="px-1 text-sm font-semibold">Manual vehicle review</legend>{checksList.map(([key, label]) => <label key={key} className="flex items-start gap-2 text-xs"><input type="checkbox" checked={selected[key] === true} onChange={(event) => setMovingVehicleChecks((current) => ({ ...current, [vehicleId]: { ...(current[vehicleId] || {}), [key]: event.target.checked } }))} className="mt-0.5 h-4 w-4 accent-teal-700" /><span>{label}</span></label>)}</fieldset>
                     <label htmlFor={`moving-review-note-${vehicleId}`} className="mt-3 block text-xs font-semibold">Review note (required when rejecting)</label><textarea id={`moving-review-note-${vehicleId}`} value={movingVehicleNotes[vehicleId] || ''} onChange={(event) => setMovingVehicleNotes((current) => ({ ...current, [vehicleId]: event.target.value }))} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm dark:border-gray-700 dark:bg-gray-950" placeholder="Explain what the owner should correct if rejecting." />
                     <div className="mt-3 flex justify-end gap-2"><button type="button" disabled={savingId === `moving-${vehicleId}` || !String(movingVehicleNotes[vehicleId] || '').trim()} onClick={() => decideMovingVehicle(vehicle, 'rejected')} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Reject and request correction</button><button type="button" disabled={savingId === `moving-${vehicleId}` || !checksList.every(([key]) => selected[key] === true)} onClick={() => decideMovingVehicle(vehicle, 'approved')} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingId === `moving-${vehicleId}` ? 'Saving…' : 'Approve vehicle'}</button></div>
@@ -529,9 +578,7 @@ export default function AdminVerificationReview() {
                     </div>
                     <div className="rounded-xl border border-slate-200 p-4 dark:border-gray-700">
                       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Live selfie</p>
-                      <a href={submission.liveSelfieUrl} target="_blank" rel="noreferrer">
-                        <img src={submission.liveSelfieUrl} alt="Applicant live selfie" className="h-48 w-full rounded-lg bg-slate-100 object-contain dark:bg-gray-800" />
-                      </a>
+                      <PhotoEvidence src={submission.liveSelfieUrl} alt="Applicant live selfie" className="h-48 w-full" />
                     </div>
                   </div>
 

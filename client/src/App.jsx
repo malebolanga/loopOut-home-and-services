@@ -169,6 +169,7 @@ const Inbox = lazy(() => import('./pages/Inbox'));
 
 const CreateRequest = lazy(() => import('./pages/CreateRequest'));
 const WorkNow = lazy(() => import('./pages/WorkNow'));
+const TyreProviderRegistration = lazy(() => import('./pages/TyreProviderRegistration'));
 const TaxiDispatch = lazy(() => import('./pages/TaxiDispatch'));
 const TaxiRideShare = lazy(() => import('./pages/TaxiRideShare'));
 const MicroGigs = lazy(() => import('./pages/MicroGigs'));
@@ -232,6 +233,8 @@ const AnimatedRoutes = () => {
         <Route path="/neighborhood-gigs" element={<PageTransition><MicroGigs /></PageTransition>} />
         <Route path="/create-request" element={<PageTransition><CreateRequest /></PageTransition>} />
         <Route path="/work-now" element={<PageTransition><WorkNow /></PageTransition>} />
+        <Route path="/tyre-assist" element={<Navigate to="/work-now?service=tyre" replace />} />
+        <Route path="/tyre-assist/register" element={<PageTransition><TyreProviderRegistration /></PageTransition>} />
         <Route path="/taxi" element={<PageTransition><TaxiDispatch /></PageTransition>} />
         <Route path="/taxi/share/:shareToken" element={<PageTransition><TaxiRideShare /></PageTransition>} />
 
@@ -519,7 +522,8 @@ function AppContent() {
     '/admin/verification',
     '/shuttles',
     '/shuttle',
-    '/transport'
+    '/transport',
+    '/work-now'
   ];
   const hideHeaderPaths = [
     '/sign-in',
@@ -551,6 +555,7 @@ function AppContent() {
     '/upcoming-bookings',
     '/my-bookings',
     '/upcoming',
+    '/work-now',
     '/wishlist',
     '/notifications',
     '/settings',
@@ -613,7 +618,7 @@ function AppContent() {
           <AnimatedRoutes />
         </Suspense>
       </div>
-      {!isStoragePage && !isInboxPage && !isAdminPage && !isShuttlePage && !isTaxiPage && <BottomNav />}
+      {!isStoragePage && !isInboxPage && !isAdminPage && !isShuttlePage && !isTaxiPage && location.pathname !== '/work-now' && <BottomNav />}
       {!hideFooter && <Footer />}
     </div>
   );

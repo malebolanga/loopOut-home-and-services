@@ -16,10 +16,17 @@ export const isNativePlatform = () => {
     if (Capacitor.isNativePlatform()) return true;
     if (typeof Capacitor.getPlatform === 'function' && Capacitor.getPlatform() !== 'web') return true;
     if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return true;
-  } catch (e) {}
+  } catch {
+    // Capacitor runtime not present on standard web browsers
+  }
 
   // Capacitor Android WebView serves from https://localhost (or capacitor://localhost)
-  // while running on an Android/iOS device
+  // while running on an Android/iOS device. Never treat Vite dev server + browser
+  // mobile device emulation as a native Capacitor shell.
+  if (import.meta.env.DEV) {
+    return false;
+  }
+
   if (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
     if (window.location.protocol === 'file:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
       return true;
@@ -45,8 +52,8 @@ export const getApiBaseUrl = () => {
     return envUrl || DEFAULT_PRODUCTION_API_URL;
   }
 
-  // 3. Local desktop browser development (running Vite dev server on PC localhost)
-  if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+  // 3. Local Vite dev server (localhost, 127.0.0.1, LAN IP, or browser mobile emulation)
+  if (import.meta.env.DEV || ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
     return '';
   }
 

@@ -80,6 +80,7 @@ const serviceSchema = new mongoose.Schema(
         'daycare',
         'schoolTransport',
         'carwash', // ✅ NEW: Car wash service type
+        'tyre',
         'storage' // ✅ NEW: Storage service type
       ]
     },

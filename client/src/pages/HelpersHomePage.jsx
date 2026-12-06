@@ -213,10 +213,11 @@ const HelpersHomePage = () => {
             </div>
          </div>
          
-         {/* Show Map Toggle Floating Button (Airbnb style) */}
-         <button 
+         {/* Keep the unfinished helper map control out of mobile listing cards. */}
+         <div className="mb-5 hidden justify-end lg:flex">
+         <button
            onClick={() => setShowMap(!showMap)}
-           className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white rounded-full px-5 py-3.5 flex items-center gap-2 shadow-xl hover:scale-105 transition-transform font-semibold text-sm"
+           className="flex items-center gap-2 rounded-full bg-gray-900 px-5 py-3.5 text-sm font-semibold text-white shadow-xl transition-transform hover:scale-105"
          >
            {showMap ? (
              <><span>Show list</span> <ListIcon className="w-4 h-4" /></>
@@ -224,6 +225,7 @@ const HelpersHomePage = () => {
              <><span>Show map</span> <Map className="w-4 h-4" /></>
            )}
          </button>
+         </div>
 
          <div className={`flex flex-col lg:flex-row gap-8`}>
             {/* Grid */}

@@ -30,6 +30,10 @@ export const CategoriesSlider = ({ navigate, TOP_CATEGORIES = [] }) => {
   };
 
   const handleCategoryClick = (category) => {
+    if (category.id === 'tyre-assistance') {
+      navigate('/tyre-assist');
+      return;
+    }
     const helpers = ['sneaker', 'washingmat', 'animals', 'domestic', 'tutor', 'maid', 'beauty', 'cleaner', 'nanny', 'barber', 'carwash', 'moving', 'other'];
     const services = ['baker', 'photograph', 'transport', 'tattoo', 'hair', 'nails', 'massage', 'chef', 'landscaping', 'electrician', 'handyman', 'catering', 'schoolTransport', 'daily', 'daycare', 'storage'];
     const properties = ['rental', 'guesthouse'];

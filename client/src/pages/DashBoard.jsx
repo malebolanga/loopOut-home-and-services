@@ -37,6 +37,7 @@ import { FaWhatsapp } from 'react-icons/fa';
 import PropTypes from 'prop-types';
 import ImageWithFallback from '../components/ImageWithFallback';
 import BookingLiveLocation from '../components/BookingLiveLocation';
+import { getPropertyRatePeriod } from '../utils/listingDisplay';
 
 const statusConfig = {
   pending: { color: 'bg-yellow-100 text-yellow-800 border-yellow-200', label: 'Pending Approval' },
@@ -165,12 +166,30 @@ export default function DashBoard() {
     };
   };
 
-  const getDurationLabel = (startStr, endStr, type) => {
+  const formatDateOnly = (dateStr) => {
+    if (!dateStr) return 'N/A';
+    const datePart = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const date = datePart
+      ? new Date(Number(datePart[1]), Number(datePart[2]) - 1, Number(datePart[3]))
+      : new Date(dateStr);
+    if (isNaN(date.getTime())) return 'N/A';
+    return date.toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  };
+
+  const getDurationLabel = (startStr, endStr, type, ratePeriod = '') => {
     if (!startStr || !endStr) return '';
     const start = new Date(startStr);
     const end = new Date(endStr);
     const diffMs = Math.max(0, end.getTime() - start.getTime());
     const hours = Math.round(diffMs / (1000 * 60 * 60));
+    if (type === 'listing' && ratePeriod === 'month') {
+      const months = Math.max(1,
+        (end.getFullYear() - start.getFullYear()) * 12
+        + end.getMonth() - start.getMonth()
+        + (end.getDate() > start.getDate() ? 1 : 0)
+      );
+      return `${months} ${months === 1 ? 'Month' : 'Months'}`;
+    }
     if (type === 'listing' || hours >= 24) {
       const days = Math.max(1, Math.round(hours / 24));
       return `${days} ${days === 1 ? 'Night' : 'Nights'}`;
@@ -184,7 +203,8 @@ export default function DashBoard() {
 
   const getCategoryBadge = (booking) => {
     if (booking.type === 'listing') {
-      return 'PROPERTY OVERNIGHT STAY';
+      if (booking.isMonthlyRental) return 'LONG-TERM RENTAL';
+      return booking.listingRatePeriod === 'hour' ? 'HOURLY SPACE BOOKING' : 'SHORT STAY';
     }
     if (booking.type === 'helper') {
       const sub = (booking.helperDetails?.type || '').toUpperCase();
@@ -214,6 +234,13 @@ export default function DashBoard() {
             const startStr = b.startDate || b.date;
             const endStr = b.endDate || b.date;
             const itemObj = b.listing || b.helper || b.service || b.event;
+            const listingType = String(b.listing?.type || '').toLowerCase();
+            const listingRatePeriod = b.listing
+              ? b.listing.pricePeriod || (['rent', 'rent-long', 'rent-short', 'apartment'].includes(listingType) ? 'month' : getPropertyRatePeriod(b.listing))
+              : '';
+            const isMonthlyRental = Boolean(b.listing && listingRatePeriod === 'month');
+            const isDirectPayAccommodation = Boolean(b.listing && ['day', 'night', 'month'].includes(listingRatePeriod));
+            const selectedRoomRate = b.listing?.roomTypes?.find((room) => room.name === b.subtype)?.price;
             const hostObj = itemObj?.userRef || b.host;
             const requesterObj = b.user;
 
@@ -228,9 +255,13 @@ export default function DashBoard() {
 
             return {
               ...b,
-              startFormatted: formatDateTime(startStr),
-              endFormatted: formatDateTime(endStr),
-              durationLabel: getDurationLabel(startStr, endStr, b.listing ? 'listing' : 'service'),
+              startFormatted: isMonthlyRental ? { date: formatDateOnly(startStr), time: '' } : formatDateTime(startStr),
+              endFormatted: isMonthlyRental ? { date: formatDateOnly(endStr), time: '' } : formatDateTime(endStr),
+              durationLabel: getDurationLabel(startStr, endStr, b.listing ? 'listing' : 'service', listingRatePeriod),
+              listingRatePeriod,
+              isMonthlyRental,
+              isDirectPayAccommodation,
+              monthlyRent: isMonthlyRental ? Number(selectedRoomRate ?? b.listing.regularPrice) || 0 : 0,
               itemName: itemTitle,
               requesterName: reqName,
               requesterPhone: reqPhone,
@@ -579,9 +610,9 @@ export default function DashBoard() {
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-gray-600 dark:text-white min-w-0">
                       <CalendarIcon className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                      <span className="font-semibold whitespace-nowrap">{booking.startFormatted.date}, {booking.startFormatted.time}</span>
+                      <span className="font-semibold whitespace-nowrap">{booking.startFormatted.date}{booking.startFormatted.time ? `, ${booking.startFormatted.time}` : ''}</span>
                       <span className="text-gray-300">→</span>
-                      <span className="font-semibold whitespace-nowrap">{booking.endFormatted.date}, {booking.endFormatted.time}</span>
+                      <span className="font-semibold whitespace-nowrap">{booking.endFormatted.date}{booking.endFormatted.time ? `, ${booking.endFormatted.time}` : ''}</span>
                     </div>
                     {booking.durationLabel && (
                       <span className="flex-shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
@@ -614,9 +645,22 @@ export default function DashBoard() {
                       <span className="truncate">{booking.location}</span>
                     </a>
                     <span className="flex-shrink-0 text-right text-base font-semibold text-gray-900 dark:text-white">
-                      R{Number(booking.totalAmount).toLocaleString()}<span className="ml-1 text-xs font-normal text-gray-500">total</span>
+                      {booking.isMonthlyRental ? (
+                        <>
+                          <span>R{booking.monthlyRent.toLocaleString()}<span className="ml-1 text-xs font-normal text-gray-500">/month</span></span>
+                          <span className="block text-[10px] font-medium text-gray-500 dark:text-gray-400">R{Number(booking.totalAmount).toLocaleString()} lease estimate</span>
+                        </>
+                      ) : (
+                        <>R{Number(booking.totalAmount).toLocaleString()}<span className="ml-1 text-xs font-normal text-gray-500">{booking.isDirectPayAccommodation ? 'estimated stay total' : 'total'}</span></>
+                      )}
                     </span>
                   </div>
+
+                  {booking.isDirectPayAccommodation && (
+                    <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                      Accommodation payment is arranged directly with the host. LoopOut does not collect it.
+                    </div>
+                  )}
 
                   {(booking.type === 'helper' || booking.type === 'service') && (
                     <BookingLiveLocation
