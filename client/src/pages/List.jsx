@@ -1,3 +1,4 @@
+import { showToast } from '../utils/toast';
 import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
@@ -109,7 +110,7 @@ export default function List() {
       setUserListings(prev => prev.filter(l => l._id !== listingId));
     } catch (error) {
       console.error('Delete error:', error);
-      alert(error.message || 'Failed to delete listing');
+      showToast(error.message || 'Failed to delete listing');
     } finally {
       setDeletingId(null);
     }

@@ -2,6 +2,7 @@
 /* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
 /* eslint-disable react-hooks/exhaustive-deps */
+import { showToast } from '../utils/toast';
 import { X, Camera } from 'lucide-react';
 import { useSelector } from "react-redux";
 import { authenticatedFetch } from "../utils/authenticatedFetch";
@@ -419,7 +420,7 @@ export default function Profile() {
     const phoneNumber = whatsappNumber || currentUser?.phone || '';
 
     if (!phoneNumber) {
-      alert('Please add a phone number in your profile first');
+      showToast('Please add a phone number in your profile first');
       return;
     }
 
@@ -902,7 +903,7 @@ export default function Profile() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {
         console.error('Delete listing failed:', data.message);
-        alert(data.message || 'Failed to delete listing. Please sign in again.');
+        showToast(data.message || 'Failed to delete listing. Please sign in again.');
         return;
       }
 
@@ -923,7 +924,7 @@ export default function Profile() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {
         console.error('Delete event failed:', data.message);
-        alert(data.message || 'Failed to delete event.');
+        showToast(data.message || 'Failed to delete event.');
         return;
       }
 

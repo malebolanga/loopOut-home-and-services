@@ -1,3 +1,4 @@
+import { showToast } from '../utils/toast';
 import { useState, useEffect, useRef } from "react";
 import PropTypes from 'prop-types';
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -1449,7 +1450,7 @@ export default function CreateListing() {
       }));
       setUploadProgress(0);
     } catch (err) {
-      alert("Failed to upload room photo: " + (err.message || err));
+      showToast("Failed to upload room photo: " + (err.message || err));
     } finally {
       setRoomImageUploading(false);
     }
@@ -3476,7 +3477,7 @@ export default function CreateListing() {
                                   const file = e.target.files[0];
                                   if (!file) return;
                                   if (file.size > 10 * 1024 * 1024) {
-                                    alert('PDF must be under 10 MB');
+                                    showToast('PDF must be under 10 MB');
                                     return;
                                   }
                                   try {
@@ -3484,7 +3485,7 @@ export default function CreateListing() {
                                     setListingForm(prev => ({ ...prev, storagePolicyDocUrl: url }));
                                     setUploadProgress(0);
                                   } catch (err) {
-                                    alert('Upload error: ' + err.message);
+                                    showToast('Upload error: ' + err.message);
                                   }
                                 }}
                               />

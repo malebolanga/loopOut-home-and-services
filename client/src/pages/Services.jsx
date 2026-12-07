@@ -1,5 +1,6 @@
 /* eslint-disable no-undef */
 // Services.jsx - Airbnb-Style Professional Design
+import { showToast } from '../utils/toast';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -817,7 +818,7 @@ const ServicePage = () => {
       });
     } else {
       navigator.clipboard.writeText(window.location.href);
-      alert('Link copied to clipboard!');
+      showToast('Link copied to clipboard!');
     }
   };
 
@@ -1155,30 +1156,30 @@ const ServicePage = () => {
 
   const handleQuickBooking = async () => {
     if (!service?.contact) {
-      alert("Service contact information is missing.");
+      showToast("Service contact information is missing.");
       return;
     }
     if (!bookingData.name || !bookingData.phone) {
-      alert("Please fill in your name and phone number first.");
+      showToast("Please fill in your name and phone number first.");
       return;
     }
     if (!bookingData.date || !bookingData.time) {
-      alert("Please select date and time for your booking.");
+      showToast("Please select date and time for your booking.");
       return;
     }
 
     if (bookingData.date && isDateFullyBooked(bookingData.date)) {
-      alert("This date is not available (fully booked). Please select another date.");
+      showToast("This date is not available (fully booked). Please select another date.");
       return;
     }
 
     if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time)) {
-      alert("This time slot is already booked and not available. Please choose another time.");
+      showToast("This time slot is already booked and not available. Please choose another time.");
       return;
     }
 
     if (isSelectedTimeClosed()) {
-      alert("The selected time falls outside of this service's operating hours. Please check their schedule and select another time.");
+      showToast("The selected time falls outside of this service's operating hours. Please check their schedule and select another time.");
       return;
     }
 
@@ -1194,12 +1195,12 @@ const ServicePage = () => {
     }
 
     if (bookingData.date && isDateFullyBooked(bookingData.date)) {
-      alert("This date is not available (fully booked). Please select another date.");
+      showToast("This date is not available (fully booked). Please select another date.");
       return;
     }
 
     if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time)) {
-      alert("This time slot is already booked and not available. Please choose another time.");
+      showToast("This time slot is already booked and not available. Please choose another time.");
       return;
     }
 
@@ -1245,28 +1246,28 @@ const ServicePage = () => {
     e.preventDefault();
 
     if (!service?.contact) {
-      alert("Service contact information is missing.");
+      showToast("Service contact information is missing.");
       return;
     }
 
     // Basic validation
     if (!bookingData.name || !bookingData.phone) {
-      alert("Please fill in your name and phone number.");
+      showToast("Please fill in your name and phone number.");
       return;
     }
 
     if (!bookingData.date || !bookingData.time) {
-      alert("Please select date and time for your booking.");
+      showToast("Please select date and time for your booking.");
       return;
     }
 
     if (isSelectedTimeClosed()) {
-      alert("The selected time falls outside of this service's operating hours. Please check their schedule and select another time.");
+      showToast("The selected time falls outside of this service's operating hours. Please check their schedule and select another time.");
       return;
     }
 
     if (!bookingData.address) {
-      alert("Please provide your address for service.");
+      showToast("Please provide your address for service.");
       return;
     }
 
@@ -1450,7 +1451,7 @@ const ServicePage = () => {
 
     const receiverId = service.userRef?._id || service.userRef || service.creator;
     if (String(currentUser._id) === String(receiverId)) {
-      alert('You cannot message yourself.');
+      showToast('You cannot message yourself.');
       return;
     }
 
@@ -1465,13 +1466,13 @@ const ServicePage = () => {
       });
       const data = await response.json();
       if (!response.ok) {
-        alert(data.message || 'Failed to start conversation');
+        showToast(data.message || 'Failed to start conversation');
         return;
       }
       navigate(`/messages/${data.conversationId || data._id}`);
     } catch (error) {
       console.error('Error starting conversation:', error);
-      alert('Failed to start conversation. Please try again.');
+      showToast('Failed to start conversation. Please try again.');
     }
   };
 

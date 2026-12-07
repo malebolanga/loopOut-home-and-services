@@ -1,4 +1,5 @@
 /* eslint-disable react/prop-types */
+import { showToast } from '../utils/toast';
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
@@ -127,7 +128,7 @@ const InquiryModal = ({ listing, onClose }) => {
   const handleSend = (e) => {
     e.preventDefault();
     const host = listing?.contact || listing?.userRef?.contact || "";
-    if (!host) { alert("Host contact not available"); return; }
+    if (!host) { showToast("Host contact not available"); return; }
 
     let msg =
       `*🏠 RENTAL INQUIRY & VIEWING*%0A%0A` +
@@ -332,7 +333,7 @@ export default function RentPage() {
       navigator.share({ title: listing?.name, url: window.location.href });
     } else {
       navigator.clipboard.writeText(window.location.href);
-      alert("Link copied!");
+      showToast("Link copied!");
     }
   };
 

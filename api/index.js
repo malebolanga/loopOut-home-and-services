@@ -66,6 +66,8 @@ const connectDatabase = async () => {
     await mongoose.connect(process.env.MONGO, {
         serverSelectionTimeoutMS: 10000,
         connectTimeoutMS: 10000,
+        socketTimeoutMS: 45000,
+        maxPoolSize: 25,
     });
     console.log('Connected to MongoDB');
     initBookingScheduler();
@@ -177,6 +179,15 @@ const aiLimiter = rateLimit({
   legacyHeaders: false,
 });
 app.use('/api/auth/', authLimiter); app.use('/api/messages', messagesLimiter); app.use(['/api/ai-help', '/api/loopbot', '/api/ai'], aiLimiter); app.use('/api/', apiLimiter);
+app.use('/api/', (req, res, next) => {
+  if (process.env.NODE_ENV !== 'test' && req.path !== '/health' && mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      message: 'Server is reconnecting to the database. Please try again in a moment.',
+    });
+  }
+  return next();
+});
 app.use((req, res, next) => { const start = Date.now(); res.on('finish', () => console.log(`[API] ${req.method} ${req.url} - ${res.statusCode} (${Date.now() - start}ms)`)); next(); });
 app.use('/api/user', userRouter); app.use('/api/auth', authRouter); app.use('/api/search', searchRouter); app.use('/api/listing', listingRouter); app.use('/api/comments', commentRouter); app.use('/api/comment', commentRouter); app.use('/api/helper', helperRouter); app.use('/api/event', eventRouter); app.use('/api/carwash', carwashRoutes); app.use('/api/service-comments', serviceCommentRouter); app.use('/api/service-comment', serviceCommentRouter); app.use('/api/trips', tripRouter); app.use('/api/helper-comments', helperCommentRouter); app.use('/api/helper-comment', helperCommentRouter); app.use('/api/event-comments', eventCommentRouter); app.use('/api/event-comment', eventCommentRouter); app.use('/api/service', serviceRouter); app.use('/api/notifications', notificationRoute); app.use('/api/messages', messageRouter); app.use('/api/payment', paymentRouter); app.use('/api/promotion', promotionRouter); app.use('/api/wishlist', wishlistRouter); app.use('/api/explore', exploreRouter); app.use('/api/bookings', bookingRouter); app.use('/api/looking-for', lookingForRouter); app.use('/api/shuttles', shuttleRouter); app.use('/api/shuttle-bookings', shuttleBookingRouter); app.use('/api/work-now', onDemandRouter); app.use('/api/taxi', taxiRouter); app.use('/api/ai-help', aiHelpRouter); app.use('/api/loopbot', aiHelpRouter); app.use('/api/verification', verificationRouter); app.use('/api/sos', sosRouter); app.use('/api/ai', aiRouter); app.use('/api/sell', sellRouter); app.use('/api/stats', statsRouter); app.use('/api/lunch', lunchRouter); app.use('/api/uploads', uploadRouter); app.use('/api/contact', contactRouter); app.use('/uploads', express.static(path.resolve(__dirname, '../client/public/uploads')), (_req, res) => res.redirect('https://images.pexels.com/photos/1643383/pexels-photo-1643383.jpeg?auto=compress&cs=tinysrgb&w=800'));
 app.get('/api/health', (_req, res) => {

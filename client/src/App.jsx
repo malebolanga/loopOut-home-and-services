@@ -21,6 +21,7 @@ import AIAssistantWidget from "./components/AIAssistantWidget";
 import BottomNav from "./components/BottomNav";
 import PhoneNotificationManager from "./components/PhoneNotificationManager";
 import EmergencySOS from "./components/EmergencySOS";
+import GlobalToastHost from "./components/GlobalToastHost";
 
 // Core page: keep Home immediate; load authentication only when it is opened.
 import Home from "./pages/Home";
@@ -603,6 +604,7 @@ function AppContent() {
   
   return (
     <div className="loopout-app">
+      <GlobalToastHost />
       <OnboardingGuide />
       {isHomePage && <AIAssistantWidget />}
       <NeuralSplash />

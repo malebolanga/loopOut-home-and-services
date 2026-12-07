@@ -1,4 +1,5 @@
 // src/pages/Trip.jsx
+import { showToast } from '../utils/toast';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
@@ -201,7 +202,7 @@ const Trip = () => {
           stops: [{ location: destination, date: start, listings: dbResults.accommodation.map(i => i._id).filter(id => id?.length === 24) }]
         })
       });
-      if (res.ok) alert("Deployment saved to vault.");
+      if (res.ok) showToast("Deployment saved to vault.");
       setIsSaving(false);
     } catch (err) { setIsSaving(false); }
   };

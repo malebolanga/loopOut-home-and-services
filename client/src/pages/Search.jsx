@@ -1054,6 +1054,36 @@ const SearchPage = () => {
     `${category.label} ${category.description}`.toLowerCase().includes(categorySearch.trim().toLowerCase())
   );
 
+  const activeFilterCount = [
+    filters.location,
+    filters.minPrice,
+    filters.maxPrice,
+    filters.minRating,
+    filters.bedroomsMin,
+    filters.bathroomsMin,
+    filters.pricePeriod,
+    selectedCategory,
+  ].filter(Boolean).length;
+
+  const applyQuickLocation = (loc) => {
+    const nextLoc = filters.location === loc ? '' : loc;
+    setFilters((prev) => ({ ...prev, location: nextLoc }));
+    const params = buildSearchParams({ filters: { location: nextLoc } });
+    navigate(`/search?${params.toString()}`);
+  };
+
+  const applyQuickTerm = (term) => {
+    setSearchTerm(term);
+    const params = buildSearchParams({ searchTerm: term });
+    navigate(`/search?${params.toString()}`);
+  };
+
+  const clearSearchTermOnly = () => {
+    setSearchTerm('');
+    const params = buildSearchParams({ searchTerm: '' });
+    navigate(`/search?${params.toString()}`);
+  };
+
   return (
     <div className="min-h-screen bg-white dark:bg-gray-900 flex flex-col relative overflow-x-hidden no-scrollbar">
       <style>{`
@@ -1064,6 +1094,16 @@ const SearchPage = () => {
       {/* Clean Airbnb-style Header */}
       <div className="app-safe-top sticky top-0 z-[60] bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800">
         <div className="max-w-[2520px] mx-auto px-3 sm:px-6 py-2.5 flex items-center gap-3 sm:gap-4">
+
+          {/* Mobile Back Button */}
+          <button
+            type="button"
+            onClick={() => navigate(window.history.state?.idx > 0 ? -1 : '/')}
+            aria-label="Go back"
+            className="flex md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 transition hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+          >
+            <ArrowLeftIcon className="h-5 w-5" />
+          </button>
 
           {/* Logo */}
           <button onClick={() => navigate('/')} aria-label="Go to home" className="hidden md:flex items-center gap-2 cursor-pointer flex-shrink-0">
@@ -1080,22 +1120,27 @@ const SearchPage = () => {
               type="search"
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder={filters.location ? `Search near ${filters.location}` : 'Search services, places, food…'}
+              placeholder={filters.location ? `Search in ${filters.location}…` : 'Search rooms, food, photographers, shuttles…'}
               aria-label="Search LoopOut"
               autoComplete="off"
               className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 dark:text-white"
             />
             {searchTerm && (
-              <button type="button" onClick={() => setSearchTerm('')} aria-label="Clear search" className="rounded-full p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800">
+              <button type="button" onClick={clearSearchTermOnly} aria-label="Clear search" className="rounded-full p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800">
                 <XMarkIcon className="h-4 w-4" />
               </button>
             )}
-            <button type="submit" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-4 text-xs font-bold text-white transition hover:bg-rose-700 active:scale-95">
+            <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-4 text-xs font-bold text-white transition hover:bg-rose-700 active:scale-95">
               <SearchIconLucide className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Search</span>
             </button>
-            <button type="button" onClick={() => setShowFilters(true)} aria-label="Open filters" className="mr-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+            <button type="button" onClick={() => setShowFilters(true)} aria-label="Open filters" className="relative mr-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
               <AdjustmentsHorizontalIcon className="h-4 w-4" />
+              {activeFilterCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white">
+                  {activeFilterCount}
+                </span>
+              )}
             </button>
           </form>
 
@@ -1133,6 +1178,54 @@ const SearchPage = () => {
           <button type="button" onClick={() => setShowFilters(true)} className="inline-flex min-h-9 shrink-0 items-center gap-2 rounded-full border border-gray-200 px-4 text-xs font-semibold text-gray-600 transition-colors hover:border-gray-400 dark:border-gray-700 dark:text-gray-300">
             <AdjustmentsHorizontalIcon className="h-4 w-4" />More categories
           </button>
+        </div>
+
+        {/* One-tap location & quick search chips */}
+        <div className="mx-auto flex max-w-[2520px] items-center gap-1.5 overflow-x-auto border-t border-gray-100 px-3 py-2 no-scrollbar dark:border-gray-800 sm:px-6">
+          <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-gray-400">Area:</span>
+          {['Polokwane', 'Seshego', 'Pretoria', 'Johannesburg'].map((city) => {
+            const active = filters.location.toLowerCase() === city.toLowerCase();
+            return (
+              <button
+                key={city}
+                type="button"
+                onClick={() => applyQuickLocation(city)}
+                className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
+                }`}
+              >
+                <MapPin className="h-3 w-3" />
+                {city}
+              </button>
+            );
+          })}
+          {recentSearches.length > 0 && (
+            <>
+              <span className="ml-2 shrink-0 text-[11px] font-bold uppercase tracking-wider text-gray-400">Recent:</span>
+              {recentSearches.slice(0, 3).map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => applyQuickTerm(term)}
+                  className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 hover:border-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                >
+                  {term}
+                </button>
+              ))}
+            </>
+          )}
+          {(activeFilterCount > 0 || searchTerm) && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="ml-auto inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+            >
+              <XMarkIcon className="h-3.5 w-3.5" />
+              Clear all
+            </button>
+          )}
         </div>
       </div>
 
@@ -1190,7 +1283,7 @@ const SearchPage = () => {
                   </div>
                 </div>
                 <button
-                  onClick={() => navigate('/')}
+                  onClick={() => navigate('/food')}
                   className="px-4 py-2 bg-white text-orange-600 rounded-full font-black text-xs uppercase tracking-wider hover:bg-orange-50 transition-all shadow-md shrink-0 active:scale-95 cursor-pointer"
                 >
                   Open Lunch Hub →
@@ -1380,7 +1473,7 @@ const SearchPage = () => {
                       />
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {['Sandton', 'Cape Town', 'Durban', 'Polokwane', 'Pretoria', 'Johannesburg'].map(loc => (
+                      {['Polokwane', 'Seshego', 'Pretoria', 'Johannesburg', 'Midrand', 'Sandton'].map(loc => (
                         <button
                           key={loc}
                           onClick={() => setFilters(prev => ({ ...prev, location: loc }))}
@@ -1465,7 +1558,7 @@ const SearchPage = () => {
                   </div>}
 
                   {/* Property Basics */}
-                  <div className="space-y-3">
+                  {(searchType === 'all' || searchType === 'properties') && <div className="space-y-3">
                     <label className="text-xs font-semibold text-gray-500 dark:text-white uppercase tracking-wider">Property basics</label>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
@@ -1495,7 +1588,7 @@ const SearchPage = () => {
                         </select>
                       </div>
                     </div>
-                  </div>
+                  </div>}
 
                 </div>
               </div>

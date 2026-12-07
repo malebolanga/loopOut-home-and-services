@@ -75,28 +75,14 @@ import {
   generateVendorMealAI
 } from '../utils/aiLunchAssistant';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
+import { loadMarketplaceFoodBasket, saveMarketplaceFoodBasket } from '../utils/foodBasketSync';
 
 const formatPrice = (price) => `R${Number(price || 0).toFixed(2)}`;
 const formatCompactPrice = (price) => {
   const num = Number(price || 0);
   return `R${num.toFixed(2).replace(/\.00$/, '')}`;
 };
-const FOOD_BASKET_STORAGE_KEY = 'loopout_food_basket_v1';
-const loadSavedFoodBasket = () => {
-  if (typeof window === 'undefined') return { shopId: '', shopName: '', items: [] };
-  try {
-    const raw = localStorage.getItem(FOOD_BASKET_STORAGE_KEY);
-    if (!raw) return { shopId: '', shopName: '', items: [] };
-    const parsed = JSON.parse(raw);
-    return {
-      shopId: String(parsed?.shopId || ''),
-      shopName: String(parsed?.shopName || ''),
-      items: Array.isArray(parsed?.items) ? parsed.items.filter((item) => item && item.id && Number(item.quantity) > 0) : [],
-    };
-  } catch {
-    return { shopId: '', shopName: '', items: [] };
-  }
-};
+const loadSavedFoodBasket = () => loadMarketplaceFoodBasket();
 const PORTION_SIZES = ['Small', 'Medium', 'Large', 'Full plate'];
 const getStartingMealPrice = (meal) => {
   const prices = (meal?.portions || []).map((portion) => Number(portion.price)).filter((price) => Number.isFinite(price) && price > 0);
@@ -773,6 +759,7 @@ export default function FoodMarketplacePage() {
   const [isShopDetailOpen, setIsShopDetailOpen] = useState(Boolean(location.state?.selectedShopId));
   const initialSavedBasket = useMemo(() => loadSavedFoodBasket(), []);
   const [cart, setCart] = useState(initialSavedBasket.items);
+  const [pendingConfirm, setPendingConfirm] = useState(null);
   const [basketShopId, setBasketShopId] = useState(initialSavedBasket.shopId);
   const [basketShopName, setBasketShopName] = useState(initialSavedBasket.shopName);
   const [checkoutError, setCheckoutError] = useState('');
@@ -1431,19 +1418,11 @@ export default function FoodMarketplacePage() {
     : 'Basket · 0 items · R0';
 
   useEffect(() => {
-    try {
-      if (!cart.length) {
-        localStorage.removeItem(FOOD_BASKET_STORAGE_KEY);
-      } else {
-        localStorage.setItem(FOOD_BASKET_STORAGE_KEY, JSON.stringify({
-          shopId: basketShopId || cart[0]?.shopId || '',
-          shopName: activeBasketShop?.name || basketShopName || '',
-          items: cart,
-        }));
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
+    saveMarketplaceFoodBasket({
+      shopId: basketShopId || cart[0]?.shopId || '',
+      shopName: activeBasketShop?.name || basketShopName || '',
+      items: cart,
+    });
   }, [cart, basketShopId, basketShopName, activeBasketShop?.name]);
 
   // Shops that belong to the currently logged-in user
@@ -2184,8 +2163,7 @@ export default function FoodMarketplacePage() {
   };
 
   // Handle Delete Meal
-  const handleDeleteMeal = async (mealId, mealName) => {
-    if (!window.confirm(`Are you sure you want to delete "${mealName}" from the menu?`)) return;
+  const executeDeleteMeal = async (mealId, mealName) => {
     const targetShopId = dashboardShop ? (dashboardShop.id || dashboardShop._id) : selectedShopId;
     try {
       await deleteMealFromShop(targetShopId, mealId);
@@ -2205,6 +2183,15 @@ export default function FoodMarketplacePage() {
       console.error("Delete meal error:", err);
       setNotice({ type: 'error', message: err.message || 'Error deleting meal' });
     }
+  };
+
+  const handleDeleteMeal = (mealId, mealName) => {
+    setPendingConfirm({
+      title: 'Delete menu item?',
+      message: `Are you sure you want to delete "${mealName}" from the menu?`,
+      confirmLabel: 'Delete meal',
+      onConfirm: () => executeDeleteMeal(mealId, mealName),
+    });
   };
 
   // Toggle meal availability (In Stock / Sold Out)
@@ -4491,7 +4478,12 @@ export default function FoodMarketplacePage() {
                         <button
                           type="button"
                           onClick={() => {
-                            if (window.confirm('Cancel this food order? You can cancel before the shop marks it ready.')) handleStatusUpdate(ordId, 'Cancelled');
+                            setPendingConfirm({
+                              title: 'Cancel food order?',
+                              message: 'You can cancel before the shop marks your order ready.',
+                              confirmLabel: 'Cancel order',
+                              onConfirm: () => handleStatusUpdate(ordId, 'Cancelled'),
+                            });
                           }}
                           className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-rose-950/30"
                         >
@@ -5272,6 +5264,40 @@ export default function FoodMarketplacePage() {
               <span>{isBasketShopClosed ? 'Closed' : currentUser ? 'View Basket' : 'Sign in'}</span>
               <span>→</span>
             </button>
+          </div>
+        </div>
+      )}
+      {pendingConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl dark:bg-gray-900">
+            <h3 className="text-base font-black text-gray-900 dark:text-white">{pendingConfirm.title}</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
+              {pendingConfirm.message}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="min-h-[44px] rounded-xl border border-gray-200 px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingConfirm.onConfirm;
+                  setPendingConfirm(null);
+                  action?.();
+                }}
+                className="min-h-[44px] rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
+              >
+                {pendingConfirm.confirmLabel || 'Confirm'}
+              </button>
+            </div>
           </div>
         </div>
       )}

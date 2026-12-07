@@ -1,5 +1,6 @@
 /* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
+import { showToast } from '../utils/toast';
 import React, { useState, useEffect } from 'react';
 import ServiceDetailsModal from '../components/ServiceDetailsModal';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -670,7 +671,7 @@ export default function BarberPage() {
     postalCode: '',
     country: 'South Africa'
   });
-;
+
 
   const [bookingData, setBookingData] = useState({
     name: '',
@@ -784,7 +785,7 @@ export default function BarberPage() {
     } else {
       // Fallback: copy to clipboard
       navigator.clipboard.writeText(window.location.href);
-      alert('Link copied to clipboard!');
+      showToast('Link copied to clipboard!');
     }
   };
 
@@ -849,7 +850,7 @@ export default function BarberPage() {
     const helperUserId = helper.userRef?._id || helper.userRef;
     
     if (currentUser._id === helperUserId) {
-      alert("You cannot rate yourself!");
+      showToast("You cannot rate yourself!");
       return;
     }
 
@@ -1293,29 +1294,29 @@ export default function BarberPage() {
   // Enhanced WhatsApp booking function with all form data
   const handleQuickBooking = () => {
     if (!helper?.contact) {
-      alert(`${getProfessionalTitle(helper?.type)} contact information is missing.`);
+      showToast(`${getProfessionalTitle(helper?.type)} contact information is missing.`);
       return;
     }
 
     // Basic validation
     if (!bookingData.name || !bookingData.phone) {
-      alert("Please fill in your name and phone number first.");
+      showToast("Please fill in your name and phone number first.");
       return;
     }
 
     if (bookingData.date && isDateFullyBooked(bookingData.date)) {
-      alert("This date is not available (fully booked). Please select another date.");
+      showToast("This date is not available (fully booked). Please select another date.");
       return;
     }
 
     if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time)) {
-      alert("This time slot is already booked and not available. Please choose another time.");
+      showToast("This time slot is already booked and not available. Please choose another time.");
       return;
     }
 
     // Enhanced location validation for quick booking
     if (bookingData.locationOption === 'comeToYou' && !bookingData.address) {
-      alert("Please provide your address for home service in the booking form.");
+      showToast("Please provide your address for home service in the booking form.");
       return;
     }
 
@@ -1440,12 +1441,12 @@ export default function BarberPage() {
     }
 
     if (bookingData.date && isDateFullyBooked(bookingData.date)) {
-      alert("This date is not available (fully booked). Please select another date.");
+      showToast("This date is not available (fully booked). Please select another date.");
       return;
     }
 
     if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time)) {
-      alert("This time slot is already booked and not available. Please choose another time.");
+      showToast("This time slot is already booked and not available. Please choose another time.");
       return;
     }
 
@@ -1496,12 +1497,12 @@ export default function BarberPage() {
     }
 
     if (!bookingData.name?.trim() || !bookingData.phone?.trim() || !bookingData.date || !bookingData.time) {
-      alert('Please enter your name, phone number, booking date, and time before submitting.');
+      showToast('Please enter your name, phone number, booking date, and time before submitting.');
       return;
     }
 
     if (bookingData.date && isDateFullyBooked(bookingData.date)) {
-      alert("This date is not available (fully booked). Please select another date.");
+      showToast("This date is not available (fully booked). Please select another date.");
       return;
     }
 
@@ -1512,13 +1513,13 @@ export default function BarberPage() {
       : Math.max(60, Number(bookingData.durationHours === 'all-day' ? 8 : bookingData.durationHours || 1) * 60);
 
     if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time, selectedDurationMinutes)) {
-      alert("This time slot is already booked and not available. Please choose another time.");
+      showToast("This time slot is already booked and not available. Please choose another time.");
       return;
     }
 
     // Enhanced location validation
     if (bookingData.locationOption === 'comeToYou' && !bookingData.address) {
-      alert("Please provide your address for home service.");
+      showToast("Please provide your address for home service.");
       return;
     }
 
@@ -1529,7 +1530,7 @@ export default function BarberPage() {
         setBookingData(prev => ({ ...prev, address: formattedAddress }));
       }
     } catch (error) {
-      alert(error.message);
+      showToast(error.message);
       return;
     }
 
@@ -1538,7 +1539,7 @@ export default function BarberPage() {
       (helper.type === 'domestic' || helper.type === 'maid' || helper.type === 'beauty' || helper.type === 'spa' || helper.type === 'barber' || helper.type === 'barbar' || helper.type === 'chef' || helper.type === 'tattoo' || helper.type === 'tutor' || helper.type === 'photography' || helper.type === 'sneaker' || helper.type === 'washingmat' || helper.type === 'animals' || helper.type === 'transport') &&
       bookingData.selectedServices.length === 0
     ) {
-      alert("Please select at least one service you need.");
+      showToast("Please select at least one service you need.");
       return;
     }
 
@@ -1550,7 +1551,7 @@ export default function BarberPage() {
         uploadedFiles = await uploadFilesToCloud(attachments);
       } catch (error) {
         console.error("File upload failed:", error);
-        alert("Failed to upload attachments. Please try again without files or contact support.");
+        showToast("Failed to upload attachments. Please try again without files or contact support.");
         setIsUploading(false);
         return;
       }
@@ -1742,7 +1743,7 @@ export default function BarberPage() {
       setAttachments([]);
     } catch (error) {
       if (whatsappWindow) whatsappWindow.close();
-      alert(error.message || 'Could not save your booking. Please try again.');
+      showToast(error.message || 'Could not save your booking. Please try again.');
     }
 
   };
@@ -1803,7 +1804,7 @@ export default function BarberPage() {
     
     // Check if the user is trying to message themselves
     if (currentUser._id === helper.userRef) {
-      alert("You cannot message yourself.");
+      showToast("You cannot message yourself.");
       return;
     }
 
@@ -1823,11 +1824,11 @@ export default function BarberPage() {
       if (res.ok) {
         navigate(`/messages/${data.conversationId || data._id}`);
       } else {
-        alert(data.message || 'Failed to start conversation');
+        showToast(data.message || 'Failed to start conversation');
       }
     } catch (error) {
       console.error('Error starting conversation:', error);
-      alert('An error occurred. Please try again.');
+      showToast('An error occurred. Please try again.');
     }
   };
 

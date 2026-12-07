@@ -1,3 +1,4 @@
+import { showToast } from '../../utils/toast';
 import React, { useState, useEffect } from 'react';
 import { 
   Bus, 
@@ -198,10 +199,10 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` }
       });
       setReferralModal(null);
-      alert(res.data?.message || 'Request referred to the other driver.');
+      showToast(res.data?.message || 'Request referred to the other driver.');
       await fetchBookings();
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not refer this request.');
+      showToast(err.response?.data?.message || 'Could not refer this request.');
     } finally {
       setActionLoading(null);
     }
@@ -305,7 +306,7 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
 
   const handleRateTrip = async () => {
     if (!ratingModal || !ratingModal.selectedStars) {
-      alert('Please select a star rating (1–5).');
+      showToast('Please select a star rating (1–5).');
       return;
     }
     setActionLoading(ratingModal.bookingId);
@@ -321,7 +322,7 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
         fetchBookings();
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not submit rating.');
+      showToast(err.response?.data?.message || 'Could not submit rating.');
     } finally {
       setActionLoading(null);
     }

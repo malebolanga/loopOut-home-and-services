@@ -1,4 +1,5 @@
 // eslint-disable-next-line no-unused-vars
+import { showToast } from '../utils/toast';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -233,11 +234,11 @@ export default function EventPage() {
 
   const handleRegistrationSubmit = async (e) => {
     e.preventDefault();
-    if (!event?.organizerContact) return alert("Organizer contact info missing.");
-    if (!currentUser?._id) return alert('Please sign in before registering for this event.');
+    if (!event?.organizerContact) return showToast("Organizer contact info missing.");
+    if (!currentUser?._id) return showToast('Please sign in before registering for this event.');
     const quantity = Math.max(1, parseInt(registrationData.quantity, 10) || 1);
     if (Number(event.capacity) > 0 && Number(event.ticketsBooked || 0) + quantity > Number(event.capacity)) {
-      return alert('There are not enough tickets left for that quantity.');
+      return showToast('There are not enough tickets left for that quantity.');
     }
     setIsUploading(true);
     const message = `*🎟️ EVENT REGISTRATION*\n*Event:* ${event.name}\n*Name:* ${registrationData.name}\n*Tickets:* ${quantity}`;
@@ -280,11 +281,11 @@ export default function EventPage() {
         window.open(`https://wa.me/${formatContactForWhatsApp(event.organizerContact)}?text=${encodeURIComponent(message)}`, '_blank');
       } else {
         const result = await res.json().catch(() => ({}));
-        alert(result.error || 'We could not register you. Please try again.');
+        showToast(result.error || 'We could not register you. Please try again.');
       }
     } catch (err) {
       console.error('Failed to record event booking:', err);
-      alert('We could not register you. Please check your connection and try again.');
+      showToast('We could not register you. Please check your connection and try again.');
     } finally {
       setIsUploading(false);
     }

@@ -1,3 +1,4 @@
+import { showToast } from '../utils/toast';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useState, useRef, useEffect } from 'react';
 import { useSelector } from 'react-redux';
@@ -50,12 +51,12 @@ const PaymentMethod = () => {
         setPayfastData(data.payfast);
         // useEffect will handle the submit redirect
       } else {
-        alert(data.message || 'Payment initialization failed');
+        showToast(data.message || 'Payment initialization failed');
         setLoading(false);
       }
     } catch (error) {
       console.error('Payment error:', error);
-      alert('An error occurred. Please try again.');
+      showToast('An error occurred. Please try again.');
       setLoading(false);
     }
   };

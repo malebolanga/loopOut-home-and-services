@@ -1,4 +1,5 @@
 /* eslint-disable no-unused-vars */
+import { showToast } from '../utils/toast';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -94,7 +95,7 @@ export default function StoragePage() {
         })
         .catch((error) => {
           console.error('Error copying storage link:', error);
-          alert('Could not copy the link. Please copy it from your browser address bar.');
+          showToast('Could not copy the link. Please copy it from your browser address bar.');
         });
     }
   };

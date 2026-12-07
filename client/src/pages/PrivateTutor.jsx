@@ -1,5 +1,6 @@
 /* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
+import { showToast } from '../utils/toast';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -663,7 +664,7 @@ export default function PrivateTutor() {
     postalCode: '',
     country: 'South Africa'
   });
-;
+
 
   const tutorModules = {
     'Mathematics': ['Algebra', 'Calculus', 'Geometry', 'Statistics', 'Trigonometry'],
@@ -834,7 +835,7 @@ export default function PrivateTutor() {
     } else {
       // Fallback: copy to clipboard
       navigator.clipboard.writeText(window.location.href);
-      alert('Link copied to clipboard!');
+      showToast('Link copied to clipboard!');
     }
   };
 
@@ -890,7 +891,7 @@ export default function PrivateTutor() {
     const helperUserId = helper.userRef?._id || helper.userRef;
     
     if (currentUser._id === helperUserId) {
-      alert("You cannot rate yourself!");
+      showToast("You cannot rate yourself!");
       return;
     }
 
@@ -1170,7 +1171,7 @@ export default function PrivateTutor() {
   const handleAddTutorDate = () => {
     if (!tempDate) return;
     if (bookingData.tutorSelectedDates.includes(tempDate)) {
-      alert("This date is already selected.");
+      showToast("This date is already selected.");
       return;
     }
     setBookingData(prev => ({
@@ -1393,19 +1394,19 @@ export default function PrivateTutor() {
   // Enhanced WhatsApp booking function with all form data
   const handleQuickBooking = () => {
     if (!helper?.contact) {
-      alert(`${getProfessionalTitle(helper?.type)} contact information is missing.`);
+      showToast(`${getProfessionalTitle(helper?.type)} contact information is missing.`);
       return;
     }
 
     // Basic validation
     if (!bookingData.name || !bookingData.phone) {
-      alert("Please fill in your name and phone number first.");
+      showToast("Please fill in your name and phone number first.");
       return;
     }
 
     // Enhanced location validation for quick booking
     if (bookingData.locationOption === 'comeToYou' && !bookingData.address) {
-      alert("Please provide your address for home service in the booking form.");
+      showToast("Please provide your address for home service in the booking form.");
       return;
     }
 
@@ -1562,18 +1563,18 @@ export default function PrivateTutor() {
     e.preventDefault();
 
     if (!helper?.contact) {
-      alert(`${getProfessionalTitle(helper?.type)} contact information is missing. Please try another contact method.`);
+      showToast(`${getProfessionalTitle(helper?.type)} contact information is missing. Please try another contact method.`);
       return;
     }
 
     if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time, 60)) {
-      alert("This time slot is already booked. Please choose an available time.");
+      showToast("This time slot is already booked. Please choose an available time.");
       return;
     }
 
     // Enhanced location validation
     if (bookingData.locationOption === 'comeToYou' && !bookingData.address) {
-      alert("Please provide your address for home service.");
+      showToast("Please provide your address for home service.");
       return;
     }
 
@@ -1584,36 +1585,36 @@ export default function PrivateTutor() {
         setBookingData(prev => ({ ...prev, address: formattedAddress }));
       }
     } catch (error) {
-      alert(error.message);
+      showToast(error.message);
       return;
     }
 
     // Tutor specific validation
     if (helper.type === 'tutor') {
       if (!bookingData.selectedSubject) {
-        alert("Please select a subject.");
+        showToast("Please select a subject.");
         return;
       }
       if (!bookingData.selectedModule) {
-        alert("Please select a module.");
+        showToast("Please select a module.");
         return;
       }
       if (bookingData.tutorPackage === 'two_sessions' && bookingData.tutorSelectedDates.length !== 2) {
-        alert("Please select exactly 2 dates for the Two Sessions package.");
+        showToast("Please select exactly 2 dates for the Two Sessions package.");
         return;
       }
       if (bookingData.tutorPackage === 'few_sessions' && bookingData.tutorSelectedDates.length === 0) {
-        alert("Please select at least 1 date for custom tutoring sessions.");
+        showToast("Please select at least 1 date for custom tutoring sessions.");
         return;
       }
       if ((bookingData.tutorPackage === 'three_months' || bookingData.tutorPackage === 'four_months')) {
         if (!bookingData.tutorStartDate) {
-          alert("Please select a start date for your contract.");
+          showToast("Please select a start date for your contract.");
           return;
         }
         const activeDays = Object.keys(bookingData.tutoringDays).filter(d => bookingData.tutoringDays[d]);
         if (activeDays.length === 0) {
-          alert("Please select at least one day of the week for tutoring.");
+          showToast("Please select at least one day of the week for tutoring.");
           return;
         }
       }
@@ -1621,7 +1622,7 @@ export default function PrivateTutor() {
       (helper.type === 'domestic' || helper.type === 'maid' || helper.type === 'beauty' || helper.type === 'spa' || helper.type === 'barber' || helper.type === 'barbar' || helper.type === 'chef' || helper.type === 'tattoo' || helper.type === 'photography' || helper.type === 'sneaker' || helper.type === 'washingmat' || helper.type === 'animals' || helper.type === 'transport') &&
       bookingData.selectedServices.length === 0
     ) {
-      alert("Please select at least one service you need.");
+      showToast("Please select at least one service you need.");
       return;
     }
 
@@ -1633,7 +1634,7 @@ export default function PrivateTutor() {
         uploadedFiles = await uploadFilesToCloud(attachments);
       } catch (error) {
         console.error("File upload failed:", error);
-        alert("Failed to upload attachments. Please try again without files or contact support.");
+        showToast("Failed to upload attachments. Please try again without files or contact support.");
         setIsUploading(false);
         return;
       }
@@ -1922,7 +1923,7 @@ export default function PrivateTutor() {
     
     // Check if the user is trying to message themselves
     if (currentUser._id === helper.userRef) {
-      alert("You cannot message yourself.");
+      showToast("You cannot message yourself.");
       return;
     }
 
@@ -1942,11 +1943,11 @@ export default function PrivateTutor() {
       if (res.ok) {
         navigate(`/messages/${data.conversationId || data._id}`);
       } else {
-        alert(data.message || 'Failed to start conversation');
+        showToast(data.message || 'Failed to start conversation');
       }
     } catch (error) {
       console.error('Error starting conversation:', error);
-      alert('An error occurred. Please try again.');
+      showToast('An error occurred. Please try again.');
     }
   };
 

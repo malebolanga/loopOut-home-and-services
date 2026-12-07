@@ -218,46 +218,45 @@ const UberDriverCard = ({
   }
 
   return (
-    <div className="w-full bg-white dark:bg-gray-900 border-t border-gray-200/90 dark:border-gray-800 shadow-2xl rounded-t-3xl overflow-hidden transition-all duration-300 animate-slide-up-fade">
-      {/* ── TOP CONTROL BAR: Drag handle & Fade-in/out & Expand/Collapse Controls ── */}
-      <div className="w-full px-4 pt-2.5 pb-2 bg-gray-50/90 dark:bg-gray-800/60 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between gap-2">
-        {/* Left: Quick label + Car Selector & Cycler Controls */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0">
-          <div className="w-8 h-1 rounded-full bg-gray-300 dark:bg-gray-600 shrink-0" />
-          <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider shrink-0">
+    <div className="w-full overflow-hidden rounded-t-3xl border-t border-slate-200/90 bg-white shadow-[0_-10px_35px_rgba(15,23,42,0.14)] transition-all duration-300 dark:border-gray-800 dark:bg-gray-900 animate-slide-up-fade">
+      {/* ── TOP CONTROL BAR: Drag handle, Car Switcher & Expand/Close Controls ── */}
+      <div className="flex w-full items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/90 px-4 py-2 dark:border-gray-800 dark:bg-gray-800/60">
+        <div className="flex min-w-0 items-center gap-2 overflow-x-auto py-0.5 no-scrollbar">
+          <div className="h-1 w-7 shrink-0 rounded-full bg-slate-300 dark:bg-gray-600" />
+          <span className="shrink-0 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-gray-400">
             {isExpanded ? 'Full details' : 'Trip details'}
           </span>
 
-          {/* Quick Prev / Next Switcher for overlapping or route cars */}
           {hasMultiple && (
-            <div className="flex items-center gap-0.5 shrink-0 bg-white dark:bg-gray-800 rounded-full px-1 py-0.5 border border-gray-200 dark:border-gray-700 shadow-sm">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-slate-200 bg-white px-1 py-0.5 shadow-sm dark:border-gray-700 dark:bg-gray-800">
               <button
                 type="button"
                 onClick={handlePrevShuttle}
-                className="p-1 rounded-full text-gray-600 dark:text-gray-300 hover:text-teal-600 dark:hover:text-teal-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition active:scale-90"
-                title="Select car behind (Previous)"
+                className="rounded-full p-1 text-slate-600 transition hover:bg-slate-100 hover:text-teal-600 active:scale-90 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-teal-400"
+                title="Previous shuttle"
+                aria-label="Previous shuttle"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="h-3.5 w-3.5" />
               </button>
 
-              <span className="text-[10px] font-black text-gray-800 dark:text-gray-200 px-1 font-mono">
+              <span className="px-1 font-mono text-[10px] font-black text-slate-800 dark:text-gray-200">
                 {currentIndex >= 0 ? currentIndex + 1 : 1}/{allShuttles.length}
               </span>
 
               <button
                 type="button"
                 onClick={handleNextShuttle}
-                className="p-1 rounded-full text-gray-600 dark:text-gray-300 hover:text-teal-600 dark:hover:text-teal-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition active:scale-90"
-                title="Select next car"
+                className="rounded-full p-1 text-slate-600 transition hover:bg-slate-100 hover:text-teal-600 active:scale-90 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-teal-400"
+                title="Next shuttle"
+                aria-label="Next shuttle"
               >
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
 
-          {/* Direct Tap Pills for Every Car (Shows plate & price) */}
           {hasMultiple && (
-            <div className="flex items-center gap-1.5 ml-1 shrink-0">
+            <div className="flex shrink-0 items-center gap-1.5">
               {allShuttles.map((s, idx) => {
                 const isCurr = String(s._id) === String(_id);
                 return (
@@ -265,15 +264,15 @@ const UberDriverCard = ({
                     key={s._id}
                     type="button"
                     onClick={() => onSelectShuttle && onSelectShuttle(s)}
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition flex items-center gap-1 border active:scale-95 ${
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold transition active:scale-95 ${
                       isCurr
-                        ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
-                        : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-teal-400'
+                        ? 'border-slate-900 bg-slate-900 text-white shadow-sm dark:border-white dark:bg-white dark:text-slate-950'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-teal-400 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
                     }`}
-                    title={`Select car ${idx + 1}: ${s.plateNumber} (${s.originCity} ➔ ${s.destinationCity})`}
+                    title={`Select car ${idx + 1}: ${s.plateNumber} (${s.originCity} → ${s.destinationCity})`}
                   >
-                    <span>{s.plateNumber}</span>
-                    <span className="text-[9px] opacity-80">({s.availableSeats} seats)</span>
+                    <span className="font-mono">{s.plateNumber}</span>
+                    <span className="text-[9px] opacity-80">· {s.availableSeats} left</span>
                   </button>
                 );
               })}
@@ -281,29 +280,26 @@ const UberDriverCard = ({
           )}
         </div>
 
-        {/* Right: Expand/Collapse & Fade-out (Hide) Controls */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* Control 1: Expand / Collapse Details Toggle */}
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => setIsExpanded(!isExpanded)}
-            className="px-2.5 py-1 rounded-xl text-xs font-bold bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 transition flex items-center gap-1 shadow-sm active:scale-95"
-            title={isExpanded ? 'Collapse to small bottom info' : 'Expand 100% full card info'}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 active:scale-95 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            title={isExpanded ? 'Collapse to compact card' : 'Show full trip details'}
           >
             {isExpanded ? (
               <>
-                <ChevronDown className="w-3.5 h-3.5 text-teal-600" />
-                <span className="hidden xs:inline">Small Bar</span>
+                <ChevronDown className="h-3.5 w-3.5 text-teal-600" />
+                <span>Less</span>
               </>
             ) : (
               <>
-                <ChevronUp className="w-3.5 h-3.5 text-teal-600" />
-                <span className="hidden xs:inline">Full Info</span>
+                <ChevronUp className="h-3.5 w-3.5 text-teal-600" />
+                <span>Details</span>
               </>
             )}
           </button>
 
-          {/* Control 2: Fade Out / Close Control */}
           <button
             type="button"
             onClick={() => {
@@ -313,105 +309,157 @@ const UberDriverCard = ({
                 setIsVisible(false);
               }
             }}
-            className="p-1.5 rounded-xl text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition active:scale-95"
-            title="Close / Fade out info card"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 active:scale-95 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+            title="Close trip card"
+            aria-label="Close trip card"
           >
-            <X className="w-4 h-4" />
+            <X className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* ── MODE 1: SMALL INFORMATION AT THE BOTTOM (COLLAPSED) ── */}
+      {/* ── MODE 1: REDESIGNED COMPACT BOTTOM CARD (COLLAPSED) ── */}
       {!isExpanded && (
-        <div className="w-full max-w-7xl mx-auto p-3 sm:px-6 sm:py-3.5 flex items-center justify-between gap-3 animate-in fade-in duration-200">
-          {/* Driver Avatar, Name, Rating & Plate */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="relative shrink-0">
-              {driverPhoto ? <img src={driverPhoto} alt={driverDisplayName} className="w-11 h-11 sm:w-12 sm:h-12 rounded-full object-cover border-2 border-teal-500 shadow ring-1 ring-teal-500/20" /> : <span aria-label="Driver photo unavailable" className="flex w-11 h-11 sm:w-12 sm:h-12 items-center justify-center rounded-full border-2 border-teal-500 bg-teal-50 text-teal-700 shadow ring-1 ring-teal-500/20"><Users className="w-5 h-5" /></span>}
-              <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white dark:border-gray-900" />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-sm font-extrabold text-gray-900 dark:text-gray-100 truncate">
-                  {driverDisplayName}
-                </span>
-                <span title={hasRatings ? `${displayRating} driver rating` : 'New driver: no ratings yet'} aria-label={hasRatings ? `${displayRating} driver rating` : 'New driver: no ratings yet'} className="inline-flex items-center gap-0.5 font-bold text-amber-500">
-                  <Star className={`h-3 w-3 text-amber-400 ${hasRatings ? 'fill-amber-400' : ''}`} />
-                  <span>{displayRating || '0'}</span>
-                </span>
-                <span title={`${availableSeats} available out of ${totalSeats} seats`} aria-label={`${availableSeats} available out of ${totalSeats} seats`} className="inline-flex h-5 items-center gap-1 rounded-full bg-emerald-50 px-1.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                  <Users className="h-3 w-3" />
-                  <span>{availableSeats}/{totalSeats || '—'}</span>
-                </span>
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-yellow-300 text-gray-950 border border-gray-900 font-mono">
-                  {plateNumber}
-                </span>
-                {isSoldOut && <span className="rounded-full border border-gray-400 bg-red-600 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-white ring-1 ring-gray-300">Fully booked</span>}
-                {isDriverLiveGprs && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200 animate-pulse">
-                    🛰️ LIVE
+        <div className="mx-auto w-full max-w-7xl px-4 py-3 sm:px-6 sm:py-3.5 animate-in fade-in duration-200">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            {/* Left: Driver Identity, Route & Compact Status Chips */}
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <div className="relative shrink-0 pt-0.5">
+                {driverPhoto ? (
+                  <img
+                    src={driverPhoto}
+                    alt={driverDisplayName}
+                    className="h-12 w-12 rounded-2xl border-2 border-teal-500/80 object-cover shadow-sm"
+                  />
+                ) : (
+                  <span
+                    aria-label="Driver photo unavailable"
+                    className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-teal-500/80 bg-teal-50 text-teal-700 shadow-sm dark:bg-teal-950/40 dark:text-teal-300"
+                  >
+                    <Users className="h-5 w-5" />
                   </span>
                 )}
-                {(activeMetrics?.pickupMinutes || distanceToUserKm !== null) && (
-                  <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black border flex items-center gap-0.5 ${
-                    (activeMetrics?.pickupDistanceKm ?? distanceToUserKm ?? 99) <= 2.0
-                      ? 'bg-amber-400 text-gray-950 border-amber-500 animate-pulse'
-                      : 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
-                  }`}>
-                    <span>{(activeMetrics?.pickupDistanceKm ?? distanceToUserKm ?? 99) <= 2.0 ? '🚨' : '📍'}</span>
-                    <span>
-                      {activeMetrics?.pickupMinutes
-                        ? `${activeMetrics.pickupEstimated ? '~' : ''}${formatDurationMinutes(activeMetrics.pickupMinutes)} (${activeMetrics.pickupDistanceKm} km)`
-                        : `${distanceToUserKm.toFixed(1)} km`}
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white dark:border-gray-900 ${
+                    isDriverLiveGprs ? 'bg-blue-500' : 'bg-emerald-500'
+                  }`}
+                />
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-1">
+                {/* Row 1: Driver Name + Rating + Plate */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="truncate text-sm font-black text-slate-900 dark:text-white">
+                    {driverDisplayName}
+                  </span>
+                  <span
+                    title={hasRatings ? `${displayRating} driver rating` : 'New driver: no ratings yet'}
+                    aria-label={hasRatings ? `${displayRating} driver rating` : 'New driver: no ratings yet'}
+                    className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-600 dark:bg-amber-950/40 dark:text-amber-400"
+                  >
+                    <Star className={`h-3 w-3 text-amber-400 ${hasRatings ? 'fill-amber-400' : ''}`} />
+                    <span>{displayRating || 'New'}</span>
+                  </span>
+                  {plateNumber && (
+                    <span className="rounded-md border border-slate-900 bg-yellow-300 px-1.5 py-0.5 font-mono text-[10px] font-black tracking-wide text-slate-950">
+                      {plateNumber}
+                    </span>
+                  )}
+                  {isSoldOut && (
+                    <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
+                      Full
+                    </span>
+                  )}
+                </div>
+
+                {/* Row 2: Route Corridor (Always visible on mobile & desktop) */}
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+                  <span className="truncate">{originCity}</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                  <span className="truncate">{destinationCity}</span>
+                </div>
+
+                {/* Row 3: Compact Meta Pills (Seats, Departure, Live ETA) */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span
+                    title={`${availableSeats} available out of ${totalSeats} seats`}
+                    aria-label={`${availableSeats} available out of ${totalSeats} seats`}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                  >
+                    <Users className="h-3 w-3" />
+                    <span>{availableSeats}/{totalSeats || '—'} seats</span>
+                  </span>
+
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-600 dark:bg-gray-800 dark:text-slate-300">
+                    <Clock className="h-3 w-3 text-teal-600 dark:text-teal-400" />
+                    <span className="truncate max-w-[140px]">
+                      {leavesWhenFull ? 'When full' : (departureTime || 'Flexible')}
                     </span>
                   </span>
-                )}
-              </div>
 
-            </div>
-          </div>
+                  {isDriverLiveGprs && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-ping" />
+                      <span>LIVE</span>
+                    </span>
+                  )}
 
-          {/* Route corridor & schedule (Hidden on very narrow mobile screens) */}
-          <div className="hidden md:flex flex-col text-xs text-gray-600 dark:text-gray-300 min-w-0 px-2">
-            <div className="flex items-center gap-1.5 font-bold text-gray-900 dark:text-gray-100 truncate">
-              <span>{originCity}</span>
-              <span className="text-amber-500">➔</span>
-              <span>{destinationCity}</span>
-            </div>
-            <div className="text-[11px] text-teal-600 dark:text-teal-400 truncate">
-              {leavesWhenFull ? 'Departure confirmed when full' : (departureTime || 'Departure time not provided')}
-              {isHouseToHouse && ' • House-to-house'}
-            </div>
-          </div>
-
-          {/* Price & Request Pickup Button */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="text-right">
-              <div className="text-lg sm:text-xl font-black text-amber-500 leading-tight">
-                {firstStopFare === null ? 'Fare unavailable' : `R${firstStopFare}`}
-              </div>
-              <div className="text-[10px] text-gray-400">
-                {firstPricedStop?.city
-                  ? `${firstPricedStop.isFinalDestination ? firstPricedStop.city : `Stop 1 · ${firstPricedStop.city}`}`
-                  : 'choose stop on request'}
+                  {(activeMetrics?.pickupMinutes || distanceToUserKm !== null) && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold ${
+                        (activeMetrics?.pickupDistanceKm ?? distanceToUserKm ?? 99) <= 2.0
+                          ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200'
+                          : 'bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300'
+                      }`}
+                    >
+                      <Navigation className="h-3 w-3" />
+                      <span>
+                        {activeMetrics?.pickupMinutes
+                          ? `${activeMetrics.pickupEstimated ? '~' : ''}${formatDurationMinutes(activeMetrics.pickupMinutes)} · ${activeMetrics.pickupDistanceKm} km`
+                          : `${distanceToUserKm.toFixed(1)} km`}
+                      </span>
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => isCurrentDriver ? onOpenDriverWorkspace?.() : onRequestPickup?.(shuttle)}
-              disabled={!isCurrentDriver && isSoldOut}
-              className={`py-2.5 px-3.5 sm:px-5 rounded-2xl font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-md active:scale-95 transition ${
-                !isCurrentDriver && isSoldOut
-                  ? 'bg-gray-200 dark:bg-gray-800 text-gray-400 cursor-not-allowed shadow-none'
-                  : 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-teal-600/20 hover:brightness-105'
-              }`}
-            >
-              {isCurrentDriver ? <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Bus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
-              <span>{isCurrentDriver ? 'Manage' : isSoldOut ? 'Sold Out' : 'Request'}</span>
-              {!isCurrentDriver && !isSoldOut && <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />}
-            </button>
+            {/* Right / Bottom Action Bar: Clear Price + Primary Request CTA */}
+            <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2.5 dark:border-gray-800 sm:shrink-0 sm:border-t-0 sm:pt-0">
+              <div className="sm:text-right">
+                <div className="text-xl font-black leading-none text-slate-950 dark:text-white">
+                  {firstStopFare === null ? (
+                    <span className="text-sm font-bold text-slate-400">Fare unavailable</span>
+                  ) : (
+                    <>
+                      <span className="text-teal-600 dark:text-teal-400">R{firstStopFare}</span>
+                    </>
+                  )}
+                </div>
+                <div className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {firstPricedStop?.city
+                    ? firstPricedStop.isFinalDestination
+                      ? `to ${firstPricedStop.city}`
+                      : `from Stop 1 · ${firstPricedStop.city}`
+                    : 'choose stop on request'}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => (isCurrentDriver ? onOpenDriverWorkspace?.() : onRequestPickup?.(shuttle))}
+                disabled={!isCurrentDriver && isSoldOut}
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold shadow-md transition active:scale-95 sm:px-5 sm:text-sm ${
+                  !isCurrentDriver && isSoldOut
+                    ? 'cursor-not-allowed bg-slate-200 text-slate-400 shadow-none dark:bg-gray-800 dark:text-gray-500'
+                    : 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-teal-600/20 hover:brightness-105'
+                }`}
+              >
+                {isCurrentDriver ? <ShieldCheck className="h-4 w-4" /> : <Bus className="h-4 w-4" />}
+                <span>{isCurrentDriver ? 'Manage' : isSoldOut ? 'Sold Out' : 'Request seat'}</span>
+                {!isCurrentDriver && !isSoldOut && <ArrowRight className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
         </div>
       )}

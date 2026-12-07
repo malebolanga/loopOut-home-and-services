@@ -1,5 +1,6 @@
 /* eslint-disable react/prop-types */
 // eslint-disable-next-line no-unused-vars
+import { showToast } from '../utils/toast';
 import React, { useState } from "react";
 import Calendar from "react-calendar";
 import "react-calendar/dist/Calendar.css";
@@ -82,7 +83,7 @@ export default function Booking({ listing = {} }) {
       
     } catch (error) {
       console.error("Error generating WhatsApp booking request:", error);
-      alert("An error occurred while creating the booking request.");
+      showToast("An error occurred while creating the booking request.");
     }
   };
 
@@ -239,7 +240,7 @@ export default function Booking({ listing = {} }) {
                     whileTap={{ scale: 0.98 }}
                     onClick={() => {
                       if (!name || !contact) {
-                        alert("Please enter your name and contact information.");
+                        showToast("Please enter your name and contact information.");
                         return;
                       }
                       if (startDate && endDate) {
@@ -255,7 +256,7 @@ export default function Booking({ listing = {} }) {
                         awardPoints('Property Booking');
                         setShowCalendar(false);
                       } else {
-                        alert("Please select both check-in and check-out dates.");
+                        showToast("Please select both check-in and check-out dates.");
                       }
                     }}
                     className="flex-1 py-4 bg-gray-950 text-white rounded-xl font-bold uppercase tracking-widest hover:bg-black transition-all shadow-xl"

@@ -1,3 +1,4 @@
+import { showToast } from '../utils/toast';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { 
@@ -1471,7 +1472,7 @@ const ShuttlePage = () => {
           onClose={() => setShowDriverUploadModal(false)}
           currentUser={currentUser}
           onSuccess={() => {
-            alert('🚐 Shuttle route published successfully! It is now live on the map.');
+            showToast('🚐 Shuttle route published successfully! It is now live on the map.');
             setShowDriverUploadModal(false);
             fetchShuttles();
           }}

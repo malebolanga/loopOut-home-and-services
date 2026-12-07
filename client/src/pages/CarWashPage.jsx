@@ -1,5 +1,6 @@
 /* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
+import { showToast } from '../utils/toast';
 import React, { useState, useEffect, useMemo } from 'react';
 import ListingPhotoGallery from '../components/ListingPhotoGallery';
 import ListingDetailShell from '../components/ListingDetailShell';
@@ -276,10 +277,10 @@ export default function CarWashPage() {
       });
       const data = await response.json();
       if (response.ok) navigate(`/messages/${data.conversationId || data._id}`);
-      else alert(data.message || 'Failed to start conversation');
+      else showToast(data.message || 'Failed to start conversation');
     } catch (messageError) {
       console.error('Error starting conversation:', messageError);
-      alert('An error occurred. Please try again.');
+      showToast('An error occurred. Please try again.');
     }
   };
 
@@ -367,24 +368,24 @@ export default function CarWashPage() {
     if (e && e.preventDefault) e.preventDefault();
 
     if (!currentUser?._id && !currentUser?.id) {
-      alert('Please sign in before requesting a car wash so the booking and review stay linked to your account.');
+      showToast('Please sign in before requesting a car wash so the booking and review stay linked to your account.');
       navigate('/sign-in');
       return;
     }
 
     if (!carWash?.contact) {
-      alert("Contact information is missing.");
+      showToast("Contact information is missing.");
       return;
     }
 
     // Basic validation
     if (!bookingData.name || !bookingData.phone) {
-      alert("Please fill in your name and phone number.");
+      showToast("Please fill in your name and phone number.");
       return;
     }
 
     if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time, 60)) {
-      alert("This time slot is already booked. Please choose an available time.");
+      showToast("This time slot is already booked. Please choose an available time.");
       return;
     }
 
@@ -393,17 +394,17 @@ export default function CarWashPage() {
       ? 'comeToYou'
       : serviceLocationMode === 'both' ? (bookingData.locationOption || 'goToThem') : 'goToThem';
     if (locationOption === 'comeToYou' && !bookingData.address?.trim()) {
-      alert('Please enter the address where the mobile wash should take place.');
+      showToast('Please enter the address where the mobile wash should take place.');
       return;
     }
 
     if (!bookingData.date || !bookingData.time) {
-      alert('Please choose a booking date and time.');
+      showToast('Please choose a booking date and time.');
       return;
     }
 
     if (selectedServices.length === 0) {
-      alert("Please select at least one service.");
+      showToast("Please select at least one service.");
       return;
     }
 
@@ -415,7 +416,7 @@ export default function CarWashPage() {
         uploadedFiles = await uploadFilesToCloud(attachments);
       } catch (error) {
         console.error("File upload failed:", error);
-        alert("Failed to upload attachments. Please try again.");
+        showToast("Failed to upload attachments. Please try again.");
         setIsUploading(false);
         return;
       }
@@ -543,7 +544,7 @@ export default function CarWashPage() {
     } catch (saveError) {
       if (whatsappWindow) whatsappWindow.close();
       console.error('Car wash booking save failed:', saveError);
-      alert(saveError.message || 'Could not save this booking. Please try again.');
+      showToast(saveError.message || 'Could not save this booking. Please try again.');
       return;
     }
 

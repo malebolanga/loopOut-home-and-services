@@ -1,3 +1,4 @@
+import { showToast } from '../utils/toast';
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Swiper, SwiperSlide } from "swiper/react";
@@ -155,13 +156,13 @@ export default function OfficeListing() {
   };
 
   const handleReport = () => {
-    alert(`Report Submitted!\nLink: ${window.location.href}\nEmail: ${listing?.email}\nListing Ref: ${listing?.userRef}`);
+    showToast(`Report Submitted!\nLink: ${window.location.href}\nEmail: ${listing?.email}\nListing Ref: ${listing?.userRef}`);
     setReporting(false);
   };
 
   const sendBookingInformation = () => {
     if (!name || !contact || !startDate || !endDate) {
-      alert("Please fill in all required fields and select dates.");
+      showToast("Please fill in all required fields and select dates.");
       return;
     }
 
@@ -178,7 +179,7 @@ export default function OfficeListing() {
     });
 
     if (hasOverlap) {
-      alert("The selected dates are already booked or occupied. Please select available dates.");
+      showToast("The selected dates are already booked or occupied. Please select available dates.");
       return;
     }
 
@@ -199,15 +200,15 @@ export default function OfficeListing() {
 
     emailjs.send('service_id', 'template_id', templateParams)
       .then(() => {
-        alert("Booking request sent successfully!");
+        showToast("Booking request sent successfully!");
         setShowCalendar(false);
       })
-      .catch(() => alert("Failed to send booking request. Please try again."));
+      .catch(() => showToast("Failed to send booking request. Please try again."));
   };
 
   const generateVoucher = () => {
     if (!name || !contact) {
-      alert("Please enter your name and contact information.");
+      showToast("Please enter your name and contact information.");
       return;
     }
 
@@ -227,7 +228,7 @@ export default function OfficeListing() {
 
   const contactOwner = () => {
     if (!name || !contact || !emailMessage) {
-      alert("Please fill out all fields before contacting.");
+      showToast("Please fill out all fields before contacting.");
       return;
     }
 

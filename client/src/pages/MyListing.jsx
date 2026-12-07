@@ -1,4 +1,5 @@
 /* eslint-disable no-unused-vars */
+import { showToast } from '../utils/toast';
 import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
@@ -106,7 +107,7 @@ export default function PropertyListings() {
       setUserListings(prev => prev.filter(l => l._id !== listingId));
     } catch (error) {
       console.error('Delete error:', error);
-      alert(error.message || 'Failed to delete listing');
+      showToast(error.message || 'Failed to delete listing');
     } finally {
       setDeletingId(null);
     }

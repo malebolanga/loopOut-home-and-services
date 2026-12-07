@@ -1,3 +1,4 @@
+import { showToast } from '../utils/toast';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FaTimes, FaCheckCircle } from 'react-icons/fa';
@@ -524,7 +525,7 @@ export default function UpdateService() {
                       onChange={async (e) => {
                         const file = e.target.files[0];
                         if (!file) return;
-                        if (file.size > 10 * 1024 * 1024) { alert('PDF must be under 10 MB'); return; }
+                        if (file.size > 10 * 1024 * 1024) { showToast('PDF must be under 10 MB'); return; }
                         try {
                           setUploading(true);
                           const storage = getStorage(app);
@@ -533,7 +534,7 @@ export default function UpdateService() {
                           const task = uploadBytesResumable(storageRef, file);
                           task.on('state_changed',
                             (snap) => setUploadProgress((snap.bytesTransferred / snap.totalBytes) * 100),
-                            (err) => { alert('Upload failed: ' + err.message); setUploading(false); },
+                            (err) => { showToast('Upload failed: ' + err.message); setUploading(false); },
                             async () => {
                               const url = await getDownloadURL(task.snapshot.ref);
                               setFormData(prev => ({ ...prev, storagePolicyDocUrl: url }));
@@ -541,7 +542,7 @@ export default function UpdateService() {
                               setUploading(false);
                             }
                           );
-                        } catch (err) { alert('Error: ' + err.message); setUploading(false); }
+                        } catch (err) { showToast('Error: ' + err.message); setUploading(false); }
                       }}
                     />
                   </label>
