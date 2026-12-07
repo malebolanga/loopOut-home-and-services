@@ -246,13 +246,9 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
         {/* 1. Uber ZA Split Hero */}
         <div className="grid items-center gap-8 lg:grid-cols-12">
           <div className="lg:col-span-6">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
-              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-              {LAUNCH_FOCUS.heroTagline}
-            </span>
             <h1
               id="welcome-choices-title"
-              className="mt-3 text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-5xl sm:leading-[1.08]"
+              className="text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-5xl sm:leading-[1.08]"
             >
               Go anywhere with LoopOut
             </h1>
@@ -3037,7 +3033,7 @@ function DesktopHomepage({
                 <span className="text-slate-900 dark:text-white">Recent listings</span>
               )}
             </h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-bold mt-1.5 uppercase tracking-[0.18em]">Curated · {LAUNCH_FOCUS.regionLabel} launch</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-bold mt-1.5 uppercase tracking-[0.18em]">Across {LAUNCH_FOCUS.regionLabel}</p>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-full shadow-sm dark:bg-slate-900 dark:border-slate-700">

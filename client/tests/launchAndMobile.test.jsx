@@ -30,8 +30,8 @@ const createTestStore = (currentUser = null) => ({
   dispatch: () => {},
 });
 
-test('launch focus limits Home primary categories to Gauteng & Limpopo core pillars', () => {
-  assert.equal(LAUNCH_FOCUS.regionLabel, 'Gauteng & Limpopo');
+test('launch config covers South Africa nationwide with core marketplace pillars', () => {
+  assert.equal(LAUNCH_FOCUS.regionLabel, 'South Africa');
   assert.deepEqual(CORE_CATEGORY_IDS, ['Property', 'Helper', 'Shuttle', 'Lunch']);
   assert.ok(CORE_RECENT_SUBCATEGORIES.some((s) => s.id === 'property'));
   assert.ok(!CORE_RECENT_SUBCATEGORIES.some((s) => s.id === 'selling'));

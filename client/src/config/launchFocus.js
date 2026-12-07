@@ -1,13 +1,11 @@
 /**
- * Focused launch geography and core marketplace categories.
- * Keeps discovery tight on Gauteng & Limpopo launch corridors and the 4 core verticals
- * (Stays & Rooms, Local Services, Transport, Food) before broadening further.
+ * Marketplace coverage and core categories across South Africa.
  */
 export const LAUNCH_FOCUS = {
-  regionLabel: 'Gauteng & Limpopo',
-  corridors: ['Polokwane', 'Pretoria', 'Tembisa', 'Johannesburg', 'Mokopane'],
-  heroTagline: 'Launch focus: Gauteng & Limpopo',
-  heroDescription: 'Reliable stays, local services, shuttles, and food across Gauteng & Limpopo.',
+  regionLabel: 'South Africa',
+  corridors: ['Johannesburg', 'Pretoria', 'Polokwane', 'Cape Town', 'Durban'],
+  heroTagline: 'Everywhere in South Africa',
+  heroDescription: 'Stays, local services, shuttles, and food across South Africa.',
 };
 
 export const CORE_CATEGORY_IDS = ['Property', 'Helper', 'Shuttle', 'Lunch'];

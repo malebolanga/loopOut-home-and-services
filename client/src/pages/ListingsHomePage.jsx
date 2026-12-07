@@ -235,7 +235,7 @@ const ListingsHomePage = () => {
             {/* Map Area */}
             {showMap && (
                <div className="h-[55vh] min-h-72 w-full overflow-hidden rounded-2xl border border-gray-200 bg-gray-100 dark:border-gray-800 dark:bg-gray-800 lg:sticky lg:top-[190px] lg:h-[calc(100vh-220px)] lg:w-[40%] xl:w-[35%]">
-                  <MapView items={filteredListings} searchType="properties" location={searchQuery || 'Gauteng & Limpopo'} onItemClick={(listing) => navigate(`/property/${listing._id}`)} />
+                  <MapView items={filteredListings} searchType="properties" location={searchQuery || 'South Africa'} onItemClick={(listing) => navigate(`/property/${listing._id}`)} />
                </div>
             )}
          </div>
