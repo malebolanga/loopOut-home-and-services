@@ -38,6 +38,7 @@ import MovingVehicleUploadModal from '../components/shuttle/MovingVehicleUploadM
 import MovingVehicleCard from '../components/shuttle/MovingVehicleCard';
 import MovingRequestSheet from '../components/shuttle/MovingRequestSheet';
 import MovingRequestsPanel from '../components/shuttle/MovingRequestsPanel';
+import { capturePrecisePhoneLocation } from '../utils/preciseLocation';
 
 const POPULAR_CORRIDORS = [
   { label: 'All South Africa', serviceType: 'all', origin: '', dest: '' },
@@ -239,6 +240,7 @@ const ShuttlePage = () => {
     const normSearch = normalizeCityQuery(searchTerm);
 
     return visibleMapVehicles.filter((vehicle) => {
+      if (vehicle.vehicleCategory === 'moving') return false;
       const vOrigin = normalizeCityQuery(vehicle.originCity);
       const vDest = normalizeCityQuery(vehicle.destinationCity);
       const vStops = (Array.isArray(vehicle.routeStops) ? vehicle.routeStops : [])
@@ -600,16 +602,33 @@ const ShuttlePage = () => {
     if (!canOfferTransport || driverStatusBusy) return;
     const nextOnline = !driverOnline;
     setDriverStatusBusy(true);
+    setDriverGpsStatus(nextOnline && selectedMapVehicleType === 'moving' ? 'Reading phone GPS…' : '');
     try {
+      let coordinates;
+      if (nextOnline && selectedMapVehicleType === 'moving') {
+        const position = await capturePrecisePhoneLocation();
+        const { latitude, longitude, accuracy } = position.coords;
+        if (!Number.isFinite(accuracy) || accuracy > 100) {
+          throw new Error('GPS accuracy is too low to place your truck. Move outside and try again.');
+        }
+        coordinates = { lat: latitude, lng: longitude, accuracy, locationSource: 'gps' };
+        setUserLocation({ lat: latitude, lng: longitude });
+      }
       const res = await axios.put(
         resolveApiUrl('/api/shuttles/driver-status'),
-        { online: nextOnline },
+        { online: nextOnline, ...(coordinates ? { coordinates } : {}) },
         { headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` } }
       );
       if (res.data?.success) {
         driverStatusEndpointSupported = true;
         setDriverOnline(Boolean(res.data.online));
-        setDriverGpsStatus(res.data.online ? '' : 'Offline · GPS paused');
+        setDriverGpsStatus(res.data.online
+          ? coordinates
+            ? Number(res.data.movingVehiclesUpdated) > 0
+              ? 'GPS shared · your truck is on the map'
+              : 'GPS read · no approved active truck to show yet; open your driver desk'
+            : ''
+          : 'Offline · GPS paused');
         fetchShuttles();
         fetchMyDriverShuttles();
       }
@@ -618,7 +637,7 @@ const ShuttlePage = () => {
         driverStatusEndpointSupported = false;
         setDriverGpsStatus('Live driver toggle awaits backend deploy');
       } else {
-        setDriverGpsStatus('Could not update Online/Offline status');
+        setDriverGpsStatus(err?.message || 'Could not update Online/Offline status');
       }
     } finally {
       setDriverStatusBusy(false);
@@ -850,10 +869,12 @@ const ShuttlePage = () => {
   const handleSelectShuttle = (shuttle) => {
     if (!shuttle) {
       setIsCardOpen(false);
+      setHighlightedShuttle(null);
       return;
     }
     if (isCardOpen && highlightedShuttle && String(highlightedShuttle._id) === String(shuttle._id)) {
       setIsCardOpen(false); // Toggle fade-out
+      setHighlightedShuttle(null);
     } else {
       setHighlightedShuttle(shuttle);
       setIsCardOpen(true); // Open by fade-in
@@ -969,9 +990,9 @@ const ShuttlePage = () => {
                 <span>{driverStatusBusy ? 'Saving…' : driverOnline ? 'Available' : 'Paused'}</span>
               </button>
             )}
-            {canOfferTransport && (myDriverShuttles.some((shuttle) => shuttle.currentStatus === 'en_route' && shuttle.vehicleCategory !== 'moving') || driverMovingRequests.some((request) => ['accepted', 'in_progress'].includes(request.status))) && (
+            {canOfferTransport && ((selectedMapVehicleType === 'moving' && (driverStatusBusy || driverGpsStatus)) || myDriverShuttles.some((shuttle) => shuttle.currentStatus === 'en_route' && shuttle.vehicleCategory !== 'moving') || driverMovingRequests.some((request) => ['accepted', 'in_progress'].includes(request.status))) && (
               <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800 dark:bg-blue-950/40 dark:text-blue-200" title="Location updates require this page to stay open and phone location permission">
-              <MapPin className="h-5 w-5 shrink-0" /><span className="hidden md:inline">{driverGpsStatus || 'Starting GPS…'}</span>
+              <MapPin className="h-4 w-4 shrink-0" /><span>{driverGpsStatus || 'Starting GPS…'}</span>
               </span>
             )}
             {canOfferTransport && (
@@ -1024,7 +1045,7 @@ const ShuttlePage = () => {
             </div>
           </div>
         )}
-        {mapControlsVisible && <div aria-label="Filter map vehicles" className="absolute bottom-[5.25rem] left-1/2 z-[1100] flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-gray-200 bg-white/95 p-0.5 shadow-lg backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
+        {mapControlsVisible && <div aria-label="Filter map vehicles" className={`absolute ${matchedShuttles.length > 0 && !isCardOpen ? 'bottom-[10.5rem]' : 'bottom-[5.25rem]'} left-1/2 z-[1100] flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-gray-200 bg-white/95 p-0.5 shadow-lg backdrop-blur dark:border-gray-700 dark:bg-gray-900/95`}>
           <span className="hidden px-1.5 text-[9px] font-semibold text-gray-500 sm:inline">Show</span>
           <button type="button" aria-pressed={selectedMapVehicleType === 'shuttle'} onClick={() => setSelectedMapVehicleType('shuttle')} className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${selectedMapVehicleType === 'shuttle' ? 'bg-teal-700 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}><Bus className="mr-1 inline h-3 w-3" />Shuttle</button>
           <button type="button" aria-pressed={selectedMapVehicleType === 'moving'} onClick={() => setSelectedMapVehicleType('moving')} className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${selectedMapVehicleType === 'moving' ? 'bg-amber-500 text-gray-950' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}><Truck className="mr-1 inline h-3 w-3" />Moving delivery</button>
@@ -1131,6 +1152,33 @@ const ShuttlePage = () => {
           />
         </div>
 
+        {matchedShuttles.length > 0 && !isCardOpen && (
+          <section aria-label="Matching shuttle options" className="absolute bottom-3 left-0 right-0 z-[1090] px-3 sm:px-4">
+            <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white/95 p-2.5 shadow-xl backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
+              <div className="mb-2 flex items-center justify-between gap-3 px-1">
+                <p className="text-xs font-black text-slate-900 dark:text-white">{matchedShuttles.length} matching ride{matchedShuttles.length === 1 ? '' : 's'}</p>
+                <p className="text-[10px] text-slate-500">Swipe to compare · tap for details</p>
+              </div>
+              <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 scrollbar-hide">
+                {matchedShuttles.map((shuttle) => {
+                  const departure = shuttle.departureDate && Number.isFinite(new Date(shuttle.departureDate).getTime())
+                    ? new Date(shuttle.departureDate).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short' })
+                    : 'Date to be confirmed';
+                  const firstStopFare = Array.isArray(shuttle.routeStops)
+                    ? shuttle.routeStops.find((stop) => Number(stop?.pricePerSeat) > 0)?.pricePerSeat
+                    : null;
+                  const fare = Number(firstStopFare || shuttle.pricePerSeat || 0);
+                  return <button key={shuttle._id} type="button" onClick={() => handleSelectShuttle(shuttle)} className="w-[min(78vw,18rem)] shrink-0 snap-start rounded-xl border border-slate-200 bg-white p-3 text-left transition hover:border-teal-500 hover:bg-teal-50/50 dark:border-gray-700 dark:bg-gray-950 dark:hover:bg-gray-800">
+                    <span className="block truncate text-sm font-black text-slate-900 dark:text-white">{shuttle.originCity || 'Pickup'} <span className="text-teal-600">→</span> {shuttle.destinationCity || 'Destination'}</span>
+                    <span className="mt-1 block text-[11px] text-slate-600 dark:text-gray-300">{departure} · {shuttle.departureTime || 'Time to be confirmed'}</span>
+                    <span className="mt-1.5 flex items-center justify-between gap-2 text-xs"><strong className="text-teal-700 dark:text-teal-300">{fare > 0 ? `R${fare.toFixed(2)} / seat` : 'Fare in trip details'}</strong><span className="text-slate-500">{Number(shuttle.availableSeats) > 0 ? `${shuttle.availableSeats} seats left` : 'Check availability'}</span></span>
+                  </button>;
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* 100% FULL WIDTH BOTTOM CARD (COMING UP FROM DOWN / FADE-IN & SLIDE DOWN / FADE-OUT) */}
         <div
           className={`fixed bottom-0 left-0 right-0 z-30 w-full transition-all duration-300 ease-out ${
@@ -1146,7 +1194,7 @@ const ShuttlePage = () => {
                 vehicle={highlightedShuttle}
                 currentUser={currentUser}
                 onRequest={(vehicle) => setSelectedShuttleForBooking(vehicle)}
-                onClose={() => setIsCardOpen(false)}
+                onClose={() => { setIsCardOpen(false); setHighlightedShuttle(null); }}
               />
             ) : highlightedShuttle && (
               <UberDriverCard
@@ -1160,16 +1208,17 @@ const ShuttlePage = () => {
                 userLocation={userLocation}
                 onOpenDriverWorkspace={() => {
                   setIsCardOpen(false);
+                  setHighlightedShuttle(null);
                   setShowDriverDeskModal(true);
                 }}
-                onClose={() => setIsCardOpen(false)}
+                onClose={() => { setIsCardOpen(false); setHighlightedShuttle(null); }}
               />
             )}
           </div>
         </div>
 
         {/* Small floating prompt pill when card is closed */}
-        {visibleMapVehicles.length > 0 && <div
+        {visibleMapVehicles.length > 0 && matchedShuttles.length === 0 && <div
           className={`fixed bottom-3 left-0 right-0 z-20 flex justify-center pointer-events-none transition-all duration-300 ease-out ${
             !isCardOpen
               ? 'translate-y-0 opacity-100'

@@ -12,28 +12,17 @@ import {
   Search,
   ShieldCheck,
   Truck,
-  UserRoundPlus,
   Wrench,
 } from 'lucide-react';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import ShuttleDestinationPicker from '../components/shuttle/ShuttleDestinationPicker';
 import { reverseGeocodeArea } from '../utils/geocoding';
 import TyreProviderRegistration from './TyreProviderRegistration';
+import MechanicProviderRegistration from './MechanicProviderRegistration';
 
 const SERVICES = [
   ['tyre', 'Roadside tyre help'],
-  ['cleaning', 'Home cleaning'],
-  ['domestic', 'Domestic help'],
-  ['handyman', 'Handyman'],
-  ['moving', 'Moving help'],
-  ['carwash', 'Car wash'],
-  ['barber', 'Barber'],
-  ['beauty', 'Beauty'],
-  ['chef', 'Chef'],
-  ['photography', 'Photography'],
-  ['tutor', 'Tutor'],
-  ['errand', 'Errands'],
-  ['other', 'Other service'],
+  ['mechanic', 'Car mechanic'],
 ];
 
 const CLOSED_STATUSES = new Set(['completed', 'cancelled', 'unmatched']);
@@ -48,6 +37,10 @@ const tyreIssueLabel = (issue) =>
     'multiple-tyres': 'More than one tyre',
     other: 'Other tyre problem',
   })[issue] || 'Tyre issue not specified';
+const mechanicIssueLabel = (issue) =>
+  ({ 'engine-no-start': 'Engine will not start', gearbox: 'Gearbox or gears not working', battery: 'Battery or jump-start', overheating: 'Engine overheating', brakes: 'Brake problem', clutch: 'Clutch problem', electrical: 'Electrical fault', 'engine-repair': 'Engine repair', other: 'Other car problem' })[issue] || 'Car problem not specified';
+const issueLabelFor = (job) => job.serviceType === 'tyre' ? tyreIssueLabel(job.issueType) : mechanicIssueLabel(job.issueType);
+const vehicleService = (type) => ['tyre', 'mechanic'].includes(type);
 const vehicleLabel = (vehicle) =>
   ({
     car: 'Car',
@@ -100,6 +93,19 @@ const mapsDirectionsUrl = (job) => {
 };
 
 const formatQuoteAmount = (amount) => `R${Number(amount || 0).toFixed(2)}`;
+const requesterProgressLabel = (job) => {
+  if (job.status === 'searching') return 'Finding nearby help';
+  if (job.status === 'accepted' && job.quoteStatus === 'pending') return 'Quote received · waiting for your approval';
+  if (job.status === 'accepted' && job.quoteStatus === 'approved') return 'Quote approved · provider may travel';
+  if (job.status === 'accepted') return 'Provider found · preparing quote';
+  if (job.status === 'enroute') return 'Provider on the way';
+  if (job.status === 'ongoing') return 'Help in progress';
+  if (job.status === 'work_completed') return 'Provider marked the job complete';
+  if (job.status === 'unmatched') return 'No provider available';
+  if (job.status === 'cancelled') return 'Cancelled';
+  if (job.status === 'completed') return 'Completed';
+  return String(job.status || 'Request update').replaceAll('_', ' ');
+};
 
 const resolveActiveTab = (viewParam) => {
   if (viewParam === 'requested') return 'requested';
@@ -110,12 +116,13 @@ const resolveActiveTab = (viewParam) => {
 
 export function RiderTyreQuote({ job, busy, onRespond }) {
   const status = job.quoteStatus || 'not_submitted';
+  const serviceLabel = job.serviceType === 'mechanic' ? 'mechanic' : 'tyre professional';
   return (
     <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-gray-700 dark:bg-gray-800/60">
       <h4 className="text-xs font-black text-slate-900 dark:text-white">Provider quotation</h4>
       {status === 'not_submitted' && (
         <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-          Waiting for the provider to send a price. They cannot travel until you approve it.
+          Waiting for the provider to send a price. The {serviceLabel} cannot travel until you approve it.
         </p>
       )}
       {status === 'pending' && (
@@ -123,13 +130,13 @@ export function RiderTyreQuote({ job, busy, onRespond }) {
           <p className="mt-2 text-lg font-black text-slate-900 dark:text-white">
             {formatQuoteAmount(job.quoteAmount)}
           </p>
-          {job.quoteNote && (
-            <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">
-              {job.quoteNote}
-            </p>
+          {job.quoteNote ? (
+            <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{job.quoteNote}</p>
+          ) : (
+            <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">No price breakdown was provided. Ask the provider to clarify before approving.</p>
           )}
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Review the call-out and work price. The provider will not travel until you approve.
+            Review what the price covers. The provider will not travel until you approve.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -146,7 +153,7 @@ export function RiderTyreQuote({ job, busy, onRespond }) {
               onClick={() => onRespond('decline')}
               className="min-h-[44px] rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
             >
-              Decline quote
+              {job.quoteNote ? 'Decline quote' : 'Request a breakdown'}
             </button>
           </div>
         </>
@@ -156,13 +163,13 @@ export function RiderTyreQuote({ job, busy, onRespond }) {
           <p className="mt-1 text-sm font-bold text-emerald-700 dark:text-emerald-300">
             Approved · {formatQuoteAmount(job.quoteAmount)}
           </p>
-          {job.quoteNote && (
-            <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">
-              {job.quoteNote}
-            </p>
+          {job.quoteNote ? (
+            <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{job.quoteNote}</p>
+          ) : (
+            <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">Ask the provider to clarify the price breakdown before work starts.</p>
           )}
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            The provider may now travel to you. Payment is arranged directly with them.
+            The provider may now travel to you. Confirm the agreed work and payment directly with them.
           </p>
         </>
       )}
@@ -182,6 +189,7 @@ export function RiderTyreQuote({ job, busy, onRespond }) {
 
 function ProviderTyreQuote({ job, amount, note, busy, onChange, onSubmit }) {
   const status = job.quoteStatus || 'not_submitted';
+  const serviceLabel = job.serviceType === 'mechanic' ? 'mechanic' : 'tyre professional';
   if (status === 'approved') {
     return (
       <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
@@ -205,13 +213,13 @@ function ProviderTyreQuote({ job, amount, note, busy, onChange, onSubmit }) {
         <p className="text-sm font-black text-amber-800 dark:text-amber-200">
           Quote sent · {formatQuoteAmount(job.quoteAmount)}
         </p>
-        {job.quoteNote && (
-          <p className="mt-1 whitespace-pre-wrap text-xs text-amber-800 dark:text-amber-200">
-            {job.quoteNote}
-          </p>
+        {job.quoteNote ? (
+          <p className="mt-1 whitespace-pre-wrap text-xs text-amber-800 dark:text-amber-200">{job.quoteNote}</p>
+        ) : (
+          <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">The provider did not add a breakdown. Ask what is included before approving.</p>
         )}
         <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
-          Wait for rider approval. Do not travel to the pickup yet.
+        Wait for the rider to approve your quote. Do not travel to the pickup yet.
         </p>
       </div>
     );
@@ -230,7 +238,7 @@ function ProviderTyreQuote({ job, amount, note, busy, onChange, onSubmit }) {
         </p>
       )}
       <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-        Total call-out and tyre work (R)
+        Total call-out and {serviceLabel === 'mechanic' ? 'repair' : 'tyre work'} (R)
         <input
           required
           type="number"
@@ -244,13 +252,15 @@ function ProviderTyreQuote({ job, amount, note, busy, onChange, onSubmit }) {
         />
       </label>
       <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-        What does this include? (optional)
+        What does this price include? Add call-out, labour, parts, or anything not included.
         <textarea
+          required
+          minLength={8}
           maxLength={500}
           rows={2}
           value={note}
           onChange={(event) => onChange('note', event.target.value)}
-          placeholder="Call-out, repair, or parts included"
+          placeholder="For example: R200 call-out + R250 labour; parts not included"
           className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-gray-600 dark:bg-gray-900"
         />
       </label>
@@ -278,17 +288,20 @@ export default function WorkNow() {
   const [availability, setAvailability] = useState({ online: false, serviceTypes: [] });
   const [jobs, setJobs] = useState([]);
   const [tyreProfile, setTyreProfile] = useState(null);
+  const [mechanicProfile, setMechanicProfile] = useState(null);
+  const [vehicleProfilesLoaded, setVehicleProfilesLoaded] = useState(false);
   const [tyreProfileUnsupported, setTyreProfileUnsupported] = useState(false);
   const [showTyreProfileForm, setShowTyreProfileForm] = useState(false);
+  const [showMechanicProfileForm, setShowMechanicProfileForm] = useState(false);
   const [quoteDrafts, setQuoteDrafts] = useState({});
   const [form, setForm] = useState({
-    serviceType: serviceParam === 'tyre' ? 'tyre' : 'cleaning',
+    serviceType: ['tyre', 'mechanic'].includes(serviceParam) ? serviceParam : 'tyre',
     description: '',
     address: '',
     scheduledFor: defaultDate(),
     budget: '',
     vehicleType: 'car',
-    issueType: 'puncture',
+    issueType: serviceParam === 'mechanic' ? 'engine-no-start' : 'puncture',
   });
   const [pickupCoords, setPickupCoords] = useState(null);
   const [locationBusy, setLocationBusy] = useState(false);
@@ -300,8 +313,8 @@ export default function WorkNow() {
   const goBack = () => navigate(window.history.state?.idx > 0 ? -1 : '/');
 
   useEffect(() => {
-    if (serviceParam === 'tyre') {
-      setForm((current) => (current.serviceType === 'tyre' ? current : { ...current, serviceType: 'tyre' }));
+    if (['tyre', 'mechanic'].includes(serviceParam)) {
+      setForm((current) => (current.serviceType === serviceParam ? current : { ...current, serviceType: serviceParam }));
     }
   }, [serviceParam]);
 
@@ -328,6 +341,7 @@ export default function WorkNow() {
       ]);
       setAvailability(availabilityData.availability || { online: false, serviceTypes: [] });
       setJobs(jobsData.jobs || []);
+      let profileChecksSucceeded = true;
       if (!tyreProfileUnsupported) {
         try {
           const tyreProfileData = await api('/api/work-now/tyre-profile');
@@ -335,10 +349,20 @@ export default function WorkNow() {
         } catch (profileErr) {
           if (profileErr?.status === 404 || /404|not found/i.test(String(profileErr?.message || ''))) {
             setTyreProfileUnsupported(true);
+          } else {
+            profileChecksSucceeded = false;
           }
           setTyreProfile(null);
         }
       }
+      try {
+        const mechanicProfileData = await api('/api/work-now/mechanic-profile');
+        setMechanicProfile(mechanicProfileData.profile || null);
+      } catch {
+        setMechanicProfile(null);
+        profileChecksSucceeded = false;
+      }
+      setVehicleProfilesLoaded(profileChecksSucceeded);
     } catch (err) {
       setError(err.message);
     }
@@ -380,7 +404,7 @@ export default function WorkNow() {
   const pendingQuoteJobs = useMemo(
     () =>
       activeMyJobs.filter(
-        (job) => job.serviceType === 'tyre' && job.acceptedBy && job.quoteStatus === 'pending',
+        (job) => vehicleService(job.serviceType) && job.acceptedBy && job.quoteStatus === 'pending',
       ),
     [activeMyJobs],
   );
@@ -468,7 +492,7 @@ export default function WorkNow() {
       const coords = pickupCoords
         ? { latitude: pickupCoords.lat, longitude: pickupCoords.lng }
         : await getPosition();
-      const scheduledFor = isTyreSelected
+      const scheduledFor = vehicleService(form.serviceType)
         ? new Date(Date.now() + 5 * 60_000)
         : new Date(form.scheduledFor);
       const data = await api('/api/work-now', {
@@ -478,13 +502,15 @@ export default function WorkNow() {
           ...form,
           ...coords,
           scheduledFor: scheduledFor.toISOString(),
-          budget: isTyreSelected ? 0 : Number(form.budget) || 0,
+          budget: vehicleService(form.serviceType) ? 0 : Number(form.budget) || 0,
           radiusKm: 15,
         }),
       });
       setNotice(
-        isTyreSelected
-          ? `Your ${tyreIssueLabel(form.issueType).toLowerCase()} request was sent to ${data.matchedWorkers} nearby verified tyre ${data.matchedWorkers === 1 ? 'professional' : 'professionals'}. You will approve their quotation here before they travel.`
+        vehicleService(form.serviceType)
+          ? Number(data.matchedWorkers) > 0
+            ? `Your ${issueLabelFor(form).toLowerCase()} request was sent to ${data.matchedWorkers} nearby verified ${form.serviceType === 'mechanic' ? 'mechanic' : 'tyre professional'}${data.matchedWorkers === 1 ? '' : 's'}. Review and approve a quote here before anyone travels.`
+            : `We received your ${issueLabelFor(form).toLowerCase()} request, but no approved ${form.serviceType === 'mechanic' ? 'mechanics' : 'tyre professionals'} were online nearby. It is saved in Requested; try again when more providers are available.`
           : `Your request was sent to ${data.matchedWorkers} nearby ${data.matchedWorkers === 1 ? 'worker' : 'workers'}. The first worker to accept gets the job.`,
       );
       setForm((current) => ({
@@ -498,7 +524,11 @@ export default function WorkNow() {
       await refresh();
       setActiveTab('requested', { keepMessages: true });
     } catch (err) {
-      setError(err.message);
+      if (vehicleService(form.serviceType) && err.status === 409) {
+        setNotice(`No approved ${form.serviceType === 'mechanic' ? 'mechanic' : 'tyre professional'} was online within 15 km, so your request was not sent. Your details are still here. Check your map pin or try again when more providers are online.`);
+      } else {
+        setError(err.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -619,16 +649,16 @@ export default function WorkNow() {
 
   const providerBadgeCount = workerJobs.length + activeAssignedJobs.length;
   const tabs = [
-    { id: 'request', label: 'Request', count: 0, highlight: false },
+    { id: 'request', label: 'Get help', count: 0, highlight: false },
     {
       id: 'requested',
-      label: 'Requested',
+      label: 'My requests',
       count: activeMyJobs.length,
       highlight: pendingQuoteJobs.length > 0,
     },
     {
       id: 'requests',
-      label: 'Service requests',
+      label: 'Provide help',
       count: providerBadgeCount,
       highlight: workerJobs.length > 0,
     },
@@ -654,31 +684,10 @@ export default function WorkNow() {
               <ArrowLeft className="h-5 w-5" />
             </button>
             <h1 className="min-w-0 flex-1 truncate text-xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-2xl">
-              {isTyreSelected && activeTab === 'request' ? 'Roadside tyre help' : 'Work Now'}
+              {activeTab === 'request' ? (isTyreSelected ? 'Roadside tyre help' : 'Car mechanic') : 'Work Now'}
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleOnline}
-              disabled={busy}
-              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black text-white disabled:opacity-60 ${
-                availability.online ? 'bg-slate-800 hover:bg-slate-900' : 'bg-emerald-600 hover:bg-emerald-700'
-              }`}
-            >
-              <Power className="h-4 w-4" />
-              {busy ? 'Updating…' : availability.online ? 'Go offline' : 'Go online'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowTyreProfileForm(true)}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-            >
-              <UserRoundPlus className="h-4 w-4" />
-              {tyreProfile ? 'Tyre profile' : 'Tyre register'}
-            </button>
-          </div>
         </div>
 
         <nav aria-label="Work Now sections" className="flex flex-wrap gap-2">
@@ -722,8 +731,8 @@ export default function WorkNow() {
           >
             <p className="font-semibold">
               {pendingQuoteJobs.length === 1
-                ? `A tyre professional sent a quotation (${formatQuoteAmount(pendingQuoteJobs[0].quoteAmount)}) waiting for your approval.`
-                : `You have ${pendingQuoteJobs.length} tyre quotations waiting for your approval.`}
+                ? `A ${pendingQuoteJobs[0].serviceType === 'mechanic' ? 'mechanic' : 'tyre professional'} sent a quotation (${formatQuoteAmount(pendingQuoteJobs[0].quoteAmount)}) waiting for your approval.`
+                : `You have ${pendingQuoteJobs.length} provider quotations waiting for your approval.`}
             </p>
             <button
               type="button"
@@ -752,35 +761,34 @@ export default function WorkNow() {
             className="space-y-4 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-gray-900 dark:ring-gray-800 sm:p-6"
           >
             <div>
-              <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                {isTyreSelected ? 'Request tyre assistance' : 'Request a service'}
-              </h2>
+              <h2 className="text-lg font-black text-slate-900 dark:text-white">Get roadside help</h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                {isTyreSelected
-                  ? 'Sent to online, identity-verified tyre professionals within 15 km. They send a quote for your approval before travelling.'
-                  : 'Sent to matching online workers within 15 km. The first worker to accept gets the job.'}
+                Choose the problem, set the vehicle location, then review a provider’s quote before they travel.
               </p>
             </div>
 
-            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-              Service needed
-              <select
-                value={form.serviceType}
-                onChange={(e) => {
-                  setPickupCoords(null);
-                  setForm({ ...form, serviceType: e.target.value });
-                }}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm dark:border-gray-700 dark:bg-gray-950"
-              >
-                {SERVICES.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <fieldset>
+              <legend className="text-xs font-bold text-slate-600 dark:text-slate-300">1. What do you need?</legend>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {SERVICES.map(([id, label]) => {
+                  const selected = form.serviceType === id;
+                  const ServiceIcon = id === 'tyre' ? Truck : Wrench;
+                  return <button key={id} type="button" aria-pressed={selected} onClick={() => {
+                    setPickupCoords(null);
+                    setForm((current) => ({ ...current, serviceType: id, issueType: id === 'mechanic' ? 'engine-no-start' : 'puncture' }));
+                    const next = new URLSearchParams(searchParams);
+                    next.set('service', id);
+                    next.delete('view');
+                    setSearchParams(next, { replace: true });
+                  }} className={`flex min-h-[72px] items-center gap-3 rounded-2xl border p-3 text-left transition ${selected ? 'border-rose-500 bg-rose-50 ring-2 ring-rose-100 dark:border-rose-500 dark:bg-rose-950/30 dark:ring-rose-900/40' : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-950 dark:hover:bg-gray-900'}`}>
+                    <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${selected ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-gray-300'}`}><ServiceIcon className="h-5 w-5" /></span>
+                    <span><span className="block text-sm font-black text-slate-900 dark:text-white">{label}</span><span className="mt-0.5 block text-[11px] text-slate-500">{id === 'tyre' ? 'Punctures, flat tyres, stuck wheels' : 'Starting, battery, engine or gearbox'}</span></span>
+                  </button>;
+                })}
+              </div>
+            </fieldset>
 
-            {isTyreSelected && (
+            {vehicleService(form.serviceType) && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
                   Vehicle type
@@ -796,33 +804,30 @@ export default function WorkNow() {
                     <option value="other">Other vehicle</option>
                   </select>
                 </label>
-                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-                  What happened?
-                  <select
-                    value={form.issueType}
-                    onChange={(e) => setForm({ ...form, issueType: e.target.value })}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm dark:border-gray-700 dark:bg-gray-950"
-                  >
-                    <option value="puncture">Puncture</option>
-                    <option value="flat-tyre">Flat tyre</option>
-                    <option value="stuck-wheel">Wheel is stuck</option>
-                    <option value="spare-wheel">Need a spare wheel fitted</option>
-                    <option value="multiple-tyres">More than one tyre</option>
-                    <option value="other">Other tyre problem</option>
-                  </select>
-                </label>
+                <fieldset className="sm:col-span-2">
+                  <legend className="text-xs font-bold text-slate-600 dark:text-slate-300">Choose the closest problem</legend>
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {(isTyreSelected
+                      ? [['puncture', 'Puncture'], ['flat-tyre', 'Flat tyre'], ['stuck-wheel', 'Wheel is stuck'], ['spare-wheel', 'Fit a spare wheel'], ['multiple-tyres', 'More than one tyre'], ['other', 'Other tyre problem']]
+                      : [['engine-no-start', 'Engine will not start'], ['gearbox', 'Gearbox or gears'], ['battery', 'Battery or jump-start'], ['overheating', 'Engine overheating'], ['brakes', 'Brake problem'], ['clutch', 'Clutch problem'], ['electrical', 'Electrical fault'], ['engine-repair', 'Engine repair'], ['other', 'Other car problem']]
+                    ).map(([value, label]) => {
+                      const selected = form.issueType === value;
+                      return <button key={value} type="button" aria-pressed={selected} onClick={() => setForm((current) => ({ ...current, issueType: value }))} className={`min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${selected ? 'border-rose-500 bg-rose-50 text-rose-800 dark:border-rose-500 dark:bg-rose-950/30 dark:text-rose-200' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200 dark:hover:bg-gray-900'}`}>{label}</button>;
+                    })}
+                  </div>
+                </fieldset>
               </div>
             )}
 
             <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-              Describe the job
+              {form.issueType === 'other' ? 'Describe the problem' : 'More details (optional)'}
               <textarea
-                required
+                required={form.issueType === 'other'}
                 maxLength={1200}
                 rows={3}
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="What needs to be done? Include useful details."
+                placeholder={form.issueType === 'other' ? 'Briefly explain what has happened.' : 'Add anything else that may help the provider.'}
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm dark:border-gray-700 dark:bg-gray-950"
               />
             </label>
@@ -841,35 +846,40 @@ export default function WorkNow() {
                   : 'Use my current GPS location'}
             </button>
 
+            <div>
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">2. Where is your vehicle?</p>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Use GPS or set the pin on the map. If GPS is unavailable, enter an address and place the pin manually.</p>
+            </div>
+
             <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-              {isTyreSelected ? 'Where is the vehicle?' : 'Service address'}
+              {vehicleService(form.serviceType) ? 'Where is the vehicle?' : 'Service address'}
               <input
                 required
                 maxLength={500}
                 value={form.address}
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
-                placeholder={isTyreSelected ? 'Road, landmark, suburb and city' : 'Street, suburb and city'}
+                placeholder={vehicleService(form.serviceType) ? 'Road, landmark, suburb and city' : 'Street, suburb and city'}
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm dark:border-gray-700 dark:bg-gray-950"
               />
             </label>
 
             <section
-              aria-label={isTyreSelected ? 'Tyre assistance pickup map' : 'Service location map'}
+              aria-label={vehicleService(form.serviceType) ? 'Vehicle assistance pickup map' : 'Service location map'}
               className="space-y-2"
             >
               <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
                 {pickupCoords
-                  ? `Map pin set. The exact location is shared only after ${isTyreSelected ? 'you approve the quotation' : 'a worker accepts'}.`
-                  : isTyreSelected
+                  ? `Map pin set. The exact location is shared only after ${vehicleService(form.serviceType) ? 'you approve the quotation' : 'a worker accepts'}.`
+                  : vehicleService(form.serviceType)
                     ? 'Set your exact vehicle location on the map. You can search, tap, or drag the pin.'
                     : 'Pin the service location so nearby workers are matched to the same place as your address.'}
               </p>
               <ShuttleDestinationPicker
                 value={pickupCoords}
                 onChange={setPickupCoords}
-                destinationName={form.address || (isTyreSelected ? 'your vehicle' : 'the service location')}
-                pinLabel={isTyreSelected ? 'Vehicle location pin' : 'Service location pin'}
-                dialogTitle={isTyreSelected ? 'Pin your vehicle location' : 'Pin the service location'}
+                destinationName={form.address || (vehicleService(form.serviceType) ? 'your vehicle' : 'the service location')}
+                pinLabel={vehicleService(form.serviceType) ? 'Vehicle location pin' : 'Service location pin'}
+                dialogTitle={vehicleService(form.serviceType) ? 'Pin your vehicle location' : 'Pin the service location'}
                 searchPlaceholder="Search a nearby road, suburb or landmark"
                 pinInstructions={
                   isTyreSelected
@@ -881,14 +891,14 @@ export default function WorkNow() {
                     ? 'Tap the map or drag the pin to where your vehicle is stopped.'
                     : 'Tap the map or drag the pin to the service address.'
                 }
-                useLocationLabel={isTyreSelected ? 'Use vehicle location' : 'Use service location'}
+                useLocationLabel={vehicleService(form.serviceType) ? 'Use vehicle location' : 'Use service location'}
               />
             </section>
 
-            {isTyreSelected ? (
+            {vehicleService(form.serviceType) ? (
               <p className="flex items-start gap-2 text-[11px] text-slate-500">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                Only LoopOut identity-verified tyre professionals receive this request. Approve their quotation in the Requested tab before they travel.
+                Only identity-verified {isTyreSelected ? 'tyre professionals' : 'car mechanics'} receive this request. Approve their quotation in the Requested tab before they travel.
               </p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
@@ -921,12 +931,13 @@ export default function WorkNow() {
               </div>
             )}
 
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">3. Send the request and review the provider’s quote before they travel.</p>
             <button
               disabled={busy}
               className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-3 text-sm font-black text-white hover:bg-rose-700 disabled:opacity-60"
             >
-              {isTyreSelected ? <Truck className="h-4 w-4" /> : <Search className="h-4 w-4" />}
-              {busy ? 'Finding nearby help…' : isTyreSelected ? 'Request tyre help now' : 'Find nearby workers'}
+              {vehicleService(form.serviceType) ? <Truck className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+              {busy ? 'Finding nearby help…' : isTyreSelected ? 'Request tyre help now' : form.serviceType === 'mechanic' ? 'Request a car mechanic' : 'Find nearby workers'}
             </button>
           </form>
         )}
@@ -959,28 +970,30 @@ export default function WorkNow() {
                       {labelFor(job.serviceType)}
                     </h3>
                     <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold capitalize text-slate-700 dark:bg-gray-800 dark:text-gray-200">
-                      {job.status}
+                      {requesterProgressLabel(job)}
                     </span>
                   </div>
-                  {job.serviceType === 'tyre' && (
+                  {vehicleService(job.serviceType) && (
                     <p className="mt-1 text-xs font-bold text-rose-700 dark:text-rose-300">
-                      {vehicleLabel(job.vehicleType)} · {tyreIssueLabel(job.issueType)}
+                      {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
                     </p>
                   )}
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{job.description}</p>
+                  {job.description && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{job.description}</p>}
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{job.address}</p>
                   <p className="mt-2 flex items-center gap-1 text-[10px] text-slate-500">
                     <Clock3 className="h-3.5 w-3.5" />
-                    {new Date(job.scheduledFor).toLocaleString()}
+                    {vehicleService(job.serviceType)
+                      ? `Requested ${new Date(job.createdAt || job.scheduledFor).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                      : `Scheduled ${new Date(job.scheduledFor).toLocaleString()}`}
                   </p>
                   {job.acceptedBy && (
                     <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                       Accepted by{' '}
-                      {job.acceptedBy.tyreProviderName || job.acceptedBy.username || 'a local worker'}
+                      {job.acceptedBy.tyreProviderName || job.acceptedBy.mechanicProviderName || job.acceptedBy.username || 'a local worker'}
                       {job.acceptedBy.phone ? ` · ${job.acceptedBy.phone}` : ''}
                     </p>
                   )}
-                  {job.serviceType === 'tyre' && job.acceptedBy && (
+                  {vehicleService(job.serviceType) && job.acceptedBy && (
                     <RiderTyreQuote
                       job={job}
                       busy={busy}
@@ -988,7 +1001,7 @@ export default function WorkNow() {
                     />
                   )}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {job.serviceType === 'tyre' && job.acceptedBy && mapsDirectionsUrl(job) && (
+                    {vehicleService(job.serviceType) && job.acceptedBy && mapsDirectionsUrl(job) && (
                       <a
                         href={mapsDirectionsUrl(job)}
                         target="_blank"
@@ -1017,6 +1030,33 @@ export default function WorkNow() {
 
         {activeTab === 'requests' && (
           <div className="space-y-4">
+            <section className="space-y-3 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-gray-900 dark:ring-gray-800 sm:p-6">
+              <div>
+                <h2 className="font-black text-slate-900 dark:text-white">Provide help</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">Create a separate profile for each service you provide. Approved profiles can receive nearby requests when you are online.</p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <button type="button" onClick={() => setShowTyreProfileForm(true)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-gray-800">
+                  <Truck className="h-4 w-4 text-rose-600" />{tyreProfile ? 'Edit tyre profile' : 'Set up tyre profile'}
+                </button>
+                <button type="button" onClick={() => setShowMechanicProfileForm(true)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-gray-800">
+                  <Wrench className="h-4 w-4 text-rose-600" />{mechanicProfile ? 'Edit mechanic profile' : 'Set up mechanic profile'}
+                </button>
+              </div>
+              {vehicleProfilesLoaded && (tyreProfile || mechanicProfile || availability.online) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 p-3 dark:bg-gray-800">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">{availability.online ? 'You are online' : 'You are offline'}</p>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-gray-300">{availability.online ? `Receiving requests for ${availability.serviceTypes.map(labelFor).join(', ') || 'approved profiles'}.` : 'Go online to receive requests for your approved profiles.'}</p>
+                  </div>
+                  <button type="button" onClick={toggleOnline} disabled={busy} aria-pressed={availability.online} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black text-white disabled:opacity-60 ${availability.online ? 'bg-slate-800 hover:bg-slate-900' : 'bg-emerald-600 hover:bg-emerald-700'}`}>
+                    <Power className="h-4 w-4" />{busy ? 'Updating…' : availability.online ? 'Go offline' : 'Go online'}
+                  </button>
+                </div>
+              )}
+              {!vehicleProfilesLoaded && <p className="text-xs text-slate-500">Checking your provider profiles…</p>}
+            </section>
+
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-sm ring-1 ring-slate-200 dark:bg-gray-900 dark:ring-gray-800">
               <div className="flex items-center gap-3">
                 <div
@@ -1035,16 +1075,16 @@ export default function WorkNow() {
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {availability.online
                       ? availability.serviceTypes.map(labelFor).join(', ') || 'Ready for matching requests'
-                      : 'Tap Go online in the header to receive new nearby requests.'}
+                      : 'Set up and approve a provider profile, then go online here to receive nearby requests.'}
                   </p>
                 </div>
               </div>
-              {availability.serviceTypes.includes('tyre') && currentUser?.kycStatus !== 'verified' && (
+              {(availability.serviceTypes.includes('tyre') || availability.serviceTypes.includes('mechanic')) && currentUser?.kycStatus !== 'verified' && (
                 <Link
                   to="/verification"
                   className="text-xs font-bold text-amber-700 underline dark:text-amber-300"
                 >
-                  Verify identity for tyre jobs
+                  Verify identity for roadside vehicle jobs
                 </Link>
               )}
             </section>
@@ -1055,7 +1095,7 @@ export default function WorkNow() {
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {availability.online
                     ? 'You are online and ready. New matching requests will appear here.'
-                    : 'Go online to receive nearby service requests.'}
+                    : 'Set up an approved provider profile and go online to receive nearby service requests.'}
                 </p>
               )}
               <div className="space-y-3">
@@ -1070,9 +1110,9 @@ export default function WorkNow() {
                         {new Date(job.scheduledFor).toLocaleString()}
                       </span>
                     </div>
-                    {job.serviceType === 'tyre' && (
+                    {vehicleService(job.serviceType) && (
                       <p className="mt-1 text-xs font-bold text-rose-700 dark:text-rose-300">
-                        {vehicleLabel(job.vehicleType)} · {tyreIssueLabel(job.issueType)}
+                        {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
                       </p>
                     )}
                     <p className="mt-1.5 text-sm text-slate-700 dark:text-slate-200">{job.description}</p>
@@ -1090,7 +1130,7 @@ export default function WorkNow() {
                         onClick={() => respond(job._id, 'accept')}
                         className="min-h-[44px] flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                       >
-                        Accept job
+                        Accept request
                       </button>
                       <button
                         type="button"
@@ -1127,15 +1167,15 @@ export default function WorkNow() {
                           {job.status}
                         </span>
                       </div>
-                      {job.serviceType === 'tyre' && (
+                      {vehicleService(job.serviceType) && (
                         <p className="mt-1 text-xs font-bold text-rose-700 dark:text-rose-300">
-                          {vehicleLabel(job.vehicleType)} · {tyreIssueLabel(job.issueType)}
+                          {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
                         </p>
                       )}
                       <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                         {job.address} · {job.description}
                       </p>
-                      {job.serviceType === 'tyre' && (
+                      {vehicleService(job.serviceType) && (
                         <ProviderTyreQuote
                           job={job}
                           amount={quoteDraft.amount}
@@ -1151,7 +1191,7 @@ export default function WorkNow() {
                         />
                       )}
                       <div className="mt-3 flex flex-wrap gap-2">
-                        {job.serviceType === 'tyre' && mapsDirectionsUrl(job) && (
+                        {vehicleService(job.serviceType) && mapsDirectionsUrl(job) && (
                           <a
                             href={mapsDirectionsUrl(job)}
                             target="_blank"
@@ -1163,7 +1203,7 @@ export default function WorkNow() {
                           </a>
                         )}
                         {job.status === 'accepted' &&
-                          (job.serviceType !== 'tyre' || job.quoteStatus === 'approved') && (
+                          (!vehicleService(job.serviceType) || job.quoteStatus === 'approved') && (
                             <button
                               type="button"
                               disabled={busy}
@@ -1174,14 +1214,14 @@ export default function WorkNow() {
                               On my way
                             </button>
                           )}
-                        {job.serviceType === 'tyre' &&
+                        {vehicleService(job.serviceType) &&
                           job.status === 'accepted' &&
                           job.quoteStatus !== 'approved' && (
                             <p className="w-full text-xs font-semibold text-amber-700 dark:text-amber-300">
                               Wait for the rider to approve the quote before travelling.
                             </p>
                           )}
-                        {(job.serviceType === 'tyre'
+                        {(vehicleService(job.serviceType)
                           ? job.status === 'enroute'
                           : ['accepted', 'enroute'].includes(job.status)) && (
                           <button
@@ -1234,7 +1274,7 @@ export default function WorkNow() {
                       {job._viewerRole === 'provider'
                         ? ` · ${job.customer?.username || 'Customer'}`
                         : job.acceptedBy
-                          ? ` · ${job.acceptedBy.tyreProviderName || job.acceptedBy.username || 'Worker'}`
+                          ? ` · ${job.acceptedBy.tyreProviderName || job.acceptedBy.mechanicProviderName || job.acceptedBy.username || 'Worker'}`
                           : ''}
                     </h3>
                     <div className="flex items-center gap-1.5">
@@ -1248,13 +1288,13 @@ export default function WorkNow() {
                             : 'bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-gray-300'
                         }`}
                       >
-                        {job.status}
+                        {requesterProgressLabel(job)}
                       </span>
                     </div>
                   </div>
-                  {job.serviceType === 'tyre' && (
+                  {vehicleService(job.serviceType) && (
                     <p className="mt-1 text-xs font-bold text-rose-700 dark:text-rose-300">
-                      {vehicleLabel(job.vehicleType)} · {tyreIssueLabel(job.issueType)}
+                      {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
                       {job.quoteAmount ? ` · ${formatQuoteAmount(job.quoteAmount)}` : ''}
                     </p>
                   )}
@@ -1265,6 +1305,31 @@ export default function WorkNow() {
                     <Clock3 className="h-3.5 w-3.5" />
                     {new Date(job.updatedAt || job.completedAt || job.scheduledFor).toLocaleString()}
                   </p>
+                  {job._viewerRole === 'customer' && job.status === 'unmatched' && vehicleService(job.serviceType) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((current) => ({
+                          ...current,
+                          serviceType: job.serviceType,
+                          vehicleType: job.vehicleType || 'car',
+                          issueType: job.issueType || (job.serviceType === 'mechanic' ? 'engine-no-start' : 'puncture'),
+                          description: job.description || '',
+                          address: job.address || '',
+                        }));
+                        const latitude = Number(job.latitude);
+                        const longitude = Number(job.longitude);
+                        setPickupCoords(Number.isFinite(latitude) && Number.isFinite(longitude) ? { lat: latitude, lng: longitude } : null);
+                        const next = new URLSearchParams(searchParams);
+                        next.set('service', job.serviceType);
+                        next.delete('view');
+                        setSearchParams(next);
+                      }}
+                      className="mt-3 min-h-10 rounded-lg border border-rose-200 px-3 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/30"
+                    >
+                      Try again with these details
+                    </button>
+                  )}
                 </article>
               ))}
             </div>
@@ -1276,6 +1341,19 @@ export default function WorkNow() {
             embedded
             onClose={() => setShowTyreProfileForm(false)}
             onSaved={() => {
+              setNotice('Tyre profile saved. You can now go online to receive tyre requests.');
+              setShowTyreProfileForm(false);
+              refresh();
+            }}
+          />
+        )}
+        {showMechanicProfileForm && (
+          <MechanicProviderRegistration
+            embedded
+            onClose={() => setShowMechanicProfileForm(false)}
+            onSaved={() => {
+              setNotice('Mechanic profile saved. You can now go online to receive car repair requests.');
+              setShowMechanicProfileForm(false);
               refresh();
             }}
           />

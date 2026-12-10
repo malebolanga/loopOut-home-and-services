@@ -37,7 +37,7 @@ import { FaWhatsapp } from 'react-icons/fa';
 import PropTypes from 'prop-types';
 import ImageWithFallback from '../components/ImageWithFallback';
 import BookingLiveLocation from '../components/BookingLiveLocation';
-import { getPropertyRatePeriod } from '../utils/listingDisplay';
+import { getPropertyRatePeriod, isDirectPayAccommodation } from '../utils/listingDisplay';
 
 const statusConfig = {
   pending: { color: 'bg-yellow-100 text-yellow-800 border-yellow-200', label: 'Pending Approval' },
@@ -218,10 +218,11 @@ export default function DashBoard() {
   };
 
   useEffect(() => {
-    const fetchBookings = async () => {
+    let active = true;
+    const fetchBookings = async (showLoading = true) => {
       if (!currentUser?._id) return;
       try {
-        setLoading(true);
+        if (showLoading) setLoading(true);
         const endpoint = dashboardMode === 'hosting' 
           ? `/api/bookings/host/${currentUser._id}`
           : `/api/bookings/user/${currentUser._id}`;
@@ -239,7 +240,7 @@ export default function DashBoard() {
               ? b.listing.pricePeriod || (['rent', 'rent-long', 'rent-short', 'apartment'].includes(listingType) ? 'month' : getPropertyRatePeriod(b.listing))
               : '';
             const isMonthlyRental = Boolean(b.listing && listingRatePeriod === 'month');
-            const isDirectPayAccommodation = Boolean(b.listing && ['day', 'night', 'month'].includes(listingRatePeriod));
+            const directPayAccommodation = Boolean(b.listing && isDirectPayAccommodation(b.listing));
             const selectedRoomRate = b.listing?.roomTypes?.find((room) => room.name === b.subtype)?.price;
             const hostObj = itemObj?.userRef || b.host;
             const requesterObj = b.user;
@@ -260,7 +261,7 @@ export default function DashBoard() {
               durationLabel: getDurationLabel(startStr, endStr, b.listing ? 'listing' : 'service', listingRatePeriod),
               listingRatePeriod,
               isMonthlyRental,
-              isDirectPayAccommodation,
+              isDirectPayAccommodation: directPayAccommodation,
               monthlyRent: isMonthlyRental ? Number(selectedRoomRate ?? b.listing.regularPrice) || 0 : 0,
               itemName: itemTitle,
               requesterName: reqName,
@@ -285,16 +286,21 @@ export default function DashBoard() {
               specialRequirements: cleanMessage(b.message || b.specialRequirements || '')
             };
           });
-          setBookings(formatted.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+          if (active) setBookings(formatted.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
         }
       } catch (error) {
         console.error('Error fetching bookings:', error);
       } finally {
-        setLoading(false);
+        if (active && showLoading) setLoading(false);
       }
     };
 
     fetchBookings();
+    const refreshTimer = window.setInterval(() => fetchBookings(false), 15000);
+    return () => {
+      active = false;
+      window.clearInterval(refreshTimer);
+    };
   }, [currentUser?._id, dashboardMode]);
 
   const handleStatusUpdate = async (bookingId, newStatus) => {
@@ -589,7 +595,11 @@ export default function DashBoard() {
                     </div>
                     <span className={`flex-shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold ${statusConfig[booking.status]?.color || 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-white border-gray-100 dark:border-gray-800'}`}>
                       <span className={`w-1.5 h-1.5 rounded-full ${statusDot}`} />
-                      {statusConfig[booking.status]?.label || booking.status}
+                      {booking.isDirectPayAccommodation && booking.status === 'pending'
+                        ? (isHostView ? 'New request' : 'Waiting for host')
+                        : booking.isDirectPayAccommodation && ['confirmed', 'approved'].includes(booking.status)
+                          ? (isHostView ? 'You confirmed' : 'Host confirmed')
+                          : statusConfig[booking.status]?.label || booking.status}
                     </span>
                   </div>
 
@@ -658,7 +668,15 @@ export default function DashBoard() {
 
                   {booking.isDirectPayAccommodation && (
                     <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
-                      Accommodation payment is arranged directly with the host. LoopOut does not collect it.
+                      {booking.status === 'pending'
+                        ? (isHostView
+                          ? 'This stay is waiting for your response; the dates are not confirmed yet. Accept the request to confirm. Agree payment and any deposit directly with the guest.'
+                          : 'This is a request, not a confirmed stay. Your dates are confirmed only after the host accepts. Arrange payment directly with the host; LoopOut does not collect it.')
+                        : ['confirmed', 'approved'].includes(booking.status)
+                          ? (isHostView
+                            ? 'You confirmed this stay. Agree payment and any deposit directly with the guest; LoopOut does not collect it.'
+                            : 'The host confirmed this stay. Arrange payment and any deposit directly with the host; LoopOut does not collect it.')
+                          : 'Accommodation payment is arranged directly with the host. LoopOut does not collect it.'}
                     </div>
                   )}
 

@@ -200,6 +200,15 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
       action: () => navigate('/shuttles'),
     },
     {
+      id: 'DeliveryHelp',
+      title: 'Delivery Help',
+      description: 'Enter your pickup and drop-off, request a mini-truck or truck, then track it live after the driver accepts and shares GPS.',
+      cta: 'Order delivery',
+      emoji: '🚚',
+      isActive: false,
+      action: () => navigate('/shuttles?vehicleType=moving'),
+    },
+    {
       id: 'Service',
       title: 'Local Services',
       description: 'Book trusted helpers, barbers, cleaners, and pros near you.',
@@ -298,10 +307,10 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigate('/search?category=delivery')}
+                  onClick={() => navigate('/shuttles?vehicleType=moving')}
                   className="rounded-lg bg-slate-100 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-slate-200 active:scale-[0.98] dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700"
                 >
-                  Delivery help
+                  Order delivery help
                 </button>
               </div>
             </form>
@@ -2253,7 +2262,7 @@ function MobileAppHomepage({
         { id: 'photography', label: 'Photographer', emoji: '📸', desc: 'Photography, shoots & events' },
         { id: 'sneaker', label: 'Sneaker Cleaner', emoji: '👟', desc: 'Sneaker cleaning & restoration' },
         { id: 'carwash', label: 'Car Wash', emoji: '🚗💦', desc: 'Car cleaning & detailing' },
-        { id: 'moving', label: 'Moving', emoji: '🚚', desc: 'Home and office relocation' },
+        { id: 'moving', label: 'Delivery Help', emoji: '🚚', desc: 'Enter pickup and drop-off, request a mini-truck or truck, and track after acceptance' },
         { id: 'other', label: 'Other Services', emoji: '✨', desc: 'Other skills and services' }
       ]
     },
@@ -2536,7 +2545,13 @@ function MobileAppHomepage({
                   <React.Fragment key={sub.id}>
                     <motion.button
                       whileTap={{ scale: 0.95 }}
-                      onClick={() => setActiveSubcategory(sub.id)}
+                      onClick={() => {
+                        if (['Helper', 'Helpers', 'Service', 'Services'].includes(activeTab) && sub.id === 'moving') {
+                          navigate('/shuttles?vehicleType=moving');
+                          return;
+                        }
+                        setActiveSubcategory(sub.id);
+                      }}
                       className={`snap-start shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-black transition-all duration-200 cursor-pointer ${isSubActive
                         ? 'bg-slate-900 text-white shadow-md ring-2 ring-slate-900'
                         : 'bg-slate-100/90 text-slate-700 hover:bg-slate-200/80 border border-slate-200/60'
@@ -2768,6 +2783,10 @@ function MobileAppHomepage({
           activeTab={activeTab}
           activeSubcategory={activeSubcategory}
           onSelectCategory={(tabId, subId = 'all') => {
+            if (['Helper', 'Helpers', 'Service', 'Services'].includes(tabId) && subId === 'moving') {
+              navigate('/shuttles?vehicleType=moving');
+              return;
+            }
             setActiveTab(tabId);
             setActiveSubcategory(subId);
           }}
@@ -2963,7 +2982,13 @@ function DesktopHomepage({
                 <React.Fragment key={sub.id}>
                   <motion.button
                     whileTap={{ scale: 0.95 }}
-                    onClick={() => setActiveSubcategory(sub.id)}
+                    onClick={() => {
+                      if (['Helper', 'Helpers', 'Service', 'Services'].includes(activeTab) && sub.id === 'moving') {
+                        navigate('/shuttles?vehicleType=moving');
+                        return;
+                      }
+                      setActiveSubcategory(sub.id);
+                    }}
                     className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-full text-xs font-black transition-all duration-200 cursor-pointer shadow-xs ${isSubActive
                       ? 'bg-slate-900 text-white shadow-md ring-2 ring-slate-900 scale-[1.02]'
                       : 'bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-200/80'
@@ -3234,17 +3259,17 @@ function DesktopHomepage({
           <SellItemsSection navigate={navigate} />
         </div>
 
-        {/* Download the App */}
-        <div className="mt-20 -mx-8">
-          <DownloadAppSection />
-        </div>
-
         {/* Caught Up Hub - End of Feed Showcase */}
         {!isAndroidApp() && (
           <div className="mt-20">
             <CaughtUpHub stats={stats} navigate={navigate} />
           </div>
         )}
+
+        {/* Web app showcase and store availability at the end of the home feed */}
+        <div className="mt-16 -mx-4 sm:-mx-6 md:-mx-8">
+          <DownloadAppSection />
+        </div>
 
         {/* Recent Popout Menu (Desktop) */}
         <RecentPopoutMenu
@@ -3267,6 +3292,10 @@ function DesktopHomepage({
           activeTab={activeTab}
           activeSubcategory={activeSubcategory}
           onSelectCategory={(tabId, subId = 'all') => {
+            if (['Helper', 'Helpers', 'Service', 'Services'].includes(tabId) && subId === 'moving') {
+              navigate('/shuttles?vehicleType=moving');
+              return;
+            }
             setActiveTab(tabId);
             setActiveSubcategory(subId);
           }}

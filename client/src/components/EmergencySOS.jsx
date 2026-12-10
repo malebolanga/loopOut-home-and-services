@@ -128,7 +128,7 @@ export default function EmergencySOS() {
                             <ExclamationTriangleIcon className="w-8 h-8 text-rose-500" />
                         </div>
                         <h3 className="text-xl font-black text-white tracking-tight">EMERGENCY PROTOCOL</h3>
-                        <p className="text-sm text-gray-400">For immediate danger, call 112. This button records your GPS location with LoopOut; it does not contact emergency services or text trusted contacts. You choose when to share the alert.</p>
+                        <p className="text-sm text-gray-400">For immediate danger, call 112 now. Recording an SOS saves your GPS location with LoopOut; it does not contact emergency services or notify your trusted contacts. You must choose a contact and send the text yourself.</p>
                         <a href="tel:112" className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/50 px-4 py-3 text-sm font-bold text-white"><Phone size={16} />Call emergency services · 112</a>
 
                         {(!currentUser?.contacts || currentUser.contacts.length === 0) && (
@@ -167,7 +167,7 @@ export default function EmergencySOS() {
                 <div role="status" className="absolute bottom-0 right-0 w-[min(22rem,calc(100vw-2rem))] max-h-[75vh] overflow-y-auto bg-rose-700 rounded-[2rem] p-5 shadow-2xl text-white">
                     <MapPinIcon className="w-10 h-10 text-white mb-3" />
                     <h3 className="text-xl font-black tracking-tight">ALERT RECORDED</h3>
-                    <p className="mt-1 text-sm text-rose-100">LoopOut saved your GPS location. No one has been contacted automatically. Call 112 for immediate danger or share this alert with a trusted contact below.</p>
+                    <p className="mt-1 text-sm text-rose-100">LoopOut saved your GPS location. No one has been contacted automatically. Call 112 for immediate danger. To alert a trusted contact, tap Text below and then send the prepared message in your messaging app.</p>
                     <a href="tel:112" className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-3 py-3 text-sm font-black text-rose-700"><Phone size={16} />Call emergency services · 112</a>
                     <div className="mt-4 rounded-xl border border-white/20 bg-black/15 p-3 text-left">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-rose-100">Panic alert code</p>

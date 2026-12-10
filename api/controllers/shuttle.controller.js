@@ -973,6 +973,23 @@ export const getDriverOnlineStatus = async (req, res, next) => {
 export const setDriverOnlineStatus = async (req, res, next) => {
   try {
     const online = Boolean(req.body?.online);
+    const coordinates = req.body?.coordinates;
+    const movingGpsUpdate = {};
+    if (online && coordinates) {
+      if (!validRouteCoordinates(coordinates)) {
+        return next(errorHandler(400, 'A valid phone GPS position is required to put your moving truck on the map.'));
+      }
+      const accuracy = Number(coordinates.accuracy);
+      if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100) {
+        return next(errorHandler(400, 'Wait for a more accurate GPS location before putting your moving truck on the map.'));
+      }
+      movingGpsUpdate['currentCoordinates.lat'] = Number(coordinates.lat);
+      movingGpsUpdate['currentCoordinates.lng'] = Number(coordinates.lng);
+      movingGpsUpdate['currentCoordinates.accuracy'] = accuracy;
+      movingGpsUpdate['currentCoordinates.locationSource'] = 'gps';
+      movingGpsUpdate['currentCoordinates.isLive'] = false;
+      movingGpsUpdate['currentCoordinates.updatedAt'] = new Date();
+    }
     const now = new Date();
     const user = await User.findByIdAndUpdate(
       req.user.id,
@@ -981,14 +998,14 @@ export const setDriverOnlineStatus = async (req, res, next) => {
     ).lean();
     if (!user) return next(errorHandler(404, 'User not found.'));
 
-    await Promise.all([
+    const [, movingVehicleUpdate] = await Promise.all([
       Shuttle.updateMany(
         { driverRef: req.user.id, active: true, currentStatus: { $in: ['scheduled', 'boarding', 'en_route', 'arrived'] } },
         { $set: { driverOnline: online, ...(!online ? { 'currentCoordinates.isLive': false } : {}) } }
       ),
       MovingVehicle.updateMany(
-        { driverRef: req.user.id, active: true },
-        { $set: { driverOnline: online, ...(!online ? { 'liveCoordinates.isLive': false } : {}) } }
+        { driverRef: req.user.id, active: true, verificationStatus: 'approved' },
+        { $set: { driverOnline: online, ...movingGpsUpdate, ...(!online ? { 'liveCoordinates.isLive': false } : {}) } }
       ),
     ]);
 
@@ -999,6 +1016,7 @@ export const setDriverOnlineStatus = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       online,
+      movingVehiclesUpdated: movingVehicleUpdate?.matchedCount ?? movingVehicleUpdate?.n ?? 0,
       updatedAt: now,
       message: online ? 'You are now Online and visible to passengers.' : 'You are now Offline and hidden from new requests.',
     });

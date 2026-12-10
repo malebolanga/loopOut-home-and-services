@@ -351,13 +351,13 @@ export default function MobileAppHomepage({
                 { label: '✂️ Barbers', query: 'barber' },
                 { label: '🧹 Cleaners', query: 'cleaning' },
                 { label: '🏠 Stays', query: 'homes' },
-                { label: '📦 Moving', query: 'moving' },
+                { label: '🚚 Delivery Help', path: '/shuttles?vehicleType=moving' },
                 { label: '🎟️ Events', query: 'event' }
               ].map((chip) => (
                 <button
                   key={chip.label}
                   type="button"
-                  onClick={() => navigate(`/search?searchTerm=${encodeURIComponent(chip.query)}&type=all`)}
+                  onClick={() => navigate(chip.path || `/search?searchTerm=${encodeURIComponent(chip.query)}&type=all`)}
                   className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 font-semibold transition-all hover:scale-105"
                 >
                   {chip.label}

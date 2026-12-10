@@ -31,7 +31,7 @@ const SCREENS = [
           </span>
           <div className="flex items-center gap-1">
             <MapPinIcon className="w-2.5 h-2.5 text-rose-500" />
-            <span className="text-[8px] font-black uppercase tracking-wider text-gray-800">Johannesburg, GP</span>
+            <span className="text-[8px] font-black uppercase tracking-wider text-gray-800">Near you</span>
           </div>
         </div>
 
@@ -40,7 +40,7 @@ const SCREENS = [
           <div className="flex items-center justify-between">
             <h4 className="text-[14px] font-black text-gray-950 tracking-tight leading-tight">Find a service</h4>
             <span className="text-[8px] font-bold px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200">
-              340+ Pros
+              Local finds
             </span>
           </div>
           {/* Mock Search Bar */}
@@ -52,7 +52,7 @@ const SCREENS = [
 
         {/* Category Pills */}
         <div className="px-3.5 flex gap-1 mb-2 overflow-x-hidden">
-          {['Cleaning', 'Barber', 'Chef', 'Tutors', 'Plumbing'].map((c, i) => (
+          {['Stays', 'Services', 'Rides', 'Food', 'More'].map((c, i) => (
             <span 
               key={c} 
               className={`text-[8px] font-black px-2 py-0.5 rounded-full shrink-0 ${
@@ -358,7 +358,7 @@ const PhoneMockup = () => {
 };
 
 const StoreBadge = ({ platform }) => (
-  <div className="flex items-center gap-2.5 bg-gray-950 text-white rounded-xl px-4 py-2.5 opacity-90 cursor-default select-none">
+  <div aria-label={`${platform === 'ios' ? 'iOS App Store' : 'Android Google Play'} app coming soon`} className="flex items-center gap-2.5 bg-gray-950 text-white rounded-xl px-4 py-2.5 select-none">
     {platform === 'ios' ? (
       <svg viewBox="0 0 24 24" className="w-5 h-5 flex-shrink-0" fill="currentColor">
         <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8.9-.16 1.76-.83 3.07-.79 1.65.14 2.9.85 3.72 2.28-3.34 2-2.55 6.6.14 7.5-.6 1.65-1.36 3.3-1.99 3.9-.05-.02 0 0 0 0zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
@@ -369,8 +369,8 @@ const StoreBadge = ({ platform }) => (
       </svg>
     )}
     <div className="text-left">
-      <p className="text-[8px] font-medium text-gray-300 leading-none">Coming soon to</p>
-      <p className="text-[13px] font-black leading-tight -mt-px">{platform === 'ios' ? 'App Store' : 'Google Play'}</p>
+      <p className="text-[8px] font-medium text-gray-300 leading-none">{platform === 'ios' ? 'iPhone & iPad' : 'Android phones'}</p>
+      <p className="text-[13px] font-black leading-tight -mt-px">{platform === 'ios' ? 'App Store · Coming soon' : 'Google Play · Coming soon'}</p>
     </div>
   </div>
 );
@@ -381,29 +381,43 @@ const DownloadAppSection = () => {
   }
 
   return (
-    <section className="py-16 md:py-24 bg-gray-50 dark:bg-gray-900 overflow-hidden">
-      <div className="max-w-6xl mx-auto px-4 md:px-8 grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-16 items-center">
-        <div className="order-2 md:order-1 text-center md:text-left">
-          <div className="inline-flex items-center gap-2 mb-5">
-            <BrandIcon className="w-8 h-8" />
-            <span className="text-lg font-black tracking-tighter">
+    <section aria-labelledby="loopout-app-title" className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-rose-50 via-white to-orange-50 py-12 dark:from-gray-900 dark:via-gray-950 dark:to-gray-900 md:py-16">
+      <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-rose-200/40 blur-3xl dark:bg-rose-900/20" />
+      <div className="relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-5 md:grid-cols-2 md:gap-14 md:px-8">
+        <div className="order-2 text-center md:order-1 md:text-left">
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-rose-100 bg-white/80 px-3 py-1.5 shadow-sm dark:border-gray-700 dark:bg-gray-900">
+            <BrandIcon className="h-6 w-6" />
+            <span className="text-sm font-black tracking-tighter">
               <span className="text-rose-500">loop</span>
               <span className="text-orange-500">Out</span>
             </span>
           </div>
-          <h2 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white tracking-tight leading-[1.1]">
-            Book a home service in under a minute
+          <h2 id="loopout-app-title" className="text-3xl font-black leading-[1.08] tracking-tight text-gray-950 dark:text-white md:text-4xl">
+            Your local world, all in one place
           </h2>
-           <p className="mt-4 text-gray-500 dark:text-gray-400 font-medium leading-relaxed max-w-md mx-auto md:mx-0">
-             Browse trusted local pros, pick a time that works, and get confirmed instantly — the loopOut app is on its way to iOS and Android.
-           </p>
-           <p className="mt-3 text-xs font-semibold text-gray-500 dark:text-gray-400">Illustrative app preview. Listings, prices, and availability shown in the preview are examples.</p>
-          <div className="mt-8 flex flex-col sm:flex-row items-center md:items-start justify-center md:justify-start gap-3">
+          <p className="mx-auto mt-4 max-w-lg font-medium leading-relaxed text-gray-600 dark:text-gray-300 md:mx-0">
+            Find a place to stay, discover local services and rides, explore food and events, then contact providers and keep your requests together in LoopOut.
+          </p>
+          <ol className="mx-auto mt-6 grid max-w-lg grid-cols-2 gap-2 text-left md:mx-0">
+            {[
+              ['01', 'Explore nearby options'],
+              ['02', 'Compare the details'],
+              ['03', 'Send a booking request'],
+              ['04', 'Follow updates in your account'],
+            ].map(([number, label]) => (
+              <li key={number} className="flex min-h-12 items-center gap-2 rounded-xl border border-white/80 bg-white/75 px-3 py-2 text-xs font-bold text-gray-700 shadow-sm dark:border-gray-800 dark:bg-gray-900/80 dark:text-gray-200">
+                <span className="text-[10px] font-black text-rose-500">{number}</span>{label}
+              </li>
+            ))}
+          </ol>
+          <p className="mx-auto mt-4 max-w-lg text-[11px] font-medium text-gray-500 dark:text-gray-400 md:mx-0">The phone shows a sample booking journey. Example listings, dates, prices and reviews are for illustration only.</p>
+          <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row md:justify-start">
             <StoreBadge platform="ios" />
             <StoreBadge platform="android" />
           </div>
+          <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">Store downloads will be enabled when the official iOS and Android releases are published.</p>
         </div>
-        <div className="order-1 md:order-2">
+        <div className="order-1 flex justify-center md:order-2">
           <PhoneMockup />
         </div>
       </div>

@@ -500,7 +500,35 @@ export const getTaxiDispatchMetrics = async (req, res, next) => {
       } },
       { $project: { _id: 0, requests: 1, matchedRequests: 1, acceptedRequests: 1, completedTrips: 1, unmatchedRequests: 1, averageMatchWaitSeconds: { $round: ['$averageMatchWaitSeconds', 1] }, averageAcceptanceWaitSeconds: { $round: ['$averageAcceptanceWaitSeconds', 1] }, averageTripSeconds: { $round: ['$averageTripSeconds', 1] }, averageDriversOffered: { $round: ['$averageDriversOffered', 1] } } },
     ]);
+    const areaBreakdown = await PassengerTaxiRide.aggregate([
+      { $match: { createdAt: { $gte: since } } },
+      { $project: {
+        area: { $let: {
+          vars: { addressParts: { $split: [{ $ifNull: ['$pickup.address', ''] }, ','] } },
+          in: { $cond: [
+            { $gte: [{ $size: '$$addressParts' }, 2] },
+            { $toLower: { $trim: { input: { $arrayElemAt: ['$$addressParts', { $subtract: [{ $size: '$$addressParts' }, 2] }] } } } },
+            'Other area',
+          ] },
+        } },
+        matched: { $ne: ['$matchedAt', null] },
+        accepted: { $ne: ['$acceptedAt', null] },
+        completed: { $eq: ['$status', 'completed'] },
+        unmatched: { $eq: ['$status', 'unmatched'] },
+      } },
+      { $group: {
+        _id: '$area',
+        requests: { $sum: 1 },
+        matchedRequests: { $sum: { $cond: ['$matched', 1, 0] } },
+        acceptedRequests: { $sum: { $cond: ['$accepted', 1, 0] } },
+        completedTrips: { $sum: { $cond: ['$completed', 1, 0] } },
+        unmatchedRequests: { $sum: { $cond: ['$unmatched', 1, 0] } },
+      } },
+      { $sort: { requests: -1, _id: 1 } },
+      { $limit: 8 },
+      { $project: { _id: 0, area: '$_id', requests: 1, matchedRequests: 1, acceptedRequests: 1, completedTrips: 1, unmatchedRequests: 1 } },
+    ]);
     const onlineDrivers = await TaxiDriverAvailability.countDocuments({ online: true, updatedAt: { $gte: new Date(Date.now() - LIVE_DRIVER_WINDOW_MS) } });
-    res.json({ days, since, onlineDrivers, ...summary });
+    res.json({ days, since, onlineDrivers, areaBreakdown, ...summary });
   } catch (error) { next(error); }
 };

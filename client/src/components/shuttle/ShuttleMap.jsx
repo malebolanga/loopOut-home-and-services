@@ -497,11 +497,16 @@ const ShuttleMap = ({
 
     const bounds = [];
     const matchedBounds = [];
+    // Keep the chosen vehicle as the only map marker while its detail card is open.
+    // Closing or cancelling clears selectedShuttle and restores the full map.
+    const visibleShuttles = selectedShuttle
+      ? shuttles.filter((shuttle) => String(shuttle._id) === String(selectedShuttle._id))
+      : shuttles;
 
     // Group vehicles that would overlap at the current zoom, not just vehicles
     // whose coordinates happen to be identical.
     const markerGroups = [];
-    shuttles.forEach((s) => {
+    visibleShuttles.forEach((s) => {
       const c = getShuttleMapCoordinates(s);
       if (!c) return;
       const point = leafletMapRef.current.project([c.lat, c.lng], mapZoomRef.current);
@@ -521,7 +526,7 @@ const ShuttleMap = ({
       }, 0) / group.items.length;
     });
 
-    shuttles.forEach((shuttle) => {
+    visibleShuttles.forEach((shuttle) => {
       const coords = getShuttleMapCoordinates(shuttle);
       if (!coords) return;
 
@@ -840,7 +845,7 @@ const ShuttleMap = ({
     // zoom changes must not keep snapping the map back to a close view.
     const targetBounds = matchedBounds.length > 0 ? matchedBounds : bounds;
     const matchedKey = Array.isArray(matchedShuttleIds) ? [...matchedShuttleIds].sort().join('|') : '';
-    const vehicleKey = `${shuttles.map((shuttle) => String(shuttle._id)).sort().join('|')}::${matchedKey}`;
+    const vehicleKey = `${visibleShuttles.map((shuttle) => String(shuttle._id)).sort().join('|')}::${matchedKey}`;
     const shouldAutoFit = targetBounds.length > 0 && vehicleKey !== lastAutoFitVehicleKeyRef.current;
     if (shouldAutoFit) {
       lastAutoFitVehicleKeyRef.current = vehicleKey;

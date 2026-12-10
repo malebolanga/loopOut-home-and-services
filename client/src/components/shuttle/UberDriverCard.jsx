@@ -310,8 +310,8 @@ const UberDriverCard = ({
               }
             }}
             className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 active:scale-95 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-            title="Close trip card"
-            aria-label="Close trip card"
+            title="Back to all shuttle results"
+            aria-label="Back to all shuttle results"
           >
             <X className="h-4 w-4" />
           </button>

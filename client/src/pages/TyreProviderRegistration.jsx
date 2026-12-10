@@ -32,6 +32,13 @@ export default function TyreProviderRegistration({ embedded = false, onClose, on
   const [hasProfile, setHasProfile] = useState(false);
 
   useEffect(() => {
+    if (!embedded) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [embedded]);
+
+  useEffect(() => {
     if (!currentUser) { setLoading(false); return; }
     let active = true;
     setLoading(true);
@@ -135,14 +142,15 @@ export default function TyreProviderRegistration({ embedded = false, onClose, on
       aria-modal={embedded ? 'true' : undefined}
       aria-label={embedded ? 'Tyre provider profile' : undefined}
       onClick={embedded ? (event) => { if (event.target === event.currentTarget) onClose?.(); } : undefined}
-      className={embedded ? 'fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-slate-950/55 p-3 dark:bg-black/70 sm:p-6' : 'min-h-screen bg-slate-50 px-4 py-6 pb-10 dark:bg-gray-950 sm:px-6 sm:py-8'}
+      className={embedded ? 'fixed inset-0 z-[200] flex h-[100dvh] items-stretch justify-center overflow-hidden bg-slate-950/65 p-0 dark:bg-black/75 sm:items-center sm:overflow-y-auto sm:p-5 scrollbar-hide' : 'min-h-screen bg-slate-50 px-4 py-6 pb-10 dark:bg-gray-950 sm:px-6 sm:py-8'}
     >
-      <div onClick={embedded ? (event) => event.stopPropagation() : undefined} className={`mx-auto w-full max-w-2xl space-y-6 ${embedded ? 'my-auto max-h-[94vh] overflow-y-auto rounded-3xl bg-slate-50 p-4 shadow-2xl dark:bg-gray-950 sm:p-6' : ''}`}>
-        <header className="flex items-start gap-3 border-b border-slate-200 pb-5 dark:border-gray-800">
+      <div onClick={embedded ? (event) => event.stopPropagation() : undefined} className={`mx-auto w-full max-w-2xl space-y-6 ${embedded ? 'flex h-[100dvh] min-h-0 flex-col overflow-hidden rounded-none bg-slate-50 px-4 pt-[max(1rem,env(safe-area-inset-top))] shadow-2xl dark:bg-gray-950 sm:my-auto sm:h-[94dvh] sm:max-h-[94dvh] sm:rounded-3xl sm:p-6' : ''}`}>
+        <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 pb-4 dark:border-gray-800">
           {embedded ? <button type="button" onClick={onClose} aria-label="Close tyre profile" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"><X className="h-5 w-5" /></button> : <Link to="/work-now" aria-label="Back to Work Now" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"><ArrowLeft className="h-5 w-5" /></Link>}
-          <div><p className="text-xs font-bold uppercase tracking-wider text-rose-600">Provider registration</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Mobile tyre assistance</h1><p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Set up a simple service profile. There are no work-hour, photo, or rate fields. You share your live location only when you choose to go online.</p></div>
+          <h1 className="min-w-0 flex-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Mobile tyre assistance</h1>
         </header>
 
+        <div className={embedded ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))] scrollbar-hide' : undefined}>
         {!verificationStatusLoaded && !loading ? (
           <section className="rounded-2xl border border-rose-200 bg-rose-50 p-5 dark:border-rose-900 dark:bg-rose-950/30"><h2 className="font-bold text-rose-900 dark:text-rose-200">Could not check verification status</h2><p role="alert" className="mt-1 text-sm text-rose-800 dark:text-rose-300">{error || 'Refresh the page to check your account review again.'}</p><button type="button" onClick={() => window.location.reload()} className="mt-3 rounded-lg bg-rose-700 px-4 py-2 text-sm font-bold text-white">Refresh status</button></section>
         ) : kycStatus === 'pending' ? (
@@ -163,9 +171,10 @@ export default function TyreProviderRegistration({ embedded = false, onClose, on
             <p className="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 dark:bg-gray-800 dark:text-gray-300"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />Your identity must be verified before saving. Your live location is shared with LoopOut only while you are online; a rider’s exact pickup pin is shown after they approve your quote.</p>
             {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
             {success && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">{success}</p>}
-            <div className="flex flex-wrap gap-3"><button type="submit" disabled={saving || loading} className="min-h-11 rounded-xl bg-rose-600 px-5 py-3 text-sm font-black text-white disabled:opacity-50">{saving ? 'Saving…' : hasProfile ? 'Save profile changes' : 'Register as a tyre professional'}</button>{hasProfile && <Link to="/work-now" className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-700 dark:border-gray-700 dark:text-gray-200">Go to Work Now</Link>}</div>
+            <div className={`flex flex-wrap gap-3 ${embedded ? 'sticky bottom-0 -mx-5 -mb-5 mt-2 border-t border-slate-200 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur dark:border-gray-700 dark:bg-gray-900/95' : ''}`}><button type="submit" disabled={saving || loading} className="min-h-11 flex-1 rounded-xl bg-rose-600 px-5 py-3 text-sm font-black text-white disabled:opacity-50">{saving ? 'Saving…' : hasProfile ? 'Save profile changes' : 'Register as a tyre professional'}</button>{hasProfile && <Link to="/work-now" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-700 dark:border-gray-700 dark:text-gray-200">Go to Work Now</Link>}</div>
           </form>
         )}
+        </div>
       </div>
     </PageShell>
   );

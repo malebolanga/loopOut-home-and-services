@@ -32,5 +32,9 @@ export const saveTyreProviderProfile = async (req, res) => {
     { $set: { businessName, description, serviceArea, vehicleTypes, issueTypes, status: 'active' }, $setOnInsert: { userRef: id } },
     { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
   );
+  await User.updateOne(
+    { _id: id, 'workerAvailability.online': true },
+    { $addToSet: { 'workerAvailability.serviceTypes': 'tyre' }, $set: { 'workerAvailability.updatedAt': new Date() } },
+  );
   return res.json({ profile });
 };

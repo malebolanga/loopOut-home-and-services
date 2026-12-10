@@ -7,7 +7,6 @@ import {
   ClockIcon,
 } from '@heroicons/react/24/outline';
 import {
-  FaWhatsapp,
   FaShieldAlt,
   FaSpinner,
   FaCut,
@@ -642,21 +641,6 @@ export default function ListingBookingSheet({
 
   const totalPrice = calculateTotalPrice();
 
-  const formatPhoneNumberForWhatsApp = (phone) => {
-    if (!phone) return '';
-    const d = String(phone).replace(/\D/g, '');
-    if (d.startsWith('0') && d.length === 10) return '27' + d.substring(1);
-    return d;
-  };
-
-  const getHostPhone = () =>
-    listing?.contact || listing?.phone || listing?.userRef?.contact || listing?.userRef?.phone || '';
-
-  const formatDate = (dateStr) => {
-    if (!dateStr) return 'Not specified';
-    return new Date(dateStr).toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' });
-  };
-
   const generateTimeOptions = () => {
     const times = [];
     for (let h = 0; h < 24; h++) {
@@ -708,98 +692,14 @@ export default function ListingBookingSheet({
     setStep(prev => Math.min(3, prev + 1));
   };
 
-  const buildWhatsAppMessage = () => {
-    const verificationCode = Math.floor(100000 + Math.random() * 900000);
-    const clientPhone = formatPhoneNumberForWhatsApp(bookingDetails.phone);
-    const unitTag = bookingDetails.selectedUnit ? ` (${bookingDetails.selectedUnit})` : '';
-    const dateStr = isDailyStay ? formatDate(bookingDetails.checkIn) : formatDate(bookingDetails.selectedDate);
-
-    const acceptMsg = `Accept the booking for ${bookingDetails.fullName}, I accept your request for ${listingTitle}${unitTag} on ${dateStr}. See you then!`;
-    const declineMsg = `Decline the booking for ${bookingDetails.fullName}, I'm unable to accept request for ${listingTitle}${unitTag} on ${dateStr}. Can we try another time?`;
-    const acceptLink = clientPhone ? `https://wa.me/${clientPhone}?text=${encodeURIComponent(acceptMsg)}` : null;
-    const declineLink = clientPhone ? `https://wa.me/${clientPhone}?text=${encodeURIComponent(declineMsg)}` : null;
-
-    let msg = '';
-    if (isDailyStay) {
-      const typeTitle = propertyType === 'rent' ? '🏠 ROOM / HOUSE BOOKING'
-        : propertyType === 'resort' ? '🏖️ RESORT & HOLIDAY PARK BOOKING'
-        : propertyType === 'hotel' ? '🏨 HOTEL & LODGE BOOKING'
-        : propertyType === 'land' ? '🏡 SELF-CATERING BOOKING'
-        : '🛌 GUEST HOUSE & B&B BOOKING';
-      msg += `*${typeTitle}*\n\n`;
-      msg += `🏨 *Property:* ${listingTitle}\n`;
-      if (bookingDetails.selectedUnit) msg += `🚪 *Room / Unit:* ${bookingDetails.selectedUnit}\n`;
-      msg += `📍 *Location:* ${listing?.address}\n`;
-      msg += `👤 *Guest:* ${bookingDetails.fullName} (${bookingDetails.phone})\n`;
-      const stayOptionText = isWholePropertyBooking
-        ? `${propertyLabel}${availableRoomCount > 1 ? ` · ${availableRoomCount} bedrooms` : ''}`
-        : `${bookingDetails.rooms || 1} room${Number(bookingDetails.rooms || 1) === 1 ? '' : 's'}`;
-      msg += `🏠 *Stay option:* ${stayOptionText}\n`;
-      const guestCount = Number(bookingDetails.guests || bookingDetails.numberOfGuests) || 1;
-      msg += `👥 *Guests:* ${guestCount} ${guestCount === 1 ? 'Guest' : 'Guests'}\n`;
-      msg += `➡️ *Check-in:* ${formatDate(bookingDetails.checkIn)}\n`;
-      msg += `⬅️ *Check-out:* ${formatDate(bookingDetails.checkOut)}\n`;
-      msg += `⏳ *Duration:* ${days} Day(s)\n`;
-      if (bookingDetails.breakfast) msg += `☕ *Breakfast:* Included\n`;
-      if (bookingDetails.pets) msg += `🐾 *Pets:* Yes\n`;
-    } else if (isHourlyRoom) {
-      msg += `*🚪 ROOM PER HOUR BOOKING ⏰*\n\n`;
-      msg += `🚪 *Space:* ${listingTitle}\n`;
-      if (bookingDetails.selectedUnit) msg += `🚪 *Room:* ${bookingDetails.selectedUnit}\n`;
-      msg += `📍 *Location:* ${listing?.address}\n`;
-      msg += `👤 *Client:* ${bookingDetails.fullName} (${bookingDetails.phone})\n`;
-      msg += `📅 *Date:* ${formatDate(bookingDetails.selectedDate)}\n`;
-      msg += `⏰ *Time:* ${bookingDetails.startTime} - ${bookingDetails.endTime} (${hours.toFixed(1)} hrs)\n`;
-    } else if (isRent) {
-      msg += `*🏠 PROPERTY RENTAL INQUIRY 🏠*\n\n`;
-      msg += `🏠 *Property:* ${listingTitle}\n`;
-      if (bookingDetails.selectedUnit) msg += `🚪 *Unit:* ${bookingDetails.selectedUnit}\n`;
-      msg += `📍 *Location:* ${listing?.address}\n`;
-      msg += `👤 *Prospect:* ${bookingDetails.fullName} (${bookingDetails.phone})\n`;
-      if (bookingDetails.viewingDate) msg += `📅 *Viewing:* ${formatDate(bookingDetails.viewingDate)} at ${bookingDetails.viewingTime}\n`;
-      if (bookingDetails.leaseDuration) msg += `⏳ *Lease Term:* ${bookingDetails.leaseDuration}\n`;
-      msg += `📦 *Preferred move-in:* ${formatDate(bookingDetails.moveInDate)}\n`;
-      msg += '🤝 *Payment:* Arrange directly with the host after agreeing on terms. LoopOut does not collect this rent.\n';
-      msg += `💰 *${ratePeriod === 'night' ? 'Nightly Rate' : ratePeriod === 'day' ? 'Daily Rate' : ratePeriod === 'hour' ? 'Hourly Rate' : 'Monthly Rent'}:* R${listing?.regularPrice?.toLocaleString()}/${ratePeriod}\n`;
-    } else {
-      msg += `*${config.waMsgPrefix}*\n\n`;
-      msg += `${config.emoji} *Service:* ${listingTitle}\n`;
-      if (bookingDetails.selectedUnit) msg += `📋 *${config.unitLabel}:* ${bookingDetails.selectedUnit}\n`;
-      msg += `📍 *Address:* ${listing?.address}\n`;
-      msg += `👤 *${config.clientLabel}:* ${bookingDetails.fullName} (${bookingDetails.phone})\n`;
-      msg += `📅 *Date:* ${formatDate(bookingDetails.selectedDate)}\n`;
-      msg += `⏰ *Time:* ${bookingDetails.startTime} – ${bookingDetails.endTime}\n`;
-      if (config.extras?.includes('numberOfGuests') && Number(bookingDetails.numberOfGuests) > 1) {
-        msg += `👥 *Guests / Pax:* ${bookingDetails.numberOfGuests}\n`;
-      }
-      if (config.extras?.includes('vehicleDetails') && bookingDetails.vehicleDetails) {
-        msg += `🚗 *Vehicle:* ${bookingDetails.vehicleDetails}\n`;
-      }
-      if (config.extras?.includes('location') && bookingDetails.serviceLocation) {
-        msg += `📍 *Service Location:* ${bookingDetails.serviceLocation}\n`;
-      }
-      if (config.extras?.includes('sessionFrequency')) {
-        msg += `🔄 *Frequency:* ${bookingDetails.sessionFrequency === 'once' ? 'Once-off' : bookingDetails.sessionFrequency}\n`;
-      }
-    }
-    if (!isRent) msg += `💵 *TOTAL: R${totalPrice.toLocaleString()}*\n\n`;
-    if (acceptLink) msg += `✅ *ACCEPT:*\n${acceptLink}\n\n`;
-    if (declineLink) msg += `❌ *REJECT:*\n${declineLink}\n\n`;
-    msg += `🔐 *Verification Code:* \`${verificationCode}\`\n_Sent via loopOut_`;
-    return msg;
-  };
-
-  const handleWhatsAppBooking = async () => {
+  const handleBookingRequest = async () => {
     setIsSubmitting(true);
-    const hostPhone = getHostPhone();
-    if (!hostPhone) { alert('Host contact information is not currently available'); setIsSubmitting(false); return; }
     if (!currentUser) { alert('Please sign in to make a reservation.'); setIsSubmitting(false); return; }
     if (currentUser.shareDetailedActivityWithAdmins === true) {
       const activityToken = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser.token || currentUser.access_token || '';
       fetch('/api/stats/activity-history', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(activityToken ? { Authorization: `Bearer ${activityToken}` } : {}) }, body: JSON.stringify({ action: 'booking_started', section: 'Bookings', workflow: 'booking' }) }).catch(() => {});
     }
 
-    let savedBookingId = null;
     try {
       let startDateStr = bookingDetails.selectedDate
         ? bookingDetails.selectedDate + 'T' + bookingDetails.startTime
@@ -848,28 +748,32 @@ export default function ListingBookingSheet({
         return;
       }
 
-      pushPhoneNotification({
-        title: '🎉 Booking Request Sent',
-        message: `Your booking for ${listingTitle || 'service'} has been submitted! Check notifications for updates.`,
-        type: 'success',
-        link: '/notifications'
-      });
-
-      const bookingResult = await bookingRes.json();
-      savedBookingId = bookingResult.booking?._id;
+      try {
+        pushPhoneNotification({
+          title: isDirectPayAccommodation(listing) ? 'Stay request sent' : 'Booking request sent',
+          message: isDirectPayAccommodation(listing)
+            ? `Your request for ${listingTitle || 'this stay'} is waiting for the host to confirm. Track its status in your dashboard.`
+            : `Your request for ${listingTitle || 'this listing'} was saved. Track its status in your dashboard.`,
+          type: 'success',
+          link: '/dashboard'
+        });
+      } catch (notificationError) {
+        console.warn('Booking was saved but the in-app confirmation could not be shown:', notificationError);
+      }
       if (currentUser.shareDetailedActivityWithAdmins === true) {
         const activityToken = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser.token || currentUser.access_token || '';
         fetch('/api/stats/activity-history', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(activityToken ? { Authorization: `Bearer ${activityToken}` } : {}) }, body: JSON.stringify({ action: 'booking_submitted', section: 'Bookings', workflow: 'booking' }) }).catch(() => {});
       }
     } catch (err) {
       console.error('Failed to save booking:', err);
+      alert('Your request was not sent. Please check your connection and try again.');
+      setIsSubmitting(false);
+      return;
     }
 
-    let message = buildWhatsAppMessage();
-    if (savedBookingId) message += `\n\n[Booking Ref: ${savedBookingId}]`;
-    const waNumber = formatPhoneNumberForWhatsApp(hostPhone);
-    window.open(`https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`, '_blank');
-    setTimeout(() => { setIsSubmitting(false); onClose(); }, 800);
+    setIsSubmitting(false);
+    onClose();
+
   };
 
   const handleEscrow = async () => {
@@ -892,7 +796,7 @@ export default function ListingBookingSheet({
       if (data.success && data.payfast) {
         window.location.href = data.payfast.url;
       } else {
-        alert(data.message || 'Escrow initialization failed. Please try again or use WhatsApp booking.');
+        alert(data.message || 'Escrow could not start. Please try again or send a booking request instead.');
       }
     } catch (err) {
       console.error('Escrow checkout error:', err);
@@ -1544,12 +1448,12 @@ export default function ListingBookingSheet({
                 </div>
 
                 <div className="space-y-2.5">
-                  <button type="button" onClick={handleWhatsAppBooking} disabled={isSubmitting}
+                  <button type="button" onClick={handleBookingRequest} disabled={isSubmitting}
                     className="w-full py-4 bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs uppercase tracking-widest rounded-2xl transition-all shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2.5 active:scale-95 disabled:opacity-50">
                     {isSubmitting ? (
-                      <><FaSpinner className="animate-spin text-lg" /> Connecting via WhatsApp…</>
+                      <><FaSpinner className="animate-spin text-lg" /> Sending request…</>
                     ) : (
-                      <><FaWhatsapp className="text-xl" /> Reserve via WhatsApp</>
+                      <><CalendarIcon className="h-5 w-5" /> {isDirectPayAccommodation(listing) ? 'Send stay request' : 'Send booking request'}</>
                     )}
                   </button>
                   {!isDirectPayAccommodation(listing) && <button type="button" onClick={handleEscrow} disabled={isEscrowLoading}
@@ -1563,7 +1467,7 @@ export default function ListingBookingSheet({
                 </div>
 
                 <p className="text-[10px] text-gray-500 font-bold text-center italic bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-xl py-2 px-3">
-                  {isDirectPayAccommodation(listing) ? 'Meet the host and agree on payment, deposit, and stay terms directly. LoopOut does not collect accommodation payments.' : 'Use LoopOut escrow where available, and confirm service details with the provider.'}
+                  {isDirectPayAccommodation(listing) ? 'This sends a request, not a confirmed reservation. Wait for the host to accept your dates. Arrange payment and any deposit directly with the host; LoopOut does not collect accommodation payments. Track the request in your dashboard.' : 'Use LoopOut escrow where available, and confirm service details with the provider.'}
                 </p>
               </div>
             )}
@@ -1587,10 +1491,10 @@ export default function ListingBookingSheet({
                 Next Step →
               </button>
             ) : (
-              <button type="button" onClick={handleWhatsAppBooking} disabled={isSubmitting}
+              <button type="button" onClick={handleBookingRequest} disabled={isSubmitting}
                 className="px-6 py-3 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black uppercase tracking-wider rounded-xl shadow-md flex items-center gap-2 active:scale-95 transition-all disabled:opacity-50">
-                {isSubmitting ? <FaSpinner className="animate-spin text-sm" /> : <FaWhatsapp className="text-base" />}
-                Book Now
+                {isSubmitting ? <FaSpinner className="animate-spin text-sm" /> : <CalendarIcon className="h-4 w-4" />}
+                {isSubmitting ? 'Sending…' : isDirectPayAccommodation(listing) ? 'Send stay request' : 'Send booking request'}
               </button>
             )}
           </div>

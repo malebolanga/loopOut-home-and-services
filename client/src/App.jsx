@@ -34,6 +34,17 @@ const Profile = lazy(() => import("./pages/Profile"));
 const Search = lazy(() => import("./pages/Search"));
 const Message = lazy(() => import("./pages/Message"));
 
+const SearchRoute = () => {
+  const location = useLocation();
+  const category = new URLSearchParams(location.search).get('category')?.toLowerCase();
+
+  if (category === 'delivery') {
+    return <Navigate to="/shuttles?vehicleType=moving" replace />;
+  }
+
+  return <PageTransition><Search /></PageTransition>;
+};
+
 // Dashboard Page
 const DashBoard = lazy(() => import("./pages/DashBoard"));
 const ProDashboard = lazy(() => import("./pages/ProDashboard"));
@@ -171,6 +182,7 @@ const Inbox = lazy(() => import('./pages/Inbox'));
 const CreateRequest = lazy(() => import('./pages/CreateRequest'));
 const WorkNow = lazy(() => import('./pages/WorkNow'));
 const TyreProviderRegistration = lazy(() => import('./pages/TyreProviderRegistration'));
+const MechanicProviderRegistration = lazy(() => import('./pages/MechanicProviderRegistration'));
 const TaxiDispatch = lazy(() => import('./pages/TaxiDispatch'));
 const TaxiRideShare = lazy(() => import('./pages/TaxiRideShare'));
 const MicroGigs = lazy(() => import('./pages/MicroGigs'));
@@ -191,7 +203,7 @@ const AnimatedRoutes = () => {
         <Route path="/sign-in" element={<PageTransition><SignIn /></PageTransition>} />
         <Route path="/sign-up" element={<PageTransition><SignUp /></PageTransition>} />
         <Route path="/forgot-password" element={<PageTransition><ForgotPassword /></PageTransition>} />
-        <Route path="/search" element={<PageTransition><Search /></PageTransition>} />
+        <Route path="/search" element={<SearchRoute />} />
         <Route path="/messages" element={<PageTransition><Inbox /></PageTransition>} />
         <Route path="/inbox" element={<PageTransition><Inbox /></PageTransition>} />
         <Route path="/smart-search" element={<PageTransition><SmartSearchPage /></PageTransition>} />
@@ -236,6 +248,7 @@ const AnimatedRoutes = () => {
         <Route path="/work-now" element={<PageTransition><WorkNow /></PageTransition>} />
         <Route path="/tyre-assist" element={<Navigate to="/work-now?service=tyre" replace />} />
         <Route path="/tyre-assist/register" element={<PageTransition><TyreProviderRegistration /></PageTransition>} />
+        <Route path="/mechanic-assist/register" element={<PageTransition><MechanicProviderRegistration /></PageTransition>} />
         <Route path="/taxi" element={<PageTransition><TaxiDispatch /></PageTransition>} />
         <Route path="/taxi/share/:shareToken" element={<PageTransition><TaxiRideShare /></PageTransition>} />
 
@@ -524,7 +537,9 @@ function AppContent() {
     '/shuttles',
     '/shuttle',
     '/transport',
-    '/work-now'
+    '/work-now',
+    '/mechanic-assist/register',
+    '/tyre-assist/register',
   ];
   const hideHeaderPaths = [
     '/sign-in',
@@ -557,6 +572,8 @@ function AppContent() {
     '/my-bookings',
     '/upcoming',
     '/work-now',
+    '/mechanic-assist/register',
+    '/tyre-assist/register',
     '/wishlist',
     '/notifications',
     '/settings',

@@ -1258,10 +1258,15 @@ export default function Listing() {
       }
     };
 
-    if (listingId) {
-      fetchListing();
-      fetchBookedDates();
-    }
+    if (!listingId) return undefined;
+    fetchListing();
+    fetchBookedDates();
+    const availabilityTimer = window.setInterval(fetchBookedDates, 15000);
+    window.addEventListener('focus', fetchBookedDates);
+    return () => {
+      window.clearInterval(availabilityTimer);
+      window.removeEventListener('focus', fetchBookedDates);
+    };
   }, [listingId, navigate]);
 
   const getOperatingStatus = () => {
