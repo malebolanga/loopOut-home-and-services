@@ -377,7 +377,10 @@ const ShuttlePage = () => {
       return undefined;
     }
     let cancelled = false;
+    let refreshInFlight = false;
     const refreshTracking = async () => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
       try {
         const headers = { Authorization: `Bearer ${localStorage.getItem('token') || ''}` };
         const requestsResponse = await axios.get(resolveApiUrl('/api/shuttles/moving/requests/mine?role=requester'), { headers });
@@ -389,10 +392,16 @@ const ShuttlePage = () => {
         const locationResponse = await axios.get(resolveApiUrl(`/api/shuttles/moving/requests/${request._id}/live-location`), { headers });
         if (cancelled) return;
         const liveCoordinates = locationResponse.data?.isTracking ? locationResponse.data.liveCoordinates : null;
-        const pickupCoordinates = locationResponse.data?.livePickupCoordinates || locationResponse.data?.pickupCoordinates || (userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null);
+        const pickupCoordinates = locationResponse.data?.pickupCoordinates || locationResponse.data?.livePickupCoordinates || (userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null);
         setMovingTracking({ request, liveCoordinates, pickupCoordinates, pickupAddress: locationResponse.data?.pickupAddress || request.pickupAddress });
       } catch {
-        if (!cancelled) setMovingTracking(null);
+        if (!cancelled) {
+          setMovingTracking((previous) => previous
+            ? { ...previous, liveCoordinates: null }
+            : null);
+        }
+      } finally {
+        refreshInFlight = false;
       }
     };
     refreshTracking();
@@ -408,11 +417,13 @@ const ShuttlePage = () => {
         }
       },
       'moving:updated': refreshTracking,
+      'moving:pickup-location': refreshTracking,
     }, {
       fallbackPoll: refreshTracking,
-      fallbackIntervalMs: 25000,
+      fallbackIntervalMs: 10000,
     });
-    return () => { cancelled = true; unsubscribe(); };
+    const refreshTimer = window.setInterval(refreshTracking, 10000);
+    return () => { cancelled = true; window.clearInterval(refreshTimer); unsubscribe(); };
   }, [currentUser?._id, userLocation?.lat, userLocation?.lng]);
 
   useEffect(() => {

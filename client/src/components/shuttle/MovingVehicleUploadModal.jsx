@@ -16,6 +16,8 @@ const MovingVehicleUploadModal = ({ onClose, onSuccess, currentUser }) => {
   const [driverPhotoUrl, setDriverPhotoUrl] = useState('');
   const [existingShuttleDriverPhoto, setExistingShuttleDriverPhoto] = useState('');
   const [checkingShuttlePhoto, setCheckingShuttlePhoto] = useState(true);
+  const [existingMovingVehicle, setExistingMovingVehicle] = useState(null);
+  const [checkingMovingVehicle, setCheckingMovingVehicle] = useState(true);
   const [uploadingKey, setUploadingKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -32,6 +34,22 @@ const MovingVehicleUploadModal = ({ onClose, onSuccess, currentUser }) => {
       if (active) setExistingShuttleDriverPhoto('');
     }).finally(() => {
       if (active) setCheckingShuttlePhoto(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    axios.get(resolveApiUrl('/api/shuttles/moving/vehicles/mine'), {
+      headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+    }).then(({ data }) => {
+      if (!active) return;
+      const existing = (data.vehicles || []).find((vehicle) => ['pending', 'approved'].includes(vehicle.verificationStatus));
+      setExistingMovingVehicle(existing || null);
+    }).catch(() => {
+      if (active) setExistingMovingVehicle(null);
+    }).finally(() => {
+      if (active) setCheckingMovingVehicle(false);
     });
     return () => { active = false; };
   }, []);
@@ -88,6 +106,8 @@ const MovingVehicleUploadModal = ({ onClose, onSuccess, currentUser }) => {
 
   const submit = async (event) => {
     event.preventDefault(); setError('');
+    if (checkingMovingVehicle) return setError('Checking your existing moving vehicle profile. Please wait a moment.');
+    if (existingMovingVehicle) return setError('One moving truck is allowed per account. Use your existing truck profile or contact support if it needs to be replaced.');
     if (!location) return setError('Capture a precise GPS location or set the truck location by address before submitting.');
     if (!vehicleImageUrl) return setError('Upload a clear photo of the vehicle.');
     if (!existingShuttleDriverPhoto && !driverPhotoUrl) return setError('Upload a clear photo of the driver.');
@@ -128,12 +148,15 @@ const MovingVehicleUploadModal = ({ onClose, onSuccess, currentUser }) => {
       <div className="flex gap-1"><div className={`h-1 flex-1 rounded-full ${step >= 1 ? 'bg-teal-600' : 'bg-gray-200'}`} /><div className={`h-1 flex-1 rounded-full ${step >= 2 ? 'bg-teal-600' : 'bg-gray-200'}`} /></div>
 
       {step === 1 ? <div className="space-y-4">
+        {checkingMovingVehicle ? <p role="status" className="rounded-xl bg-gray-50 p-3 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">Checking whether this account already has a moving truck…</p>
+          : existingMovingVehicle ? <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"><p className="font-bold">One truck per account</p><p className="mt-1">This account already has {existingMovingVehicle.vehicleDescription || 'a moving vehicle'} ({existingMovingVehicle.plateNumber || 'plate unavailable'}) · {existingMovingVehicle.verificationStatus}. Use that profile instead.</p></div>
+            : <p className="rounded-xl bg-teal-50 p-3 text-xs text-teal-900 dark:bg-teal-950/30 dark:text-teal-200">Each account can register one moving truck. You can still create moving requests with the approved vehicle.</p>}
         <label className="block text-sm font-semibold">Vehicle type<select value={form.vehicleType} onChange={(event) => setForm({ ...form, vehicleType: event.target.value })} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950"><option value="mini_truck">🛻 Mini truck</option><option value="truck">🚚 Truck</option><option value="large_truck">🚛 Large truck</option></select></label>
         {field('vehicleDescription', 'Vehicle name / make', 'e.g. Nissan Cabstar mini truck')}
         <div className="grid grid-cols-2 gap-3">{field('carColor', 'Vehicle colour', 'e.g. White')}{field('plateNumber', 'Registration plate', 'e.g. JHB 123 GP')}</div>
         <div className="grid grid-cols-2 gap-3">{field('hourlyRate', 'Hourly rate (R)', 'e.g. 350', 'number')}{field('callOutFee', 'Call-out fee (R)', '0', 'number')}</div>
         <label className="block text-sm font-semibold">Moving service details<textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} maxLength={800} placeholder="Loading help, unloading, and items you can carry" className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 font-normal dark:border-gray-700 dark:bg-gray-950" /></label>
-        <button type="button" onClick={(event) => { if (event.currentTarget.form.reportValidity()) setStep(2); }} className="w-full rounded-xl bg-teal-700 px-4 py-3 font-bold text-white">Next: driver, photos & documents</button>
+        <button type="button" disabled={checkingMovingVehicle || Boolean(existingMovingVehicle)} onClick={(event) => { if (event.currentTarget.form.reportValidity()) setStep(2); }} className="w-full rounded-xl bg-teal-700 px-4 py-3 font-bold text-white disabled:opacity-50">Next: driver, photos & documents</button>
       </div> : <div className="space-y-4">
         {field('driverPhone', 'Driver contact phone', 'Mobile number', 'tel')}
         <div className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-gray-800"><p className="font-semibold">Assigned driver</p><p className="mt-1 text-gray-600 dark:text-gray-300">{currentUser?.name || currentUser?.username || 'Your approved driver account'}</p><p className="mt-1 text-xs text-gray-500">The approved driver account is reused; only this vehicle needs separate admin approval.</p></div>
@@ -151,7 +174,7 @@ const MovingVehicleUploadModal = ({ onClose, onSuccess, currentUser }) => {
           {location && <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Map location: {location.address || `${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}`} · {location.locationSource === 'gps' ? `GPS reported accuracy ±${Number(location.accuracy).toFixed(1)} m` : 'address pin'}</p>}
         </div>
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <div className="flex gap-2"><button type="button" disabled={busy || Boolean(uploadingKey)} onClick={() => setStep(1)} className="rounded-xl border px-4 py-3 text-sm font-semibold dark:border-gray-700">Back</button><button disabled={busy || Boolean(uploadingKey) || checkingShuttlePhoto} className="flex-1 rounded-xl bg-teal-700 px-4 py-3 font-bold text-white disabled:opacity-60">{busy ? 'Submitting…' : 'Submit for admin approval'}</button></div>
+        <div className="flex gap-2"><button type="button" disabled={busy || Boolean(uploadingKey)} onClick={() => setStep(1)} className="rounded-xl border px-4 py-3 text-sm font-semibold dark:border-gray-700">Back</button><button disabled={busy || Boolean(uploadingKey) || checkingShuttlePhoto || checkingMovingVehicle || Boolean(existingMovingVehicle)} className="flex-1 rounded-xl bg-teal-700 px-4 py-3 font-bold text-white disabled:opacity-60">{busy ? 'Submitting…' : 'Submit for admin approval'}</button></div>
         <p className="text-xs text-gray-500">Your listing remains off the map until an administrator approves the vehicle details, photo, plate, and document. No payment is collected here.</p>
       </div>}
       {step === 1 && error && <p role="alert" className="text-sm text-red-600">{error}</p>}

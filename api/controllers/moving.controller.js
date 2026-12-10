@@ -103,6 +103,13 @@ export const createMovingVehicle = async (req, res, next) => {
       || !user.driverVerification?.licenceDocumentUrl) {
       return next(errorHandler(403, 'Your ID, face photo, and driving licence must be approved before offering moving transport.'));
     }
+    const existingVehicle = await MovingVehicle.findOne({
+      driverRef: user._id,
+      verificationStatus: { $in: ['pending', 'approved'] },
+    }).select('_id vehicleDescription plateNumber verificationStatus').lean();
+    if (existingVehicle) {
+      return next(errorHandler(409, 'One moving truck is allowed per account. Use your existing truck profile or contact support if it needs to be replaced.'));
+    }
     const { vehicleType, vehicleDescription, carColor, vehicleImageUrl, driverPhotoUrl, plateNumber, vehicleLicenceDocumentUrl, hourlyRate, callOutFee, description, driverPhone, currentCoordinates } = req.body;
     if (!['mini_truck', 'truck', 'large_truck', 'minivan'].includes(vehicleType)) return next(errorHandler(400, 'Choose a mini truck, truck, or large truck.'));
     if (typeof vehicleDescription !== 'string' || !vehicleDescription.trim()) return next(errorHandler(400, 'Enter the vehicle details.'));
@@ -183,9 +190,11 @@ export const updateMovingVehicleLiveLocation = async (req, res, next) => {
     );
     if (!vehicle) return next(errorHandler(404, 'Your active moving vehicle was not found.'));
     const livePickupUpdatedAt = activeRequest.livePickupCoordinates?.updatedAt ? new Date(activeRequest.livePickupCoordinates.updatedAt).getTime() : 0;
-    const pickupPoint = livePickupUpdatedAt > 0 && Date.now() - livePickupUpdatedAt <= 60000
-      ? activeRequest.livePickupCoordinates
-      : activeRequest.pickupCoordinates;
+    const pickupPoint = validPoint(activeRequest.pickupCoordinates)
+      ? activeRequest.pickupCoordinates
+      : livePickupUpdatedAt > 0 && Date.now() - livePickupUpdatedAt <= 60000
+        ? activeRequest.livePickupCoordinates
+        : null;
     if (!activeRequest.driverArrivalNotifiedAt && validPoint(pickupPoint)
       && distanceKm({ lat: Number(currentCoordinates.lat), lng: Number(currentCoordinates.lng) }, pickupPoint) <= 0.15) {
       const arrivalRecorded = await MovingRequest.findOneAndUpdate(

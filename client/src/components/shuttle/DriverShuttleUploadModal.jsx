@@ -532,6 +532,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
                   <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                     Car Number Plate ("Number Belt")
                   </label>
+                  <p className="mb-1.5 text-[10px] text-gray-500">One shuttle vehicle per account. Use the same plate when adding another route for this shuttle.</p>
                   <input
                     type="text"
                     value={plateNumber}

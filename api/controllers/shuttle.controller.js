@@ -110,6 +110,12 @@ export const createShuttle = async (req, res, next) => {
     if (requiredText.some((value) => typeof value !== 'string' || !value.trim()) || !/\d{1,2}:\d{2}/.test(String(departureTime || '')) || !departureDate) {
       return next(errorHandler(400, 'Please provide the vehicle, route, and a planned departure date and time.'));
     }
+    const normalizedPlateNumber = String(plateNumber).trim().toUpperCase();
+    const shuttlePlateIdentity = normalizedPlateNumber.replace(/[\s-]/g, '');
+    const existingVehiclePlates = await Shuttle.distinct('plateNumber', { driverRef: user._id });
+    if (existingVehiclePlates.some((plate) => String(plate || '').trim().toUpperCase().replace(/[\s-]/g, '') !== shuttlePlateIdentity)) {
+      return next(errorHandler(409, 'One shuttle vehicle is allowed per account. Add new routes using your existing shuttle and number plate.'));
+    }
     if (!validRouteCoordinates(originCoordinates) || !validRouteCoordinates(destinationCoordinates)) {
       return next(errorHandler(400, 'Set GPS map pins for both the route start and destination. The destination pin is needed to show the shuttle there if arrival GPS is unavailable.'));
     }
@@ -141,7 +147,7 @@ export const createShuttle = async (req, res, next) => {
       bankAccountType: (bankAccountType || 'Savings').trim(),
       bankReference: (bankReference || '').trim(),
       carType: carType.trim(),
-      plateNumber: plateNumber.trim().toUpperCase(),
+      plateNumber: normalizedPlateNumber,
       carColor: (carColor || '').trim(),
       carImages: Array.isArray(carImages) ? carImages.filter((url) => typeof url === 'string' && url.trim()).slice(0, 8) : [],
       totalSeats: seatsNum,

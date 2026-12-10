@@ -158,14 +158,15 @@ const MovingRequestsPanel = ({ onClose, onUpdated, initialRole = 'requester', al
     const liveUpdatedAt = request.livePickupCoordinates?.updatedAt ? new Date(request.livePickupCoordinates.updatedAt).getTime() : 0;
     const hasLivePickup = request.livePickupCoordinates?.lat != null && request.livePickupCoordinates?.lng != null
       && liveUpdatedAt > 0 && Date.now() - liveUpdatedAt >= 0 && Date.now() - liveUpdatedAt <= 60000;
-    const destination = hasLivePickup
-      ? `${request.livePickupCoordinates.lat},${request.livePickupCoordinates.lng}`
-      : request.pickupCoordinates?.lat != null && request.pickupCoordinates?.lng != null
-        ? `${request.pickupCoordinates.lat},${request.pickupCoordinates.lng}`
-      : request.pickupAddress || '';
+    const destination = request.pickupCoordinates?.lat != null && request.pickupCoordinates?.lng != null
+      ? `${request.pickupCoordinates.lat},${request.pickupCoordinates.lng}`
+      : hasLivePickup
+        ? `${request.livePickupCoordinates.lat},${request.livePickupCoordinates.lng}`
+        : request.pickupAddress || '';
     return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving`;
   };
   const pickupLocationLabel = (request) => {
+    if (request.pickupCoordinates?.lat != null && request.pickupCoordinates?.lng != null) return request.pickupAddress;
     const updatedAt = request.livePickupCoordinates?.updatedAt ? new Date(request.livePickupCoordinates.updatedAt).getTime() : 0;
     return updatedAt > 0 && Date.now() - updatedAt >= 0 && Date.now() - updatedAt <= 60000
       ? 'Live customer location'
