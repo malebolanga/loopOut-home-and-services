@@ -27,4 +27,11 @@
     <!-- Inner Lens shine reflection -->
     <circle cx="86" cy="86" r="8" fill="white" opacity="0.25"/>
   </g>
+
+  <!-- Seasonal Santa hat -->
+  <g transform="translate(10, 10)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 65 59 C 68 43, 81 29, 101 23 C 98 36, 104 46, 117 50 C 111 56, 105 59, 98 60 Z" fill="#C6283D" stroke="#A91F35" stroke-width="2.5"/>
+    <path d="M 65 56 C 77 61, 101 62, 115 53" fill="none" stroke="#FFFDF8" stroke-width="8"/>
+    <circle cx="102" cy="22" r="6" fill="#FFFDF8" stroke="#E8E4DC" stroke-width="2"/>
+  </g>
 </svg>
