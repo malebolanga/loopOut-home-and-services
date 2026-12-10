@@ -167,6 +167,17 @@ async function generateAndroidIcons() {
   }
 }
 
+async function generateIosIcon() {
+  const iosIconDir = path.join(__dirname, 'ios', 'App', 'App', 'Assets.xcassets', 'AppIcon.appiconset');
+  if (!fs.existsSync(iosIconDir)) {
+    console.warn(`iOS app icon directory not found at ${iosIconDir}, skipping iOS asset generation.`);
+    return;
+  }
+  const iosIconPath = path.join(iosIconDir, 'AppIcon-512@2x.png');
+  await sharp(SVG_PATH).resize(1024, 1024).png().toFile(iosIconPath);
+  console.log('- Generated iOS AppIcon-512@2x.png (1024x1024)');
+}
+
 const LOGO_SVG_PATH = path.join(__dirname, 'public', 'loopout_logo.svg');
 const SRC_LOGOS_DIR = path.join(__dirname, 'src', 'logos');
 
@@ -201,6 +212,7 @@ async function main() {
   try {
     await generateWebIcons();
     await generateAndroidIcons();
+    await generateIosIcon();
     await generateSrcLogos();
     console.log('\nAll assets generated successfully!');
   } catch (err) {

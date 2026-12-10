@@ -32,6 +32,13 @@
     <circle cx="112" cy="112" r="11" fill="white" opacity="0.25"/>
   </g>
 
+  <!-- Seasonal Santa hat -->
+  <g transform="translate(140, 90)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 88 128 C 94 103, 114 83, 143 74 C 139 94, 148 110, 168 116 C 160 126, 151 131, 140 132 Z" fill="#C6283D" stroke="#A91F35" stroke-width="3"/>
+    <path d="M 89 124 C 108 133, 145 134, 165 121" fill="none" stroke="#FFFDF8" stroke-width="11"/>
+    <circle cx="145" cy="73" r="8" fill="#FFFDF8" stroke="#E8E4DC" stroke-width="2.5"/>
+  </g>
+
   <!-- 2. TYPOGRAPHY & BRANDING (Centered at Bottom) -->
   <!-- "loop" text -->
   <text x="250" y="375" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="62px" letter-spacing="-2px" fill="#1F2937">

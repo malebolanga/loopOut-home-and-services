@@ -31,6 +31,12 @@ export const BrandIcon = ({ className = "h-12 w-12", color = "url(#logoGradient)
         animate={{ pathLength: 1, opacity: 1 }}
         transition={{ duration: 1.2, ease: "easeInOut" }}
       />
+      {/* Seasonal Santa hat */}
+      <g strokeLinecap="round" strokeLinejoin="round">
+        <path d="M 43 37 C 46 26, 56 18, 69 16 C 68 25, 73 31, 82 33 C 79 37, 74 40, 69 42 Z" fill="#C6283D" stroke="#A91F35" strokeWidth="1.5" />
+        <path d="M 43 35 C 51 39, 63 39, 72 36" fill="none" stroke="#FFFDF8" strokeWidth="4.5" />
+        <circle cx="70.5" cy="15.5" r="3.5" fill="#FFFDF8" stroke="#E8E4DC" strokeWidth="1.2" />
+      </g>
       {/* 2. The Internal "Loop" - Smooth glowing spirals */}
       <motion.path
         d="M 60 60 C 46 40, 83 50, 60 76"
