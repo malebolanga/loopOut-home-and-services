@@ -42,6 +42,7 @@ export default function Verification() {
   const location = useLocation();
   const dispatch = useDispatch();
   const { currentUser } = useSelector((state) => state.user);
+  const currentUserRef = useRef(currentUser);
   const [error, setError] = useState(null);
   const [step, setStep] = useState(1);
   const [method, setMethod] = useState(null);
@@ -50,6 +51,8 @@ export default function Verification() {
   const [cameraActive, setCameraActive] = useState(false);
   const [contactInfo, setContactInfo] = useState({ type: 'phone', value: '' });
   const [otpSent, setOtpSent] = useState(false);
+  const [checkingReviewStatus, setCheckingReviewStatus] = useState(Boolean(currentUser?._id));
+  const [returningToPreviousPage, setReturningToPreviousPage] = useState(false);
   const [otpCode, setOtpCode] = useState(['', '', '', '', '', '']);
   const videoRef = useRef(null);
 
@@ -61,8 +64,48 @@ export default function Verification() {
   const returnTo = typeof location.state?.returnTo === 'string'
     && location.state.returnTo.startsWith('/')
     && !location.state.returnTo.startsWith('//')
+    && !location.state.returnTo.startsWith('/verification')
     ? location.state.returnTo
     : '/profile';
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser?._id) {
+      setCheckingReviewStatus(false);
+      return undefined;
+    }
+    let active = true;
+    const refreshStatus = async () => {
+      try {
+        const response = await authenticatedFetch('/api/verification/status');
+        const data = await response.json();
+        if (!active || !response.ok) return;
+        const latestUser = currentUserRef.current || {};
+        dispatch(updateUserSuccess({
+          ...latestUser,
+          idDocumentUrl: data.idDocumentUrl || latestUser.idDocumentUrl || '',
+          liveSelfieUrl: data.liveSelfieUrl || latestUser.liveSelfieUrl || '',
+          faceData: data.faceData || latestUser.faceData,
+          avatar: data.avatar || latestUser.avatar,
+          kycStatus: data.kycStatus || 'unverified',
+          kycReviewNote: data.kycReviewNote || '',
+        }));
+        if (data.kycStatus === 'pending' || data.kycStatus === 'verified') {
+          setReturningToPreviousPage(true);
+          navigate(returnTo, { replace: true });
+        }
+      } catch (statusError) {
+        console.warn('Could not refresh identity review status:', statusError);
+      } finally {
+        if (active) setCheckingReviewStatus(false);
+      }
+    };
+    refreshStatus();
+    return () => { active = false; };
+  }, [currentUser?._id, dispatch, navigate, returnTo]);
 
   useEffect(() => {
     if (currentUser?.offeringType === 'services' && currentUser?.kycStatus !== 'pending' && currentUser?.kycStatus !== 'verified') {
@@ -174,10 +217,20 @@ export default function Verification() {
          body: JSON.stringify({ idDocumentUrl, liveSelfieUrl, idDocumentNumber })
        });
        const data = await res.json();
+       if (data.status === 'pending' || data.status === 'verified') {
+         dispatch(updateUserSuccess({ ...currentUser, kycStatus: data.status, kycReviewNote: '' }));
+         navigate(returnTo, { replace: true });
+         return;
+       }
        if (!res.ok || data.success === false) { setError(data.message || 'Please check your document and try again.'); return; }
        
-       const updatedUser = { ...currentUser, kycStatus: 'pending', kycReviewNote: '' };
+       const nextKycStatus = data.status === 'verified' ? 'verified' : 'pending';
+       const updatedUser = { ...currentUser, kycStatus: nextKycStatus, kycReviewNote: '' };
        dispatch(updateUserSuccess(updatedUser));
+       if (nextKycStatus === 'verified') {
+         navigate(returnTo, { replace: true });
+         return;
+       }
        setStep(3); // success screen
      } catch (err) {
        setError("Validation Failed");
@@ -280,6 +333,12 @@ export default function Verification() {
       }
     }
   };
+
+  if (checkingReviewStatus || returningToPreviousPage) {
+    return <main className="flex min-h-screen items-center justify-center bg-white px-6 text-center dark:bg-gray-900">
+      <div><Loader2 className="mx-auto h-8 w-8 animate-spin text-rose-600" /><p className="mt-3 text-sm font-medium text-slate-600 dark:text-slate-300">Checking your identity review status…</p></div>
+    </main>;
+  }
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-900 pb-20 pt-32">
@@ -638,7 +697,7 @@ export default function Verification() {
                 onClick={() => navigate(returnTo)}
                 className="flex items-center gap-4 px-12 py-6 bg-gray-950 text-white hover:bg-black rounded-[2.5rem] text-xs font-black uppercase tracking-[0.2em] shadow-2xl transition-all active:scale-95"
               >
-                {returnTo === '/tyre-assist/register' ? 'Return to tyre profile' : 'Back to profile'}
+                 {returnTo === '/tyre-assist/register' ? 'Return to tyre profile' : returnTo === '/profile' ? 'Back to profile' : 'Return to your listing'}
                 <ChevronRightIcon className="w-5 h-5 hover:translate-x-1 transition-transform" />
               </button>
             </motion.div>

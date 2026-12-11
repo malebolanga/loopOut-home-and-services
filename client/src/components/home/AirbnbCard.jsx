@@ -10,7 +10,7 @@ import { useWishlist } from '../../hooks/useWishlist';
 import useLocationCoords from '../../hooks/useGeolocation';
 import { calculateDistance } from '../../utils/locationUtils';
 
-export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = false, reducedSize = false, showOwner = true, showCategory = true, showAccountOwner = true }) => {
+export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = false, reducedSize = false, showOwner = true, showCategory = true, showAccountOwner = true, singleLineTitle = false }) => {
   const isGuestFavorite = item.rating >= 4.8;
   const wishlistType = type === 'property' ? 'listing' : type;
   const { isFavorite, toggleFavorite } = useWishlist(item, wishlistType);
@@ -264,7 +264,7 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
       <div className="flex flex-col mt-1">
         <div className="flex justify-between items-start gap-2">
           <div className="flex-1 min-w-0">
-            <p className={`line-clamp-2 font-semibold leading-4 text-gray-900 dark:text-white ${reducedSize ? 'min-h-[1.75rem] text-xs leading-[1rem]' : 'min-h-[2rem] text-[13px]'}`}>
+            <p className={`${singleLineTitle ? 'truncate min-h-[1rem]' : 'line-clamp-2 leading-4'} font-semibold text-gray-900 dark:text-white ${reducedSize ? 'text-xs leading-[1rem]' : 'text-[13px]'}`}>
               {formatListingTitle(item.name || item.title || item.address?.split(',')[0] || 'South Africa')}
             </p>
 

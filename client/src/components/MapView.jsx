@@ -8,8 +8,23 @@ import {
   Navigation,
   Star,
   Sparkles,
-  ChevronRight
+  ChevronRight,
+  Map as MapIcon,
+  Satellite,
 } from 'lucide-react';
+
+const MAP_PROVIDERS = {
+  googleRoad: {
+    url: 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+    maxZoom: 20,
+    subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+  },
+  googleSatellite: {
+    url: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+    maxZoom: 20,
+    subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+  },
+};
 
 const defaultCenter = {
   lat: -23.9058, // Polokwane
@@ -43,8 +58,11 @@ const MapView = ({
 }) => {
   const [selectedItem, setSelectedItem] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [mapStyle, setMapStyle] = useState('googleRoad');
   const mapContainerRef = useRef(null);
   const leafletMapRef = useRef(null);
+  const activeTileLayerRef = useRef(null);
+  const mapStyleRef = useRef('googleRoad');
   // Keep references to marker layers for easy cleanup on data update
   const markersRef = useRef([]);
 
@@ -72,6 +90,7 @@ const MapView = ({
   useEffect(() => {
     // Track mounted state to prevent async callbacks after unmount
     let mounted = true;
+    let mapResizeObserver = null;
 
     function initMap() {
       if (!mounted || !mapContainerRef.current || leafletMapRef.current) return;
@@ -104,9 +123,11 @@ const MapView = ({
         }
       }
 
-      // Light, clean Airbnb-style theme
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        maxZoom: 20
+      const provider = MAP_PROVIDERS[mapStyleRef.current];
+      activeTileLayerRef.current = L.tileLayer(provider.url, {
+        maxZoom: provider.maxZoom,
+        subdomains: provider.subdomains,
+        attribution: '&copy; Google',
       }).addTo(map);
 
       // Helper to create custom price icons
@@ -170,6 +191,17 @@ const MapView = ({
 
       leafletMapRef.current = map;
 
+      if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
+        mapResizeObserver = new ResizeObserver(() => {
+          const container = mapContainerRef.current;
+          if (container?.clientWidth && container?.clientHeight) map.invalidateSize({ pan: false });
+        });
+        mapResizeObserver.observe(mapContainerRef.current);
+      }
+      window.setTimeout(() => {
+        if (mounted && leafletMapRef.current === map) map.invalidateSize({ pan: false });
+      }, 150);
+
       // Expose a method to refresh markers when items change
       leafletMapRef.current.refreshMarkers = addMarkers;
     }
@@ -192,10 +224,12 @@ const MapView = ({
 
     return () => {
       mounted = false;
+      mapResizeObserver?.disconnect();
       if (leafletMapRef.current) {
         const map = leafletMapRef.current;
         // Null out the ref FIRST so any concurrent callbacks bail early
         leafletMapRef.current = null;
+        activeTileLayerRef.current = null;
         try {
           // Directly cancel the pending ScrollWheelZoom setTimeout.
           if (map.scrollWheelZoom && map.scrollWheelZoom._timer != null) {
@@ -244,6 +278,20 @@ const MapView = ({
       }
     }
   }, [center]);
+
+  const switchMapStyle = (styleId) => {
+    mapStyleRef.current = styleId;
+    setMapStyle(styleId);
+    const map = leafletMapRef.current;
+    const provider = MAP_PROVIDERS[styleId] || MAP_PROVIDERS.googleRoad;
+    if (!map || !window.L) return;
+    activeTileLayerRef.current?.remove();
+    activeTileLayerRef.current = window.L.tileLayer(provider.url, {
+      maxZoom: provider.maxZoom,
+      subdomains: provider.subdomains,
+      attribution: '&copy; Google',
+    }).addTo(map);
+  };
 
   return (
     <div className={`relative w-full h-full overflow-hidden p-0 m-0 ${isFullscreen ? 'fixed inset-0 z-[200] bg-black h-[100dvh]' : ''}`}>

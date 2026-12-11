@@ -64,7 +64,7 @@ const ProfanityWarning = ({ text }) => {
     </div>
   );
 };
-ProfanityWarning.propTypes = { text: PropTypes.string };
+ProfanityWarning.propTypes = { text: PropTypes.oneOfType([PropTypes.string, PropTypes.number]) };
 
 // Professional Airbnb/Stripe-grade UI Components
 const SectionCard = ({ title, subtitle, children, className = "" }) => (
@@ -155,7 +155,7 @@ const FormInput = ({ label, icon: Icon, type = "text", id, value, onChange, plac
         </div>
       )}
       {children}
-      <ProfanityWarning text={value} />
+      {typeof value === 'string' && <ProfanityWarning text={value} />}
     </div>
     {helpText && <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400 ml-1">{helpText}</p>}
   </div>
@@ -530,6 +530,11 @@ export default function CreateListing() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const listingDraftKey = currentUser?._id ? `loopout_listing_draft:${currentUser._id}` : null;
+  const [hydratedDraftKey, setHydratedDraftKey] = useState(null);
+  const navigateToVerification = () => navigate('/verification', {
+    state: { returnTo: `${window.location.pathname}${window.location.search}` },
+  });
   const helperTypesScrollerRef = useRef(null);
   const sellingTypesScrollerRef = useRef(null);
 
@@ -549,7 +554,7 @@ export default function CreateListing() {
 
   // Verification state for service providers / helpers
   const [verificationStatus, setVerificationStatus] = useState(() => getServiceProviderVerificationStatus(currentUser));
-  const [, setCheckingVerification] = useState(false);
+  const [checkingVerification, setCheckingVerification] = useState(Boolean(currentUser?._id));
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   
   // Scroll state
@@ -858,10 +863,57 @@ export default function CreateListing() {
     }
   }, [searchParams, currentUser?.offeringType]);
 
-  // Live verification compliance check for service providers and helpers
+  // Restore this account's unfinished listing before saving any new form state.
+  useEffect(() => {
+    if (!listingDraftKey) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(listingDraftKey) || 'null');
+      if (saved?.version === 1) {
+        if (typeof saved.selectedCategory === 'string') setSelectedCategory(saved.selectedCategory);
+        if (typeof saved.selectedType === 'string') setSelectedType(saved.selectedType);
+        if (Number.isInteger(saved.currentStep) && saved.currentStep >= 1 && saved.currentStep <= 10) setCurrentStep(saved.currentStep);
+        if (saved.listingForm && typeof saved.listingForm === 'object') {
+          setListingForm((previous) => ({
+            ...previous,
+            ...saved.listingForm,
+            operatingHours: { ...previous.operatingHours, ...(saved.listingForm.operatingHours || {}) },
+          }));
+        }
+        if (saved.newRoom && typeof saved.newRoom === 'object') setNewRoom((previous) => ({ ...previous, ...saved.newRoom }));
+        if (typeof saved.customVehicleInput === 'string') setCustomVehicleInput(saved.customVehicleInput);
+        if (saved.customWashPackage && typeof saved.customWashPackage === 'object') setCustomWashPackage((previous) => ({ ...previous, ...saved.customWashPackage }));
+        if (saved.washPrices && typeof saved.washPrices === 'object') setWashPrices((previous) => ({ ...previous, ...saved.washPrices }));
+      }
+    } catch (draftError) {
+      console.warn('Could not restore the saved listing draft:', draftError);
+    }
+    setHydratedDraftKey(listingDraftKey);
+  }, [listingDraftKey]);
+
+  useEffect(() => {
+    if (!listingDraftKey || hydratedDraftKey !== listingDraftKey) return;
+    try {
+      localStorage.setItem(listingDraftKey, JSON.stringify({
+        version: 1,
+        savedAt: new Date().toISOString(),
+        selectedCategory,
+        selectedType,
+        currentStep,
+        listingForm,
+        newRoom,
+        customVehicleInput,
+        customWashPackage,
+        washPrices,
+      }));
+    } catch (draftError) {
+      console.warn('Could not save the listing draft on this device:', draftError);
+    }
+  }, [listingDraftKey, hydratedDraftKey, selectedCategory, selectedType, currentStep, listingForm, newRoom, customVehicleInput, customWashPackage, washPrices]);
+
+  // Always refresh identity status from the server so approved hosts are not blocked by stale Redux data.
   useEffect(() => {
     const user = currentUserRef.current;
-    if (user?._id && user?.offeringType === 'services') {
+    if (user?._id) {
       const fetchVerificationStatus = async () => {
         try {
           setCheckingVerification(true);
@@ -890,6 +942,7 @@ export default function CreateListing() {
                 ...user,
                 idDocumentUrl: data.idDocumentUrl || user.idDocumentUrl,
                 liveSelfieUrl: data.liveSelfieUrl || user.liveSelfieUrl,
+                faceData: data.faceData || user.faceData,
                 avatar: data.avatar || user.avatar,
                 kycStatus: data.kycStatus || user.kycStatus,
                 kycReviewNote: data.kycReviewNote || user.kycReviewNote,
@@ -905,7 +958,7 @@ export default function CreateListing() {
       };
       fetchVerificationStatus();
     }
-  }, [currentUser?._id, currentUser?.offeringType, dispatch]);
+  }, [currentUser?._id, dispatch]);
 
   // Check post limit
   useEffect(() => {
@@ -1051,14 +1104,6 @@ export default function CreateListing() {
       return;
     }
 
-    if (currentStep === 1 && (currentUser?.offeringType === 'services' || selectedCategory === 'property' || selectedCategory === 'experiences' || selectedCategory === 'online')) {
-      if (!verificationStatus.isCompliant) {
-        setShowVerificationModal(true);
-        setError(`Identity verification required: ${selectedCategory === 'property' ? 'Hosts' : 'Service providers'} must submit their ${verificationStatus.missing.join(', ')} before continuing.`);
-        return;
-      }
-    }
-    
     if (currentStep === 2 && !selectedType) {
       setError("Please select a type");
       return;
@@ -1593,9 +1638,54 @@ export default function CreateListing() {
     }
 
     if (currentUser?.offeringType === 'services' || selectedCategory === 'property' || selectedCategory === 'experiences' || selectedCategory === 'online') {
-      if (!verificationStatus.isCompliant) {
+      let latestVerificationStatus = verificationStatus;
+      if (currentUser?._id) {
+        setCheckingVerification(true);
+        try {
+          const user = currentUserRef.current || currentUser;
+          const token = localStorage.getItem('token') || localStorage.getItem('access_token') || user.token || '';
+          const response = await fetch('/api/verification/status', {
+            credentials: 'include',
+            headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          });
+          if (!response.ok) throw new Error('Your identity approval could not be checked. Please try again.');
+          const data = await response.json();
+          latestVerificationStatus = {
+            isCompliant: Boolean(data.isCompliant),
+            hasIdDocument: Boolean(data.hasIdDocument),
+            hasFaceScan: Boolean(data.hasFaceScan),
+            hasProfilePicture: Boolean(data.hasProfilePicture),
+            isIdentityReviewed: data.kycStatus === 'verified',
+            kycStatus: data.kycStatus || 'unverified',
+            missing: data.missing || [],
+            missingCount: (data.missing || []).length,
+          };
+          setVerificationStatus(latestVerificationStatus);
+          dispatch(updateUserSuccess({
+            ...user,
+            idDocumentUrl: data.idDocumentUrl || user.idDocumentUrl,
+            liveSelfieUrl: data.liveSelfieUrl || user.liveSelfieUrl,
+            faceData: data.faceData || user.faceData,
+            avatar: data.avatar || user.avatar,
+            kycStatus: data.kycStatus || user.kycStatus,
+            kycReviewNote: data.kycReviewNote || user.kycReviewNote,
+            isVerified: data.isVerified !== undefined ? data.isVerified : user.isVerified,
+          }));
+        } catch (verificationError) {
+          return setError(verificationError.message || 'Your identity approval could not be checked. Please try again.');
+        } finally {
+          setCheckingVerification(false);
+        }
+      }
+      if (!latestVerificationStatus.isCompliant) {
+        if (latestVerificationStatus.kycStatus === 'pending' && latestVerificationStatus.hasIdDocument && latestVerificationStatus.hasFaceScan) {
+          return setError('Your identity documents are already submitted and awaiting approval. Your listing is saved on this device; you can continue editing and publish after the review is approved.');
+        }
+        if (latestVerificationStatus.kycStatus === 'verified') {
+          return setError(`Your identity is already approved. Complete the remaining profile requirements (${latestVerificationStatus.missing.join(', ')}) before publishing.`);
+        }
         setShowVerificationModal(true);
-        return setError(`Identity verification required: ${selectedCategory === 'property' ? 'Hosts' : 'Service providers'} must submit their ${verificationStatus.missing.join(', ')} before publishing.`);
+        return setError(`Identity verification required: ${selectedCategory === 'property' ? 'Hosts' : 'Service providers'} must submit their ${latestVerificationStatus.missing.join(', ')} before publishing.`);
       }
     }
 
@@ -1792,6 +1882,9 @@ export default function CreateListing() {
         
         setError(errorMessage);
       } else {
+        if (listingDraftKey) {
+          try { localStorage.removeItem(listingDraftKey); } catch (draftError) { console.warn('Could not clear the published listing draft:', draftError); }
+        }
         if (currentUser?._id && currentUser.shareDetailedActivityWithAdmins === true) {
           const workflow = selectedCategory === 'property' ? 'property' : selectedCategory === 'experiences' ? 'service' : selectedCategory === 'online' ? 'helper' : selectedCategory === 'selling' ? 'sale' : null;
           if (workflow) {
@@ -2092,6 +2185,7 @@ export default function CreateListing() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-2 sm:pb-4 md:pb-6">
+        <p className="mb-4 text-center text-xs font-medium text-slate-500 dark:text-slate-400">Your listing details save automatically on this device until you publish.</p>
         {/* Step Progress */}
         <div className="mt-4 mb-8 sm:mt-6 sm:mb-10">
           <StepProgress 
@@ -2110,7 +2204,7 @@ export default function CreateListing() {
               <SectionCard title="Choose your listing path" subtitle="Select one option to start. You can review every detail before publishing.">
                 <div className="space-y-5">
                   {/* Service Provider Verification Alert Banner */}
-                  {(currentUser?.offeringType === 'services' || selectedCategory === 'property' || selectedCategory === 'experiences' || selectedCategory === 'online') && !verificationStatus.isCompliant && (
+                  {(currentUser?.offeringType === 'services' || selectedCategory === 'property' || selectedCategory === 'experiences' || selectedCategory === 'online') && !checkingVerification && !verificationStatus.isCompliant && (
                     <div className="rounded-[1.75rem] border-2 border-amber-300 bg-gradient-to-br from-amber-50 via-orange-50/50 to-white p-5 sm:p-6 shadow-sm dark:border-amber-700/60 dark:from-amber-950/40 dark:via-gray-900 dark:to-gray-900">
                       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-amber-200/60 dark:border-amber-800/40">
                         <div className="flex items-center gap-3">
@@ -2120,10 +2214,10 @@ export default function CreateListing() {
                           <div>
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200 mb-1">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                              {verificationStatus.kycStatus === 'pending' ? 'Identity Review Pending' : verificationStatus.kycStatus === 'rejected' ? 'Identity Review Needs Changes' : 'Verification Required to Post'}
+                              {verificationStatus.kycStatus === 'pending' ? 'Identity Review Pending' : verificationStatus.kycStatus === 'verified' ? 'Identity approved · profile update needed' : verificationStatus.kycStatus === 'rejected' ? 'Identity Review Needs Changes' : 'Verification Required to Post'}
                             </div>
                             <h4 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                              {selectedCategory === 'property' ? 'Verify your host identity' : 'Complete your Provider Credentials'}
+                              {verificationStatus.kycStatus === 'pending' ? 'Your identity documents are under review' : verificationStatus.kycStatus === 'verified' ? 'Your identity is approved; finish the remaining requirements' : selectedCategory === 'property' ? 'Verify your host identity' : 'Complete your Provider Credentials'}
                             </h4>
                           </div>
                         </div>
@@ -2132,17 +2226,21 @@ export default function CreateListing() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => navigate('/verification')}
+                            onClick={verificationStatus.kycStatus === 'verified' ? () => navigate(verificationStatus.hasProfilePicture ? '/help-center' : '/profile') : navigateToVerification}
                             className="px-4 py-2 bg-gradient-to-r from-amber-500 to-rose-500 text-white font-bold text-xs rounded-xl shadow-sm hover:opacity-95 transition flex items-center gap-1.5 shrink-0 cursor-pointer"
                           >
-                            <span>{verificationStatus.kycStatus === 'rejected' ? 'Resubmit documents' : 'Verify now'}</span>
+                            <span>{verificationStatus.kycStatus === 'verified' ? verificationStatus.hasProfilePicture ? 'Get support' : 'Update profile' : verificationStatus.kycStatus === 'rejected' ? 'Resubmit documents' : 'Verify now'}</span>
                             <ArrowRightIcon className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>
 
                       <p className="mt-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                        Uploading documents does not verify identity. An administrator checks the number on your PDF, confirms it shows a face, and compares that photo with your live selfie before you can publish.
+                        {verificationStatus.kycStatus === 'pending'
+                          ? 'Your documents are already submitted. Keep editing this listing while an administrator reviews them; the saved draft will be ready to publish after approval.'
+                          : verificationStatus.kycStatus === 'verified'
+                            ? `Your identity is approved. Complete the remaining requirements (${verificationStatus.missing.join(', ')}) before publishing.`
+                            : 'An administrator checks the number on your PDF, confirms it shows a face, and compares that photo with your live selfie before you can publish.'}
                       </p>
 
                       <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2158,10 +2256,10 @@ export default function CreateListing() {
                           </div>
                           <p className="font-bold text-xs text-slate-900 dark:text-white">ID or Passport</p>
                           <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Government issued document</p>
-                          {!verificationStatus.hasIdDocument && (
+                          {!verificationStatus.hasIdDocument && verificationStatus.kycStatus !== 'verified' && (
                             <button
                               type="button"
-                              onClick={() => navigate('/verification')}
+                              onClick={navigateToVerification}
                               className="mt-2 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer"
                             >
                               <span>Upload Document</span> →
@@ -2181,10 +2279,10 @@ export default function CreateListing() {
                           </div>
                           <p className="font-bold text-xs text-slate-900 dark:text-white">Face Scan</p>
                           <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Live camera biometric check</p>
-                          {!verificationStatus.hasFaceScan && (
+                          {!verificationStatus.hasFaceScan && verificationStatus.kycStatus !== 'verified' && (
                             <button
                               type="button"
-                              onClick={() => navigate('/verification')}
+                              onClick={navigateToVerification}
                               className="mt-2 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer"
                             >
                               <span>Scan Face</span> →
@@ -4579,7 +4677,7 @@ export default function CreateListing() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => { setShowVerificationModal(false); navigate('/verification'); }}
+                      onClick={() => { setShowVerificationModal(false); navigateToVerification(); }}
                       className="px-3 py-1.5 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
                     >
                       Upload
@@ -4600,7 +4698,7 @@ export default function CreateListing() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => { setShowVerificationModal(false); navigate('/verification'); }}
+                      onClick={() => { setShowVerificationModal(false); navigateToVerification(); }}
                       className="px-3 py-1.5 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
                     >
                       Scan Face
@@ -4633,7 +4731,7 @@ export default function CreateListing() {
               <div className="pt-2 flex flex-col gap-2.5">
                 <button
                   type="button"
-                  onClick={() => { setShowVerificationModal(false); navigate('/verification'); }}
+                  onClick={() => { setShowVerificationModal(false); navigateToVerification(); }}
                   className="w-full py-4 bg-gray-950 hover:bg-black dark:bg-white dark:text-gray-900 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl transition active:scale-95 cursor-pointer"
                 >
                   Go to Verification Suite

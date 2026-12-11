@@ -657,6 +657,10 @@ const ResultCard = ({ item, index, viewMode, onClick }) => {
       <AirbnbCard
         item={item}
         type={airbnbCardType}
+        showCategory={type !== 'helper'}
+        showOwner={type !== 'helper'}
+        showAccountOwner={type !== 'helper'}
+        singleLineTitle={type === 'helper'}
         onClick={(path) => {
           if (item.itemType === 'food' || item.route === '/food') {
             navigate('/');

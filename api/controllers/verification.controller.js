@@ -80,6 +80,15 @@ export const submitKyc = async (req, res, next) => {
   const userId = req.user.id;
 
   try {
+    const existingUser = await User.findById(userId).select('kycStatus');
+    if (!existingUser) return next(errorHandler(404, 'User not found'));
+    if (existingUser.kycStatus === 'verified') {
+      return res.status(200).json({ success: true, status: 'verified', message: 'Your identity is already approved. Continue with your listing.' });
+    }
+    if (existingUser.kycStatus === 'pending') {
+      return res.status(409).json({ success: false, status: 'pending', message: 'Your identity documents are already waiting for review. Continue editing your listing and publish after approval.' });
+    }
+
     const normalizedNumber = String(idDocumentNumber || '').replace(/[\s-]/g, '').toUpperCase();
     if (!/^([A-Z0-9]){5,25}$/.test(normalizedNumber)) {
       return res.status(400).json({ success: false, message: 'Enter the ID or passport number shown on your document (5–25 letters or numbers).' });
@@ -103,7 +112,7 @@ export const submitKyc = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'The uploaded identity document is not a valid PDF under 10 MB. Please upload it again.' });
     }
 
-    const user = await User.findByIdAndUpdate(userId, {
+    const user = await User.findOneAndUpdate({ _id: userId, kycStatus: { $nin: ['pending', 'verified'] } }, {
       $set: {
         idDocumentUrl,
         liveSelfieUrl,
@@ -120,7 +129,17 @@ export const submitKyc = async (req, res, next) => {
       }
     }, { new: true });
 
-    if (!user) return next(errorHandler(404, 'User not found'));
+    if (!user) {
+      const latestUser = await User.findById(userId).select('kycStatus');
+      if (!latestUser) return next(errorHandler(404, 'User not found'));
+      if (latestUser.kycStatus === 'verified') {
+        return res.status(200).json({ success: true, status: 'verified', message: 'Your identity is already approved. Continue with your listing.' });
+      }
+      if (latestUser.kycStatus === 'pending') {
+        return res.status(409).json({ success: false, status: 'pending', message: 'Your identity documents are already waiting for review. Continue editing your listing and publish after approval.' });
+      }
+      return next(errorHandler(409, 'Your identity review changed. Refresh the page and check your account status.'));
+    }
 
     await notifyLoopOutAdmins({
       title: 'Identity verification needs review',

@@ -101,6 +101,8 @@ export const createOnDemandJob = async (req, res) => {
   const submittedDescription = String(req.body.description || '').trim().slice(0, 1200);
   const vehicleType = String(req.body.vehicleType || '').trim().slice(0, 40);
   const issueType = String(req.body.issueType || '').trim().slice(0, 80);
+  const spareWheelStatus = String(req.body.spareWheelStatus || 'not-sure').trim();
+  const wheelLockKeyStatus = String(req.body.wheelLockKeyStatus || 'not-sure').trim();
   const description = submittedDescription || (QUOTE_REQUIRED_TYPES.has(serviceType) && issueType !== 'other'
     ? `Vehicle help requested: ${VEHICLE_ISSUE_LABELS[issueType] || 'a vehicle problem'} (${vehicleType || 'vehicle'}).`
     : '');
@@ -112,6 +114,10 @@ export const createOnDemandJob = async (req, res) => {
   const radiusKm = Math.min(50, Math.max(1, Number(req.body.radiusKm) || 15));
   if (serviceType === 'tyre' && (!ALLOWED_TYRE_VEHICLES.has(vehicleType) || !ALLOWED_TYRE_ISSUES.has(issueType))) {
     return res.status(400).json({ message: 'Choose the vehicle type and tyre issue so the right professional can respond.' });
+  }
+  const readinessStatuses = new Set(['available', 'not-available', 'not-sure']);
+  if (serviceType === 'tyre' && vehicleType !== 'motorcycle' && (!readinessStatuses.has(spareWheelStatus) || !readinessStatuses.has(wheelLockKeyStatus))) {
+    return res.status(400).json({ message: 'Choose whether the spare wheel and locking wheel nut key are available.' });
   }
   if (serviceType === 'mechanic' && (!ALLOWED_MECHANIC_VEHICLES.has(vehicleType) || !ALLOWED_MECHANIC_ISSUES.has(issueType))) {
     return res.status(400).json({ message: 'Choose the vehicle type and repair issue so the right mechanic can respond.' });
@@ -154,7 +160,13 @@ export const createOnDemandJob = async (req, res) => {
   if (!candidates.length) return res.status(409).json({ message: `No ${serviceType} workers are online within ${radiusKm} km right now. Try a larger area or schedule later.` });
 
   const job = await OnDemandJob.create({
-    customer: customerId, serviceType, vehicleType, issueType, description, address, latitude, longitude, scheduledFor, budget, radiusKm,
+    customer: customerId,
+    serviceType,
+    vehicleType,
+    issueType,
+    spareWheelStatus: serviceType === 'tyre' && vehicleType !== 'motorcycle' ? spareWheelStatus : 'not-applicable',
+    wheelLockKeyStatus: serviceType === 'tyre' && vehicleType !== 'motorcycle' ? wheelLockKeyStatus : 'not-applicable',
+    description, address, latitude, longitude, scheduledFor, budget, radiusKm,
     offeredTo: candidates.map((worker) => worker._id), status: 'searching',
   });
   const customer = await User.findById(customerId).select('username');

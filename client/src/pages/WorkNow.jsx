@@ -51,6 +51,12 @@ const vehicleLabel = (vehicle) =>
   })[vehicle] ||
   vehicle ||
   'Vehicle not specified';
+const readinessLabel = (status) => ({ available: 'Available', 'not-available': 'Not available', 'not-sure': 'Not sure', 'not-applicable': 'Not applicable' })[status] || 'Not specified';
+const tyreSafetyCopy = (issue) => {
+  if (issue === 'stuck-wheel') return 'Park on level ground and use the handbrake. Do not get under the car or use a jack beside moving traffic.';
+  if (issue === 'spare-wheel') return 'Keep the spare wheel and locking wheel nut key accessible if you have them. Wait well away from moving traffic.';
+  return 'Switch on hazard lights and move to a safe, level spot if possible. Do not drive on a flat tyre; wait away from moving traffic.';
+};
 
 const defaultDate = () => {
   const d = new Date(Date.now() + 60 * 60 * 1000);
@@ -105,6 +111,19 @@ const requesterProgressLabel = (job) => {
   if (job.status === 'cancelled') return 'Cancelled';
   if (job.status === 'completed') return 'Completed';
   return String(job.status || 'Request update').replaceAll('_', ' ');
+};
+const requesterNextAction = (job) => {
+  if (job.status === 'searching') return 'Your request has been sent to nearby verified professionals. We will show their response here.';
+  if (job.status === 'accepted' && job.quoteStatus === 'pending') return 'A professional sent a quote. Review the price below and approve it before they travel.';
+  if (job.status === 'accepted' && job.quoteStatus === 'approved') return 'You approved the quote. The professional may travel now; agree payment directly with them.';
+  if (job.status === 'accepted') return 'A professional accepted your request. Wait here for their quote; they cannot travel before you approve it.';
+  if (job.status === 'enroute') return 'The professional is on the way. Keep your phone available for updates.';
+  if (job.status === 'ongoing') return 'Help is in progress. Contact the professional if anything changes.';
+  if (job.status === 'work_completed') return 'The professional marked the job complete. Check the work and confirm with them.';
+  if (job.status === 'unmatched') return 'No nearby professional was available. Try again later or adjust the service location.';
+  if (job.status === 'cancelled') return 'This request was cancelled.';
+  if (job.status === 'completed') return 'This request is complete.';
+  return 'Check the request status below for the latest update.';
 };
 
 const resolveActiveTab = (viewParam) => {
@@ -302,8 +321,11 @@ export default function WorkNow() {
     budget: '',
     vehicleType: 'car',
     issueType: serviceParam === 'mechanic' ? 'engine-no-start' : 'puncture',
+    spareWheelStatus: 'not-sure',
+    wheelLockKeyStatus: 'not-sure',
   });
   const [pickupCoords, setPickupCoords] = useState(null);
+  const [requestStep, setRequestStep] = useState(1);
   const [locationBusy, setLocationBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -321,7 +343,10 @@ export default function WorkNow() {
   const setActiveTab = useCallback(
     (tab, { keepMessages = false } = {}) => {
       const next = new URLSearchParams(searchParams);
-      if (tab === 'request') next.delete('view');
+      if (tab === 'request') {
+        next.delete('view');
+        setRequestStep(1);
+      }
       else next.set('view', tab);
       if (!keepMessages) {
         setError('');
@@ -485,13 +510,15 @@ export default function WorkNow() {
 
   const submitRequest = async (event) => {
     event.preventDefault();
+    if (!pickupCoords) {
+      setError('Set the map pin to your exact location before sending the request. You can use GPS or move the pin on the map.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      const coords = pickupCoords
-        ? { latitude: pickupCoords.lat, longitude: pickupCoords.lng }
-        : await getPosition();
+      const coords = { latitude: pickupCoords.lat, longitude: pickupCoords.lng };
       const scheduledFor = vehicleService(form.serviceType)
         ? new Date(Date.now() + 5 * 60_000)
         : new Date(form.scheduledFor);
@@ -503,6 +530,8 @@ export default function WorkNow() {
           ...coords,
           scheduledFor: scheduledFor.toISOString(),
           budget: vehicleService(form.serviceType) ? 0 : Number(form.budget) || 0,
+          spareWheelStatus: form.serviceType === 'tyre' && form.vehicleType !== 'motorcycle' ? form.spareWheelStatus : 'not-applicable',
+          wheelLockKeyStatus: form.serviceType === 'tyre' && form.vehicleType !== 'motorcycle' ? form.wheelLockKeyStatus : 'not-applicable',
           radiusKm: 15,
         }),
       });
@@ -519,8 +548,11 @@ export default function WorkNow() {
         address: '',
         budget: '',
         scheduledFor: defaultDate(),
+        spareWheelStatus: 'not-sure',
+        wheelLockKeyStatus: 'not-sure',
       }));
       setPickupCoords(null);
+      setRequestStep(1);
       await refresh();
       setActiveTab('requested', { keepMessages: true });
     } catch (err) {
@@ -760,13 +792,20 @@ export default function WorkNow() {
             onSubmit={submitRequest}
             className="space-y-4 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-gray-900 dark:ring-gray-800 sm:p-6"
           >
-            <div>
-              <h2 className="text-lg font-black text-slate-900 dark:text-white">Get roadside help</h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                Choose the problem, set the vehicle location, then review a provider’s quote before they travel.
-              </p>
-            </div>
+            <nav aria-label="Roadside request progress" className="grid grid-cols-3 gap-2">
+              {[
+                { label: 'Describe the problem', complete: requestStep > 1, active: requestStep === 1 },
+                { label: 'Pin the vehicle', complete: false, active: requestStep === 2 },
+                { label: 'Review quote after sending', complete: false, active: false },
+              ].map((step, index) => (
+                <div key={step.label} aria-current={step.active ? 'step' : undefined} className={`rounded-xl border px-2.5 py-2 ${step.active ? 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30' : step.complete ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30' : 'border-slate-200 bg-slate-50 dark:border-gray-700 dark:bg-gray-800'}`}>
+                  <span className={`text-[9px] font-black ${step.complete ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}`}>{step.complete ? '✓' : `0${index + 1}`}</span>
+                  <p className="mt-0.5 text-[10px] font-semibold leading-tight text-slate-800 dark:text-slate-100 sm:text-[11px]">{step.label}</p>
+                </div>
+              ))}
+            </nav>
 
+            {requestStep === 1 && <>
             <fieldset>
               <legend className="text-xs font-bold text-slate-600 dark:text-slate-300">1. What do you need?</legend>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -819,6 +858,32 @@ export default function WorkNow() {
               </div>
             )}
 
+            {isTyreSelected && form.vehicleType !== 'motorcycle' && (
+              <fieldset className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-gray-700 dark:bg-gray-800/50">
+                <legend className="px-1 text-xs font-black text-slate-800 dark:text-white">Help the tyre professional arrive prepared</legend>
+                <p className="mb-3 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">These details help them decide what tools or parts to bring and prepare a clearer quote.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Spare wheel
+                    <select value={form.spareWheelStatus} onChange={(event) => setForm((current) => ({ ...current, spareWheelStatus: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-950">
+                      <option value="available">Yes, I have one</option><option value="not-available">No</option><option value="not-sure">I’m not sure</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Locking wheel nut key
+                    <select value={form.wheelLockKeyStatus} onChange={(event) => setForm((current) => ({ ...current, wheelLockKeyStatus: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-950">
+                      <option value="available">Yes, I have one</option><option value="not-available">No</option><option value="not-sure">I’m not sure</option>
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+            )}
+
+            {isTyreSelected && (
+              <aside className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/70 dark:bg-amber-950/30">
+                <p className="text-xs font-black text-amber-950 dark:text-amber-100">Stay safe while you wait</p>
+                <p className="mt-1 text-xs leading-relaxed text-amber-900 dark:text-amber-200">{tyreSafetyCopy(form.issueType)} If you are in immediate danger, contact local emergency services; LoopOut does not dispatch emergency responders.</p>
+              </aside>
+            )}
+
             <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
               {form.issueType === 'other' ? 'Describe the problem' : 'More details (optional)'}
               <textarea
@@ -832,6 +897,23 @@ export default function WorkNow() {
               />
             </label>
 
+            <button
+              type="button"
+              onClick={() => {
+                if (form.issueType === 'other' && !form.description.trim()) {
+                  setError('Please describe the problem so the right professional can respond.');
+                  return;
+                }
+                setError('');
+                setRequestStep(2);
+              }}
+              className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-slate-900 px-4 py-3 text-sm font-black text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+            >
+              Continue to location
+            </button>
+            </>}
+
+            {requestStep === 2 && <>
             <button
               type="button"
               onClick={useCurrentLocation}
@@ -869,7 +951,7 @@ export default function WorkNow() {
             >
               <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
                 {pickupCoords
-                  ? `Map pin set. The exact location is shared only after ${vehicleService(form.serviceType) ? 'you approve the quotation' : 'a worker accepts'}.`
+                  ? 'Location pin set. Check the map and address below; move the pin or edit the address if it is not right.'
                   : vehicleService(form.serviceType)
                     ? 'Set your exact vehicle location on the map. You can search, tap, or drag the pin.'
                     : 'Pin the service location so nearby workers are matched to the same place as your address.'}
@@ -877,6 +959,7 @@ export default function WorkNow() {
               <ShuttleDestinationPicker
                 value={pickupCoords}
                 onChange={setPickupCoords}
+                inline
                 destinationName={form.address || (vehicleService(form.serviceType) ? 'your vehicle' : 'the service location')}
                 pinLabel={vehicleService(form.serviceType) ? 'Vehicle location pin' : 'Service location pin'}
                 dialogTitle={vehicleService(form.serviceType) ? 'Pin your vehicle location' : 'Pin the service location'}
@@ -893,6 +976,18 @@ export default function WorkNow() {
                 }
                 useLocationLabel={vehicleService(form.serviceType) ? 'Use vehicle location' : 'Use service location'}
               />
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-gray-700 dark:bg-gray-800">
+                <p className="text-[10px] font-black uppercase tracking-wide text-slate-500 dark:text-slate-400">Location to send</p>
+                <p className="mt-1 text-xs font-semibold text-slate-800 dark:text-slate-100">{form.address.trim() || 'No address entered'}</p>
+                {pickupCoords && <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">Map pin: {pickupCoords.lat.toFixed(5)}, {pickupCoords.lng.toFixed(5)}</p>}
+                {!pickupCoords && <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-300">No map pin selected yet. Set one on the map before sending.</p>}
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">The address and map pin are both sent. Make sure they point to the same place; move the pin or edit the address to correct them.</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  {vehicleService(form.serviceType)
+                    ? 'Nearby approved professionals are matched to your request. Only the professional who accepts can see your exact pin after you approve their quote.'
+                    : 'Nearby workers are matched to your request. The worker who accepts can see your exact service location.'}
+                </p>
+              </div>
             </section>
 
             {vehicleService(form.serviceType) ? (
@@ -931,7 +1026,7 @@ export default function WorkNow() {
               </div>
             )}
 
-            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">3. Send the request and review the provider’s quote before they travel.</p>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">After you send the request, track replies in <strong>Your requests</strong>. For roadside help, the professional must send a quote and you must approve it before they travel.</p>
             <button
               disabled={busy}
               className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-3 text-sm font-black text-white hover:bg-rose-700 disabled:opacity-60"
@@ -939,6 +1034,8 @@ export default function WorkNow() {
               {vehicleService(form.serviceType) ? <Truck className="h-4 w-4" /> : <Search className="h-4 w-4" />}
               {busy ? 'Finding nearby help…' : isTyreSelected ? 'Request tyre help now' : form.serviceType === 'mechanic' ? 'Request a car mechanic' : 'Find nearby workers'}
             </button>
+            <button type="button" onClick={() => { setError(''); setRequestStep(1); }} className="min-h-[44px] w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:text-slate-200 dark:hover:bg-gray-800">Back to problem details</button>
+            </>}
           </form>
         )}
 
@@ -978,8 +1075,12 @@ export default function WorkNow() {
                       {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
                     </p>
                   )}
+                  {job.serviceType === 'tyre' && job.vehicleType !== 'motorcycle' && (
+                    <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">Spare wheel: {readinessLabel(job.spareWheelStatus)} · Locking wheel nut key: {readinessLabel(job.wheelLockKeyStatus)}</p>
+                  )}
                   {job.description && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{job.description}</p>}
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{job.address}</p>
+                  <p role="status" className="mt-2 rounded-lg bg-blue-50 px-3 py-2 text-[11px] leading-relaxed text-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{requesterNextAction(job)}</p>
                   <p className="mt-2 flex items-center gap-1 text-[10px] text-slate-500">
                     <Clock3 className="h-3.5 w-3.5" />
                     {vehicleService(job.serviceType)
@@ -1115,6 +1216,9 @@ export default function WorkNow() {
                         {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
                       </p>
                     )}
+                    {job.serviceType === 'tyre' && job.vehicleType !== 'motorcycle' && (
+                      <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">Spare wheel: {readinessLabel(job.spareWheelStatus)} · Locking wheel nut key: {readinessLabel(job.wheelLockKeyStatus)}</p>
+                    )}
                     <p className="mt-1.5 text-sm text-slate-700 dark:text-slate-200">{job.description}</p>
                     <p className="mt-1 text-xs text-slate-500">
                       {job.address}
@@ -1171,6 +1275,9 @@ export default function WorkNow() {
                         <p className="mt-1 text-xs font-bold text-rose-700 dark:text-rose-300">
                           {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
                         </p>
+                      )}
+                      {job.serviceType === 'tyre' && job.vehicleType !== 'motorcycle' && (
+                        <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">Spare wheel: {readinessLabel(job.spareWheelStatus)} · Locking wheel nut key: {readinessLabel(job.wheelLockKeyStatus)}</p>
                       )}
                       <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                         {job.address} · {job.description}
@@ -1298,6 +1405,9 @@ export default function WorkNow() {
                       {job.quoteAmount ? ` · ${formatQuoteAmount(job.quoteAmount)}` : ''}
                     </p>
                   )}
+                  {job.serviceType === 'tyre' && job.vehicleType !== 'motorcycle' && (
+                    <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">Spare wheel: {readinessLabel(job.spareWheelStatus)} · Locking wheel nut key: {readinessLabel(job.wheelLockKeyStatus)}</p>
+                  )}
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                     {job.address} · {job.description}
                   </p>
@@ -1314,6 +1424,8 @@ export default function WorkNow() {
                           serviceType: job.serviceType,
                           vehicleType: job.vehicleType || 'car',
                           issueType: job.issueType || (job.serviceType === 'mechanic' ? 'engine-no-start' : 'puncture'),
+                          spareWheelStatus: job.spareWheelStatus || 'not-sure',
+                          wheelLockKeyStatus: job.wheelLockKeyStatus || 'not-sure',
                           description: job.description || '',
                           address: job.address || '',
                         }));

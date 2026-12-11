@@ -5,6 +5,8 @@ const onDemandJobSchema = new mongoose.Schema({
   serviceType: { type: String, required: true, trim: true, lowercase: true, index: true },
   vehicleType: { type: String, trim: true, maxlength: 40 },
   issueType: { type: String, trim: true, maxlength: 80 },
+  spareWheelStatus: { type: String, enum: ['available', 'not-available', 'not-sure', 'not-applicable'], default: 'not-applicable' },
+  wheelLockKeyStatus: { type: String, enum: ['available', 'not-available', 'not-sure', 'not-applicable'], default: 'not-applicable' },
   description: { type: String, required: true, trim: true, maxlength: 1200 },
   address: { type: String, required: true, trim: true, maxlength: 500 },
   latitude: { type: Number, required: true, min: -90, max: 90 },

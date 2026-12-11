@@ -13,6 +13,8 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
   const status = String(booking.status || 'pending').toLowerCase();
   const paymentStatus = String(booking.paymentStatus || '');
   const paymentFailureReason = String(booking.paymentFailureReason || booking.raw?.paymentFailureReason || '').trim();
+  const paymentArrangedDirectly = /directly with provider/i.test(String(booking.paymentMethod || booking.raw?.paymentMethod || ''))
+    || /not paid in loopout/i.test(String(booking.paymentStatus || booking.raw?.paymentStatus || ''));
   const dispute = booking.dispute || booking.raw?.dispute || { status: 'none' };
   const isDisputed = dispute?.status === 'open';
   const hasPaymentFailure =
@@ -68,10 +70,12 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
   switch (status) {
     case 'pending':
       return {
-        stateLabel: 'Awaiting provider confirmation',
+        stateLabel: 'Request sent · awaiting confirmation',
         tone: 'amber',
         badgeClass: 'text-amber-700 bg-amber-50 border-amber-200',
-        nextAction: 'Waiting for the host or service provider to confirm availability. You can contact them or cancel (up to 48h before start).',
+        nextAction: paymentArrangedDirectly
+          ? 'Your request is sent and waiting for the host or service provider. It is not confirmed yet. LoopOut has not collected payment; arrange payment directly with the provider after they confirm.'
+          : 'Waiting for the host or service provider to confirm availability. You can contact them or cancel (up to 48h before start).',
         canCancel,
         cancelDisabledReason,
         hasPaymentFailure: false,
@@ -86,7 +90,9 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
         stateLabel: 'Confirmed',
         tone: 'emerald',
         badgeClass: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-        nextAction: 'Booking confirmed. Verify payment instructions and pickup/check-in timing with your provider before arrival.',
+        nextAction: paymentArrangedDirectly
+          ? 'Booking confirmed. LoopOut does not collect this payment; arrange payment directly with your provider and confirm arrival or check-in details with them.'
+          : 'Booking confirmed. Verify payment instructions and pickup/check-in timing with your provider before arrival.',
         canCancel,
         cancelDisabledReason,
         hasPaymentFailure: false,
