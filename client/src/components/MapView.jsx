@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { geocodeAddress } from '../utils/geocoding';
 import {
   MapPin,
   X,
@@ -25,6 +26,16 @@ const MAP_PROVIDERS = {
     subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
   },
 };
+
+const geocodeCache = new Map();
+const waitForGeocodeSlot = (signal) => new Promise((resolve) => {
+  if (signal.aborted) return resolve(false);
+  const timer = window.setTimeout(() => resolve(true), 1100);
+  signal.addEventListener('abort', () => {
+    window.clearTimeout(timer);
+    resolve(false);
+  }, { once: true });
+});
 
 const defaultCenter = {
   lat: -23.9058, // Polokwane
@@ -59,14 +70,59 @@ const MapView = ({
   const [selectedItem, setSelectedItem] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mapStyle, setMapStyle] = useState('googleRoad');
+  const [geocodedCoordinates, setGeocodedCoordinates] = useState({});
   const mapContainerRef = useRef(null);
   const leafletMapRef = useRef(null);
   const activeTileLayerRef = useRef(null);
   const mapStyleRef = useRef('googleRoad');
+  const selectedItemRef = useRef(null);
+  const hasFittedResultPinsRef = useRef(false);
   // Keep references to marker layers for easy cleanup on data update
   const markersRef = useRef([]);
 
   const toggleFullscreen = () => setIsFullscreen(!isFullscreen);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const locateMissingResults = async () => {
+      for (const item of items) {
+        if (!active || controller.signal.aborted) return;
+        const rawLat = item.latitude ?? item.lat ?? item.locationCoords?.lat ?? item.coords?.lat;
+        const rawLng = item.longitude ?? item.lng ?? item.locationCoords?.lng ?? item.coords?.lng;
+        if (isValidCoord(rawLat, rawLng)) continue;
+        const address = String(item.address || item.location || item.near || '').trim();
+        if (!address) continue;
+        const key = `${address.toLowerCase()}|${String(location || '').toLowerCase()}`;
+        if (geocodeCache.has(key)) {
+          const cached = geocodeCache.get(key);
+          if (cached && active) setGeocodedCoordinates((current) => ({ ...current, [String(item._id || item.id || key)]: cached }));
+          continue;
+        }
+        if (!(await waitForGeocodeSlot(controller.signal))) return;
+        const point = await geocodeAddress([address, location].filter(Boolean).join(', '), controller.signal);
+        const validPoint = point && isValidCoord(point.lat, point.lng) ? { lat: Number(point.lat), lng: Number(point.lng) } : null;
+        geocodeCache.set(key, validPoint);
+        if (validPoint && active) setGeocodedCoordinates((current) => ({ ...current, [String(item._id || item.id || key)]: validPoint }));
+      }
+    };
+    locateMissingResults();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [items, location]);
+
+  const mappedItems = useMemo(() => items.map((item) => {
+    const point = geocodedCoordinates[String(item._id || item.id || '')];
+    return point && !isValidCoord(item.latitude ?? item.lat, item.longitude ?? item.lng)
+      ? { ...item, latitude: point.lat, longitude: point.lng, _geocodedLocation: true }
+      : item;
+  }), [geocodedCoordinates, items]);
+
+  useEffect(() => {
+    selectedItemRef.current = selectedItem;
+  }, [selectedItem]);
 
   const handleLocateMe = () => {
     if (navigator.geolocation && leafletMapRef.current) {
@@ -139,8 +195,9 @@ const MapView = ({
           className: 'custom-price-marker',
           html: `
             <div class="relative flex items-center justify-center transition-all duration-300 ${isSelected ? 'scale-110 z-[1000]' : 'z-[100]'}">
-              <div class="relative px-3 py-1.5 ${isSelected ? 'bg-gray-900 text-white' : 'bg-white text-gray-900'} rounded-full shadow-md hover:shadow-lg hover:scale-105 transition-all flex items-center justify-center whitespace-nowrap font-bold text-[13px] border border-gray-200">
+                <div class="relative px-3 py-1.5 ${isSelected ? 'bg-rose-800 text-white' : 'bg-rose-600 text-white'} rounded-full shadow-md hover:shadow-lg hover:scale-105 transition-all flex items-center justify-center whitespace-nowrap font-bold text-[13px] border border-white/90">
                  ${priceLabel === 'On request' ? priceLabel : `R${priceLabel}`}
+                 <span class="absolute left-1/2 top-full -translate-x-1/2 border-x-[6px] border-t-[7px] border-x-transparent ${isSelected ? 'border-t-rose-800' : 'border-t-rose-600'}"></span>
               </div>
             </div>
           `,
@@ -159,6 +216,7 @@ const MapView = ({
           }
         });
         markersRef.current = [];
+        const resultPoints = [];
 
         data.forEach(item => {
           if (!item) return;
@@ -169,10 +227,11 @@ const MapView = ({
           
           const lat = Number(rawLat);
           const lng = Number(rawLng);
+          resultPoints.push([lat, lng]);
 
           try {
             const marker = L.marker([lat, lng], { 
-              icon: createPriceIcon(item, selectedItem?._id === item._id) 
+              icon: createPriceIcon(item, String(selectedItemRef.current?._id || selectedItemRef.current?.id || '') === String(item._id || item.id || ''))
             })
             .addTo(map)
             .on('click', () => {
@@ -184,12 +243,18 @@ const MapView = ({
             console.warn('Skipping invalid marker creation:', err);
           }
         });
+
+        if (!hasFittedResultPinsRef.current && resultPoints.length > 0) {
+          hasFittedResultPinsRef.current = true;
+          if (resultPoints.length === 1) map.setView(resultPoints[0], 14, { animate: false });
+          else map.fitBounds(resultPoints, { padding: [48, 48], maxZoom: 14, animate: false });
+        }
       };
 
-      // Initial marker load
-      addMarkers(items);
-
       leafletMapRef.current = map;
+
+      // Initial marker load (the ref must be set first or addMarkers will skip).
+      addMarkers(mappedItems);
 
       if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
         mapResizeObserver = new ResizeObserver(() => {
@@ -251,9 +316,9 @@ const MapView = ({
   // Whenever the items prop changes, refresh markers on the existing map
   useEffect(() => {
     if (leafletMapRef.current && typeof leafletMapRef.current.refreshMarkers === 'function') {
-      leafletMapRef.current.refreshMarkers(items);
+      leafletMapRef.current.refreshMarkers(mappedItems);
     }
-  }, [items]);
+  }, [mappedItems, selectedItem]);
 
   useEffect(() => {
     if (leafletMapRef.current && center && isValidCoord(center.lat, center.lng)) {
@@ -302,10 +367,10 @@ const MapView = ({
       `}</style>
 
       {/* HUD: Search Summary Overlay */}
-      <div className="absolute top-6 left-1/2 -translate-x-1/2 z-[500] hidden md:block pointer-events-none">
-         <div className="bg-white/95 backdrop-blur-md px-6 py-2.5 rounded-full shadow-md border border-gray-100 flex items-center gap-2 transition-all">
+      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] pointer-events-none">
+         <div className="bg-white/95 backdrop-blur-md px-4 py-2 rounded-full shadow-md border border-gray-200 flex items-center gap-2 transition-all dark:bg-gray-900/95 dark:border-gray-700">
             <span className="text-xs font-bold text-gray-900">
-              {items.length} places found
+              {items.length} {items.length === 1 ? 'place' : 'places'} found
             </span>
          </div>
       </div>
@@ -355,13 +420,18 @@ const MapView = ({
       </AnimatePresence>
 
       {/* Floating HUD Controls */}
-      <div className="absolute top-24 right-4 flex flex-col gap-2 z-[500]">
-         <button onClick={toggleFullscreen} className="w-10 h-10 bg-white rounded-xl shadow-md flex items-center justify-center text-gray-700 hover:bg-gray-50 hover:text-gray-900 active:scale-95 transition-all border border-gray-200">
+      <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-2xl border border-gray-200/90 bg-white/95 shadow-xl backdrop-blur-md z-[500] dark:border-gray-700/90 dark:bg-gray-900/95">
+         <button type="button" aria-label={isFullscreen ? 'Exit full screen map' : 'View full screen map'} onClick={toggleFullscreen} className="flex h-10 w-10 items-center justify-center text-gray-700 hover:bg-gray-100 hover:text-gray-900 active:scale-95 transition-all dark:text-gray-200 dark:hover:bg-gray-800">
            {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
          </button>
-         <button onClick={handleLocateMe} className="w-10 h-10 bg-white rounded-xl shadow-md flex items-center justify-center text-gray-700 hover:bg-gray-50 hover:text-gray-900 active:scale-95 transition-all border border-gray-200">
+         <button type="button" aria-label="Center map on my location" title="My GPS location" onClick={handleLocateMe} className="flex h-10 w-10 items-center justify-center border-t border-gray-100 text-gray-700 hover:bg-gray-100 hover:text-gray-900 active:scale-95 transition-all dark:border-gray-800 dark:text-gray-200 dark:hover:bg-gray-800">
            <Navigation className="w-5 h-5" />
          </button>
+      </div>
+
+      <div aria-label="Map display controls" className="absolute bottom-5 left-3 z-[500] flex flex-col overflow-hidden rounded-2xl border border-gray-200/90 bg-white/95 shadow-xl backdrop-blur-md dark:border-gray-700/90 dark:bg-gray-900/95">
+        <button type="button" aria-label="Road map" aria-pressed={mapStyle === 'googleRoad'} onClick={() => switchMapStyle('googleRoad')} title="Road map" className={`flex h-10 w-10 items-center justify-center transition-all ${mapStyle === 'googleRoad' ? 'bg-teal-600 text-white' : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}><MapIcon className="h-4 w-4" /></button>
+        <button type="button" aria-label="Satellite map" aria-pressed={mapStyle === 'googleSatellite'} onClick={() => switchMapStyle('googleSatellite')} title="Satellite map" className={`flex h-10 w-10 items-center justify-center border-t border-gray-100 transition-all dark:border-gray-800 ${mapStyle === 'googleSatellite' ? 'bg-teal-600 text-white' : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}><Satellite className="h-4 w-4" /></button>
       </div>
     </div>
   );

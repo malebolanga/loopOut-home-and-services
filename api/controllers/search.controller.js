@@ -99,11 +99,11 @@ const makeSource = ({ model, itemType, fields, locationFields, subtypeField, pri
 });
 
 const sources = {
-  properties: makeSource({ model: Listing, itemType: 'listing', fields: ['name', 'description'], locationFields: ['address', 'near'], subtypeField: 'type' }),
-  services: makeSource({ model: Service, itemType: 'service', fields: ['name', 'description', 'kind'], locationFields: ['address', 'near'], subtypeField: 'type' }),
-  helpers: makeSource({ model: Helper, itemType: 'helper', fields: ['name', 'description', 'kind'], locationFields: ['address', 'near'], subtypeField: 'type' }),
-  events: makeSource({ model: Event, itemType: 'event', fields: ['name', 'description'], locationFields: ['address', 'near'], subtypeField: 'type' }),
-  community: makeSource({ model: LookingFor, itemType: 'looking-for', fields: ['title', 'description'], locationFields: ['location', 'requestLocation'], subtypeField: 'category', priceField: 'budget' }),
+  properties: makeSource({ model: Listing, itemType: 'listing', fields: ['name', 'description', 'type', 'kind'], locationFields: ['address', 'near'], subtypeField: 'type' }),
+  services: makeSource({ model: Service, itemType: 'service', fields: ['name', 'description', 'kind', 'type'], locationFields: ['address', 'near'], subtypeField: 'type' }),
+  helpers: makeSource({ model: Helper, itemType: 'helper', fields: ['name', 'description', 'kind', 'type', 'specializations'], locationFields: ['address', 'near'], subtypeField: 'type' }),
+  events: makeSource({ model: Event, itemType: 'event', fields: ['name', 'description', 'type'], locationFields: ['address', 'near'], subtypeField: 'type' }),
+  community: makeSource({ model: LookingFor, itemType: 'looking-for', fields: ['title', 'description', 'category'], locationFields: ['location', 'requestLocation'], subtypeField: 'category', priceField: 'budget' }),
 };
 
 const selectedSources = (type, subType) => {

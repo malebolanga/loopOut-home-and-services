@@ -663,7 +663,7 @@ const ResultCard = ({ item, index, viewMode, onClick }) => {
         singleLineTitle={type === 'helper'}
         onClick={(path) => {
           if (item.itemType === 'food' || item.route === '/food') {
-            navigate('/');
+            navigate('/food');
             return;
           }
           if (onClick) {
@@ -839,11 +839,7 @@ const SearchPage = () => {
       }
     }
 
-    // Set default location if not provided
-    if (!urlParams.get('location') && !urlParams.get('address') && detectedCity) {
-      setFilters(prev => ({ ...prev, location: detectedCity }));
-    }
-  }, [location.search, detectedCity]);
+  }, [location.search]);
 
   const fetchData = useCallback(async (page = 0, append = false, signal) => {
     const urlParams = new URLSearchParams(location.search);
@@ -862,9 +858,7 @@ const SearchPage = () => {
       });
       const subType = urlParams.get('subType') || urlParams.get('category') || '';
       const searchTerm = urlParams.get('searchTerm') || '';
-      // When the user did not type a location, use the town detected from the
-      // device GPS so the initial results are local as well as the filter UI.
-      const locationQuery = urlParams.get('location') || urlParams.get('address') || detectedCity || '';
+      const locationQuery = urlParams.get('location') || urlParams.get('address') || '';
       const maxPrice = urlParams.get('maxPrice') || urlParams.get('priceMax') || '';
 
       ['minPrice', 'minRating', 'bedroomsMin', 'bathroomsMin', 'pricePeriod'].forEach((key) => {
@@ -914,7 +908,7 @@ const SearchPage = () => {
         setLoadingMoreResults(false);
       }
     }
-  }, [location.search, detectedCity]);
+  }, [location.search]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1095,36 +1089,36 @@ const SearchPage = () => {
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
       `}</style>
 
-      {/* Clean Airbnb-style Header */}
-      <div className="app-safe-top sticky top-0 z-[60] bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800">
-        <div className="max-w-[2520px] mx-auto px-3 sm:px-6 py-2.5 flex items-center gap-3 sm:gap-4">
+      {/* Unified Sticky Search & Category Header (no overlapping sticky bars) */}
+      <div className="app-safe-top sticky top-0 z-[60] border-b border-gray-200/80 bg-white/95 backdrop-blur-md dark:border-gray-800 dark:bg-gray-900/95">
+        <div className="mx-auto flex max-w-[2520px] items-center gap-2.5 px-3 py-2.5 sm:gap-4 sm:px-6">
 
           {/* Mobile Back Button */}
           <button
             type="button"
             onClick={() => navigate(window.history.state?.idx > 0 ? -1 : '/')}
             aria-label="Go back"
-            className="flex md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 transition hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 transition hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 md:hidden"
           >
             <ArrowLeftIcon className="h-5 w-5" />
           </button>
 
           {/* Logo */}
-          <button onClick={() => navigate('/')} aria-label="Go to home" className="hidden md:flex items-center gap-2 cursor-pointer flex-shrink-0">
-            <div className="w-9 h-9 bg-gray-950 rounded-xl flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-white" />
+          <button onClick={() => navigate('/')} aria-label="Go to home" className="hidden flex-shrink-0 cursor-pointer items-center gap-2 md:flex">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-950">
+              <Sparkles className="h-5 w-5 text-white" />
             </div>
             <span className="text-lg font-black tracking-tighter">loopOut</span>
           </button>
 
           {/* Search directly from the header; filters stay one tap away. */}
-          <form onSubmit={(event) => { event.preventDefault(); handleSearch(); }} className="mx-auto flex w-full max-w-2xl items-center gap-2 rounded-full border border-gray-200 bg-white p-1.5 shadow-sm transition-shadow focus-within:shadow-md dark:border-gray-700 dark:bg-gray-900">
-            <SearchIconLucide className="ml-3 h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+          <form onSubmit={(event) => { event.preventDefault(); handleSearch(); }} className="mx-auto flex w-full max-w-2xl items-center gap-1.5 rounded-full border border-gray-200 bg-white p-1.5 shadow-sm transition-shadow focus-within:shadow-md dark:border-gray-700 dark:bg-gray-900 sm:gap-2">
+            <SearchIconLucide className="ml-2.5 h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
             <input
               type="search"
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder={filters.location ? `Search in ${filters.location}…` : 'Search rooms, food, photographers, shuttles…'}
+              placeholder={filters.location ? `Search in ${filters.location}…` : 'Search barbers, rooms, food, photographers…'}
               aria-label="Search LoopOut"
               autoComplete="off"
               className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 dark:text-white"
@@ -1134,7 +1128,7 @@ const SearchPage = () => {
                 <XMarkIcon className="h-4 w-4" />
               </button>
             )}
-            <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-4 text-xs font-bold text-white transition hover:bg-rose-700 active:scale-95">
+            <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-3.5 text-xs font-bold text-white transition hover:bg-rose-700 active:scale-95 sm:px-4">
               <SearchIconLucide className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Search</span>
             </button>
@@ -1149,22 +1143,20 @@ const SearchPage = () => {
           </form>
 
           {/* Map Toggle - Desktop */}
-          <div className="hidden lg:flex items-center gap-2 flex-shrink-0">
+          <div className="hidden flex-shrink-0 items-center gap-2 lg:flex">
             <button
               onClick={() => setViewMode(viewMode === 'map' ? 'grid' : 'map')}
               aria-label={viewMode === 'map' ? 'Hide map' : 'Show map'}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-full border border-gray-300 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-white hover:border-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 transition-all"
+              className="flex items-center gap-2 rounded-full border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 transition-all hover:border-gray-900 hover:bg-gray-50 dark:border-gray-700 dark:text-white dark:hover:bg-gray-800"
             >
-              <MapIcon className="w-4 h-4" />
+              <MapIcon className="h-4 w-4" />
               {viewMode === 'map' ? 'Hide map' : 'Show map'}
             </button>
           </div>
         </div>
-      </div>
 
-      {/* Simple quick categories; detailed categories remain in Filters. */}
-      <div className="sticky top-[61px] z-[50] border-b border-gray-100 bg-white dark:border-gray-800 dark:bg-gray-900">
-        <div className="mx-auto flex max-w-[2520px] items-center gap-2 overflow-x-auto px-3 py-2.5 no-scrollbar sm:px-6">
+        {/* Quick category pills inside the same sticky header */}
+        <div className="mx-auto flex max-w-[2520px] items-center gap-2 overflow-x-auto border-t border-gray-100 px-3 py-2 no-scrollbar dark:border-gray-800 sm:px-6">
           {VISIBLE_QUICK_SEARCH_TYPES.map(({ id, label, icon: Icon }) => {
             const isActive = searchType === id && (id !== 'all' || !selectedCategory);
             return (
@@ -1173,21 +1165,41 @@ const SearchPage = () => {
                 type="button"
                 onClick={() => id === 'all' ? handleCategorySelect(null) : handleTypeSelect(id)}
                 aria-pressed={isActive}
-                className={`inline-flex min-h-9 shrink-0 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-colors ${isActive ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'border border-gray-200 bg-white text-gray-600 hover:border-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300'}`}
+                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors ${isActive ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'border border-gray-200 bg-white text-gray-600 hover:border-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300'}`}
               >
                 <Icon className="h-4 w-4" />{label}
               </button>
             );
           })}
-          <button type="button" onClick={() => setShowFilters(true)} className="inline-flex min-h-9 shrink-0 items-center gap-2 rounded-full border border-gray-200 px-4 text-xs font-semibold text-gray-600 transition-colors hover:border-gray-400 dark:border-gray-700 dark:text-gray-300">
+          <button type="button" onClick={() => setShowFilters(true)} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-gray-200 px-3.5 text-xs font-semibold text-gray-600 transition-colors hover:border-gray-400 dark:border-gray-700 dark:text-gray-300">
             <AdjustmentsHorizontalIcon className="h-4 w-4" />More categories
           </button>
         </div>
+      </div>
 
-        {/* One-tap location & quick search chips */}
-        <div className="mx-auto flex max-w-[2520px] items-center gap-1.5 overflow-x-auto border-t border-gray-100 px-3 py-2 no-scrollbar dark:border-gray-800 sm:px-6">
-          <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-gray-400">Area:</span>
-          {['Polokwane', 'Seshego', 'Pretoria', 'Johannesburg'].map((city) => {
+      {/* Non-sticky Area & Active Filter Bar (keeps mobile viewport clear for results) */}
+      <div className="border-b border-gray-100 bg-slate-50/70 dark:border-gray-800 dark:bg-gray-950/60">
+        <div className="mx-auto flex max-w-[2520px] items-center gap-1.5 overflow-x-auto px-3 py-2 no-scrollbar sm:px-6">
+          <button
+            type="button"
+            onClick={() => applyQuickLocation('')}
+            className={`inline-flex min-h-8 shrink-0 items-center rounded-full px-3 text-xs font-semibold transition ${
+              !filters.location
+                ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900'
+                : 'border border-gray-200 bg-white text-gray-700 hover:border-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200'
+            }`}
+          >
+            All South Africa
+          </button>
+          {Array.from(new Set([
+            ...(detectedCity ? [detectedCity] : []),
+            ...(filters.location ? [filters.location] : []),
+            'Pretoria',
+            'Johannesburg',
+            'Polokwane',
+            'Cape Town',
+            'Durban',
+          ])).map((city) => {
             const active = filters.location.toLowerCase() === city.toLowerCase();
             return (
               <button
@@ -1197,7 +1209,7 @@ const SearchPage = () => {
                 className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold transition ${
                   active
                     ? 'bg-rose-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
+                    : 'border border-gray-200 bg-white text-gray-700 hover:border-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200'
                 }`}
               >
                 <MapPin className="h-3 w-3" />
@@ -1380,17 +1392,29 @@ const SearchPage = () => {
               : 'hidden'
           }`}
         >
-          {/* Back Button for Mobile full-screen map */}
+          {/* Keep map navigation and filters available above map tiles on every screen size. */}
           {viewMode === 'map' && (
-            <motion.button
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              onClick={() => setViewMode('grid')}
-              className="lg:hidden absolute top-6 left-6 z-[160] flex items-center gap-2 px-4 py-2.5 bg-white/95 backdrop-blur-md rounded-full shadow-xl text-sm font-semibold text-gray-900 dark:text-white active:scale-95 transition-all border border-gray-200 dark:border-gray-800 cursor-pointer"
-            >
-              <ArrowLeftIcon className="w-4 h-4 text-gray-700 dark:text-white" />
-              <span>Show list</span>
-            </motion.button>
+            <div className="pointer-events-none absolute left-3 right-16 top-3 z-[1000] flex items-center justify-between gap-2 lg:right-auto">
+              <motion.button
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                onClick={() => setViewMode('grid')}
+                aria-label="Back to result cards"
+                className="pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-200 bg-white/95 px-4 py-2.5 text-sm font-semibold text-gray-900 shadow-xl backdrop-blur-md transition-all hover:bg-white active:scale-95 dark:border-gray-700 dark:bg-gray-900/95 dark:text-white"
+              >
+                <ArrowLeftIcon className="h-4 w-4" />
+                <span>Back to cards</span>
+              </motion.button>
+              <button
+                type="button"
+                onClick={() => setShowFilters(true)}
+                aria-label="Open filters above map"
+                className="pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-200 bg-white/95 px-4 py-2.5 text-sm font-semibold text-gray-900 shadow-xl backdrop-blur-md transition-all hover:bg-white active:scale-95 dark:border-gray-700 dark:bg-gray-900/95 dark:text-white lg:hidden"
+              >
+                <AdjustmentsHorizontalIcon className="h-4 w-4" />
+                <span>Filters</span>
+              </button>
+            </div>
           )}
 
           <div className="absolute inset-0">
@@ -1425,14 +1449,14 @@ const SearchPage = () => {
               animate={{ opacity: 0.5 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowFilters(false)}
-              className="fixed inset-0 bg-black z-[100]"
+              className="fixed inset-0 bg-black/55 z-[1300]"
             />
             <motion.div
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 35, stiffness: 400 }}
-              className="fixed bottom-0 inset-x-0 h-[85vh] md:h-full md:inset-y-0 md:right-0 md:left-auto md:w-[480px] bg-white dark:bg-gray-900 z-[101] flex flex-col shadow-2xl md:rounded-none rounded-t-3xl overflow-hidden"
+              className="fixed bottom-0 inset-x-0 h-[85dvh] md:h-full md:inset-y-0 md:right-0 md:left-auto md:w-[480px] bg-white dark:bg-gray-900 z-[1301] flex flex-col shadow-2xl md:rounded-none rounded-t-3xl overflow-hidden"
             >
               {/* Header */}
               <div className="flex-shrink-0 flex items-center justify-between px-6 pt-6 pb-4 border-b border-gray-100 dark:border-gray-800">
