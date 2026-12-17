@@ -59,6 +59,26 @@ export default function HelperBookingSheet({
         alert("Please choose a booking date and start time.");
         return;
       }
+      const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+      const selectedDate = new Date(`${bookingData.date}T00:00:00`);
+      const schedule = helper.operatingHours?.[dayNames[selectedDate.getDay()]];
+      if (schedule?.closed) {
+        alert('This professional is closed on the selected day. Choose another date.');
+        return;
+      }
+      if (schedule?.open && schedule?.close) {
+        const [startHour, startMinute] = bookingData.time.split(':').map(Number);
+        const [openHour, openMinute] = schedule.open.split(':').map(Number);
+        const [closeHour, closeMinute] = schedule.close.split(':').map(Number);
+        const startMinutes = startHour * 60 + startMinute;
+        const durationHours = bookingData.durationHours === 'all-day' ? 8 : Math.max(1, Number(bookingData.durationHours) || 1);
+        const openingMinutes = openHour * 60 + openMinute;
+        const closingMinutes = closeHour * 60 + closeMinute;
+        if (startMinutes < openingMinutes || startMinutes + durationHours * 60 > closingMinutes) {
+          alert(`Choose a start time and duration within the provider's hours (${schedule.open}–${schedule.close}).`);
+          return;
+        }
+      }
       if (helper.type !== 'carwash' && !bookingData.durationHours) {
         alert("Please choose how many hours you need, or select all day.");
         return;
@@ -250,6 +270,8 @@ export default function HelperBookingSheet({
                       onSelectTime={(time) => setBookingData(prev => ({ ...prev, time }))}
                       isTimeSlotBooked={isTimeSlotBooked}
                       isDateFullyBooked={isDateFullyBooked}
+                      operatingHours={helper.operatingHours}
+                      durationMinutes={bookingData.durationHours === 'all-day' ? 480 : Math.max(60, Number(bookingData.durationHours) * 60 || 60)}
                     />
                     <div>
                       <label htmlFor="booking-duration" className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1">How long do you need the service? *</label>

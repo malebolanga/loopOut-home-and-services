@@ -27,6 +27,24 @@ const shouldSendBookingPush = async (userId, preference = 'activity.bookingUpdat
   }
 };
 
+const isMonthlyRentalListing = (listing) => Boolean(listing && (
+  listing.pricePeriod
+    ? listing.pricePeriod === 'month'
+    : ['rent', 'rent-short', 'rent-long', 'apartment'].includes(String(listing.type || '').toLowerCase())
+));
+
+const isStayListing = (listing) => {
+  if (!listing) return false;
+  const type = String(listing.type || '').toLowerCase();
+  const isProperty = listing.listingType === 'property'
+    || ['over', 'hotel', 'guesthouse', 'self_catering', 'holiday_park', 'rent', 'rent-short', 'rent-long', 'apartment'].includes(type);
+  return isProperty && (
+    ['day', 'night', 'month'].includes(String(listing.pricePeriod || ''))
+    || ['over', 'hotel', 'guesthouse', 'self_catering', 'holiday_park', 'rent', 'rent-short', 'rent-long', 'apartment'].includes(type)
+    || ['house', 'apartment', 'townhouse', 'villa', 'cottage', 'home'].includes(String(listing.kind || '').toLowerCase())
+  );
+};
+
 // Calculate price and validate dates (public - used by client before booking)
 export const calculateBookingDetails = async (req, res) => {
   try {
@@ -71,7 +89,7 @@ export const createBooking = async (req, res) => {
     // Always use the authenticated user — never trust client-supplied userId
     const authenticatedUserId = req.user.id;
     const {
-      listingId, helperId, serviceId, eventId,
+      listingId, helperId, serviceId, eventId, moveInDate, leaseDuration,
       startDate, endDate,
       totalPrice, price,
       selectedServices = [],
@@ -133,13 +151,43 @@ export const createBooking = async (req, res) => {
     if (start.getTime() < Date.now()) {
       return res.status(400).json({ error: 'Bookings must start in the future. Please choose a new date or time.' });
     }
+    if (listingId && isMonthlyRentalListing(item)) {
+      const validMoveInDate = moveInDate && Number.isFinite(new Date(moveInDate).getTime()) && new Date(moveInDate).getTime() >= Date.now();
+      const validLeaseDuration = ['6 Months', '12 Months', '24 Months', 'Month-to-month'].includes(String(leaseDuration || ''));
+      if (!validMoveInDate || !validLeaseDuration) {
+        return res.status(400).json({ error: 'Choose a future move-in date and a valid lease duration.' });
+      }
+    }
+    if (helperId && item.operatingHours) {
+      const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][start.getDay()];
+      const schedule = item.operatingHours[weekday];
+      if (schedule?.closed) return res.status(409).json({ error: 'This provider is closed on the selected date. Choose another day.' });
+      const parseMinutes = (value) => {
+        const match = /^(\d{1,2}):(\d{2})$/.exec(String(value || ''));
+        return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+      };
+      const opensAt = parseMinutes(schedule?.open);
+      const closesAt = parseMinutes(schedule?.close);
+      if (opensAt !== null && closesAt !== null) {
+        const startsAt = start.getHours() * 60 + start.getMinutes();
+        const endForSchedule = end.getTime() > start.getTime() ? end : new Date(start.getTime() + 60 * 60 * 1000);
+        const endsAt = endForSchedule.getHours() * 60 + endForSchedule.getMinutes();
+        if (startsAt < opensAt || endsAt > closesAt) {
+          return res.status(409).json({ error: `Choose a time within the provider's hours (${schedule.open}–${schedule.close}).` });
+        }
+      }
+    }
     const ownerId = (item.userRef?._id || item.userRef || item.creator?._id || item.creator)?.toString?.();
     if (ownerId && ownerId === authenticatedUserId) {
       return res.status(403).json({ error: 'You cannot book your own listing or service.' });
     }
     const timeDifference = Math.max(0, end.getTime() - start.getTime());
     const numberOfUnits = Math.max(1, Math.ceil(timeDifference / (1000 * 3600 * 24)));
-    const ratePeriod = item.pricePeriod || (item.type === 'over' ? 'night' : item.type === 'office' ? 'hour' : 'day');
+    const normalizedListingType = String(item.type || '').toLowerCase();
+    const ratePeriod = item.pricePeriod
+      || (normalizedListingType === 'over' ? 'night'
+        : normalizedListingType === 'office' ? 'hour'
+          : ['rent', 'rent-short', 'rent-long', 'apartment'].includes(normalizedListingType) ? 'month' : 'day');
     const listedBasePrice = Number(item.regularPrice) || 0;
     const basePrice = item.offer && Number(item.discountPrice) > 0 && Number(item.discountPrice) < listedBasePrice
       ? Number(item.discountPrice)
@@ -148,6 +196,7 @@ export const createBooking = async (req, res) => {
     const selectedService = Array.isArray(item.serviceList) ? item.serviceList.find((service) => service.name === subtype) : null;
     const selectedPrice = Number(selectedRoom?.price ?? selectedService?.price);
     const unitPrice = Number.isFinite(selectedPrice) && selectedPrice >= 0 ? selectedPrice : basePrice;
+    const directStayBooking = Boolean(listingId && isStayListing(item));
     let resolvedTotalPrice = unitPrice;
     if (eventId) {
       resolvedTotalPrice = basePrice * (parsedGuestCount || 1);
@@ -322,6 +371,13 @@ export const createBooking = async (req, res) => {
       startDate: slotStart,
       endDate: slotEnd,
       totalPrice: resolvedTotalPrice,
+      moveInDate: moveInDate ? new Date(moveInDate) : undefined,
+      leaseDuration: typeof leaseDuration === 'string' ? leaseDuration.trim().slice(0, 50) : undefined,
+      ...(directStayBooking ? {
+        paymentMethod: 'Arrange directly with host',
+        paymentStatus: 'Not paid in LoopOut',
+        paymentConfirmedBy: 'Host confirms receipt directly',
+      } : {}),
       phone,
       message,
       subtype,
@@ -369,6 +425,11 @@ export const createBooking = async (req, res) => {
     const itemType = listingId ? 'listing' : helperId ? 'helper' : serviceId ? 'service' : 'event';
     const itemId = listingId || helperId || serviceId || eventId;
     const hostUserId = item ? (item.userRef?._id || item.userRef || item.creator?._id || item.creator) : null;
+    const bookingDatesText = directStayBooking
+      ? (isMonthlyRentalListing(item)
+        ? `Move-in ${newBooking.moveInDate ? newBooking.moveInDate.toLocaleDateString('en-ZA') : start.toLocaleDateString('en-ZA')} · ${newBooking.leaseDuration || 'lease term to be agreed'}`
+        : `Stay ${start.toLocaleDateString('en-ZA')} to ${end.toLocaleDateString('en-ZA')} · ${numberOfUnits} night${numberOfUnits === 1 ? '' : 's'}`)
+      : '';
     const bookingAddress = newBooking.requestLocation;
     const bookingLocationOption = newBooking.locationOption;
     const bookingMapLink = bookingAddress ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(bookingAddress)}` : undefined;
@@ -378,14 +439,22 @@ export const createBooking = async (req, res) => {
         await new Notification({
           userId: hostUserId,
           type: 'booking',
-          title: 'New Booking Request',
-          message: `You have a new booking request for "${itemName}" - ZAR ${resolvedTotalPrice.toLocaleString()}`,
+          title: directStayBooking ? (isMonthlyRentalListing(item) ? 'New Rental Inquiry' : 'New Stay Request') : 'New Booking Request',
+          message: directStayBooking
+            ? `New request for "${itemName}": ${bookingDatesText}. Requested amount: ZAR ${resolvedTotalPrice.toLocaleString()}. Review and accept or decline in LoopOut. Payment is arranged directly with you after acceptance.`
+            : `You have a new booking request for "${itemName}" - ZAR ${resolvedTotalPrice.toLocaleString()}`,
           data: {
             bookingId: newBooking._id,
             itemType,
             itemId,
             price: resolvedTotalPrice,
             totalPrice: resolvedTotalPrice,
+            startDate: newBooking.startDate,
+            endDate: newBooking.endDate,
+            numberOfRooms: newBooking.numberOfRooms,
+            numberOfGuests: newBooking.numberOfGuests,
+            leaseDuration: newBooking.leaseDuration,
+            paymentMethod: newBooking.paymentMethod,
             vehicleType: newBooking.vehicleType,
             vehicleMake: newBooking.vehicleMake,
             vehicleModel: newBooking.vehicleModel,
@@ -405,8 +474,12 @@ export const createBooking = async (req, res) => {
         await new Notification({
           userId: authenticatedUserId,
           type: 'booking',
-          title: 'Booking Request Placed',
-          message: `Your booking request for "${itemName}" has been submitted (ZAR ${resolvedTotalPrice.toLocaleString()}).`,
+          title: directStayBooking ? (isMonthlyRentalListing(item) ? 'Rental Inquiry Sent' : 'Stay Request Sent') : 'Booking Request Placed',
+          message: directStayBooking
+            ? (isMonthlyRentalListing(item)
+              ? `Your rental inquiry for "${itemName}" was sent to the host. Wait for them to accept, then agree lease and payment terms directly.`
+              : `Your stay request for "${itemName}" was sent to the host. It is not confirmed until the host accepts your dates.`)
+            : `Your booking request for "${itemName}" has been submitted (ZAR ${resolvedTotalPrice.toLocaleString()}).`,
           data: {
             bookingId: newBooking._id,
             itemType,
@@ -544,7 +617,7 @@ export const getUserBookings = async (req, res) => {
     let bookings;
     try {
       bookings = await Booking.find({ user: userId })
-        .populate({ path: 'listing', select: 'name title kind type pricePeriod bedrooms imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
+        .populate({ path: 'listing', select: 'name title kind type listingType pricePeriod bedrooms imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
         .populate({ path: 'helper', select: 'name title type imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
         .populate({ path: 'service', select: 'name title type imageUrls address businessAddress location price userRef creator contact phone', populate: [{ path: 'userRef', select: 'username avatar phone' }, { path: 'creator', select: 'username avatar phone' }] })
         .populate({ path: 'event', select: 'name title imageUrls address businessAddress location price userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
@@ -757,6 +830,8 @@ export const updateBookingStatus = async (req, res) => {
     }
 
     const isGuest = callerId === bookingUserId;
+    const isStayBooking = isStayListing(booking.listing);
+    const isMonthlyRental = isMonthlyRentalListing(booking.listing);
     const allowedByGuest = ['cancelled', 'completed'];
     const allowedByHost = ['confirmed', 'approved', 'declined', 'cancelled', 'assigned', 'enroute', 'ongoing', 'work_completed'];
     if (!req.user.isAdmin) {
@@ -773,7 +848,11 @@ export const updateBookingStatus = async (req, res) => {
     if (status === 'work_completed' && (isGuest || !['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(previousStatus))) {
       return res.status(409).json({ error: 'Only the provider can mark an active booking as work completed.' });
     }
-    if (status === 'completed' && (!isGuest || previousStatus !== 'work_completed')) {
+    if (status === 'completed' && isStayBooking) {
+      if (!isGuest || !['confirmed', 'approved'].includes(previousStatus) || new Date(booking.endDate).getTime() > Date.now()) {
+        return res.status(409).json({ error: 'You can mark this stay complete after the host confirms it and the check-out date has arrived.' });
+      }
+    } else if (status === 'completed' && (!isGuest || previousStatus !== 'work_completed')) {
       return res.status(409).json({ error: 'The client can confirm completion only after the provider marks the work complete.' });
     }
     if (['confirmed', 'approved'].includes(status) && !isGuest && previousStatus !== 'pending') {
@@ -785,13 +864,20 @@ export const updateBookingStatus = async (req, res) => {
     // Guests may cancel only up to 48 hours before the scheduled start.
     // Providers can still cancel when they are unable to fulfil a booking.
     if (status === 'cancelled' && callerId === bookingUserId && !req.user.isAdmin) {
-      const startsAt = new Date(booking.startDate);
-      const cancellationDeadline = startsAt.getTime() - (48 * 60 * 60 * 1000);
-      if (!Number.isFinite(startsAt.getTime()) || Date.now() > cancellationDeadline) {
-        return res.status(409).json({ error: 'This booking can only be cancelled at least 48 hours before its scheduled start.' });
+      if (isMonthlyRental && previousStatus !== 'pending') {
+        return res.status(409).json({ error: 'The host has accepted this rental inquiry. Follow the lease and cancellation terms agreed directly with the host.' });
       }
-      if (['cancelled', 'declined', 'completed', 'ongoing', 'work_completed'].includes(previousStatus)) {
-        return res.status(409).json({ error: 'This booking can no longer be cancelled.' });
+      if (isMonthlyRental && previousStatus === 'pending') {
+        // A guest may withdraw an unaccepted rental inquiry at any time.
+      } else {
+        const startsAt = new Date(booking.startDate);
+        const cancellationDeadline = startsAt.getTime() - (48 * 60 * 60 * 1000);
+        if (!Number.isFinite(startsAt.getTime()) || Date.now() > cancellationDeadline) {
+          return res.status(409).json({ error: 'This booking can only be cancelled at least 48 hours before its scheduled start.' });
+        }
+        if (['cancelled', 'declined', 'completed', 'ongoing', 'work_completed'].includes(previousStatus)) {
+          return res.status(409).json({ error: 'This booking can no longer be cancelled.' });
+        }
       }
     }
     booking.status = status;
@@ -848,9 +934,13 @@ export const updateBookingStatus = async (req, res) => {
             messageText = `Your booking for "${itemName}" was cancelled by the provider. Reason: ${cancellationReason}`;
           }
         } else if (status === 'confirmed' || status === 'approved') {
-          title = '📅 Booking Confirmed';
+          title = isStayBooking ? (isMonthlyRental ? 'Rental Inquiry Accepted' : 'Stay Confirmed') : '📅 Booking Confirmed';
           recipientId = bookingUserId;
-          messageText = `Your appointment for "${itemName}" has been confirmed! View your schedule on the Calendar.`;
+          messageText = isMonthlyRental
+            ? `The host accepted your rental inquiry for "${itemName}". Agree on the lease, deposit, payment schedule, and move-in details directly with the host. LoopOut does not collect rent.`
+            : isStayBooking
+              ? `Your stay dates for "${itemName}" are confirmed. Arrange payment and check-in details directly with the host; LoopOut does not collect accommodation payments.`
+              : `Your appointment for "${itemName}" has been confirmed! View your schedule on the Calendar.`;
 
           // Also notify the service provider / host so both parties receive the calendar confirmation
           if (hostId && hostId.toString() !== bookingUserId?.toString() && await shouldSendBookingPush(hostId)) {

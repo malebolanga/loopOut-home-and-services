@@ -1388,7 +1388,7 @@ const SearchPage = () => {
         <div
           className={`transition-all duration-200 overflow-hidden relative ${
             viewMode === 'map'
-              ? 'w-full lg:flex-1 fixed inset-0 lg:relative lg:inset-auto z-[150] lg:z-auto h-[100dvh] lg:h-auto'
+              ? 'w-full lg:flex-1 z-[150] h-[calc(100dvh-14.5rem)] min-h-[420px] lg:h-auto'
               : 'hidden'
           }`}
         >

@@ -30,6 +30,7 @@ const DriverAddRouteModal = ({ shuttle, onClose, onSuccess }) => {
   const [dropoffStation, setDropoffStation] = useState('');
   const [departureDate, setDepartureDate] = useState('');
   const [departureTime, setDepartureTime] = useState('');
+  const [isQuickTrip, setIsQuickTrip] = useState(false);
   const [originCoordinates, setOriginCoordinates] = useState(null);
   const [destinationCoordinates, setDestinationCoordinates] = useState(null);
   const [leavesWhenFull, setLeavesWhenFull] = useState(shuttle.leavesWhenFull !== false);
@@ -53,6 +54,13 @@ const DriverAddRouteModal = ({ shuttle, onClose, onSuccess }) => {
     if (!departureTime.trim()) {
       setError('Enter the planned departure time. The shuttle can also leave earlier if all seats are booked.');
       return;
+    }
+    if (isQuickTrip) {
+      const departureAt = new Date(`${departureDate}T${departureTime}:00`);
+      if (!departureDate || !Number.isFinite(departureAt.getTime()) || departureAt <= new Date() || departureAt > new Date(Date.now() + 5 * 60 * 60 * 1000)) {
+        setError('Quick trips must leave within the next five hours. Choose a departure time in that window.');
+        return;
+      }
     }
     if (!originCoordinates || !destinationCoordinates) {
       setError('Set map pins for the route start and destination so GPS can detect arrival.');
@@ -87,6 +95,7 @@ const DriverAddRouteModal = ({ shuttle, onClose, onSuccess }) => {
         departureRule: leavesWhenFull ? 'when_full' : 'scheduled',
         departureDate,
         departureTime: departureTime.trim(),
+        isQuickTrip,
         pricePerSeat: derivedSeatFare,
         extraBagPrice: Number(extraBagPrice) || 0,
       }, {
@@ -153,7 +162,8 @@ const DriverAddRouteModal = ({ shuttle, onClose, onSuccess }) => {
             <ShuttleDestinationPicker value={destinationCoordinates} onChange={setDestinationCoordinates} destinationName={destinationCity || 'destination city'} />
           </div>
 
-          <label className="block text-xs font-semibold text-gray-700 dark:text-gray-200"><span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" />Departure date</span><input required type="date" min={localDateInputValue()} value={departureDate} onChange={(event) => setDepartureDate(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-900" /><span className="mt-1 block text-[11px] font-normal text-gray-500">Choose tomorrow or a later date.</span></label>
+          <label className={`flex items-start gap-3 rounded-2xl border p-3 text-sm ${isQuickTrip ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100' : 'border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200'}`}><input type="checkbox" checked={isQuickTrip} onChange={(event) => { setIsQuickTrip(event.target.checked); if (event.target.checked) setLeavesWhenFull(false); }} className="mt-0.5 h-4 w-4 accent-amber-600" /><span><strong className="block">Quick trip · departs within 5 hours</strong><span className="mt-0.5 block text-xs opacity-80">Your route appears in shuttle search and as a one-time alert on the homepage.</span></span></label>
+          <label className="block text-xs font-semibold text-gray-700 dark:text-gray-200"><span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" />Departure date</span><input required type="date" min={isQuickTrip ? new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : localDateInputValue()} value={departureDate} onChange={(event) => setDepartureDate(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-900" /><span className="mt-1 block text-[11px] font-normal text-gray-500">{isQuickTrip ? 'Choose a time today or within the next five hours.' : 'Choose tomorrow or a later date.'}</span></label>
 
           <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200"><input type="checkbox" checked={leavesWhenFull} onChange={(event) => setLeavesWhenFull(event.target.checked)} className="h-4 w-4 accent-teal-700" />Can leave earlier when all seats are booked</label>
           <label className="block text-xs font-semibold text-gray-700 dark:text-gray-200">Planned departure time<input required type="time" value={departureTime} onChange={(event) => setDepartureTime(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-900" /></label>

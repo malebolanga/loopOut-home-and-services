@@ -82,6 +82,7 @@ export const createShuttle = async (req, res, next) => {
       dropoffStation,
       departureDate,
       departureTime,
+      isQuickTrip,
       driverPhone,
       estimatedArrival,
       pricePerSeat,
@@ -128,6 +129,10 @@ export const createShuttle = async (req, res, next) => {
     if (!Number.isInteger(seatsNum) || seatsNum < 1 || seatsNum > 65) return next(errorHandler(400, 'Enter a valid seat capacity from 1 to 65.'));
     if (!Number.isFinite(priceNum) || priceNum <= 0) return next(errorHandler(400, 'Enter a fare greater than zero for your pitstops or route destination.'));
     if (Number.isNaN(departureAt.getTime())) return next(errorHandler(400, 'Enter a valid departure date.'));
+    const quickDepartureAt = getScheduledShuttleDeparture({ departureDate: departureAt, departureTime });
+    if (isQuickTrip && (!quickDepartureAt || quickDepartureAt <= new Date() || quickDepartureAt > new Date(Date.now() + 5 * 60 * 60 * 1000))) {
+      return next(errorHandler(400, 'A quick trip must leave within the next five hours. Choose a later quick-trip departure time.'));
+    }
 
     const newShuttle = new Shuttle({
       driverRef: user._id,
@@ -168,6 +173,7 @@ export const createShuttle = async (req, res, next) => {
       leavesWhenFull: leavesWhenFull !== undefined ? Boolean(leavesWhenFull) : true,
       departureDate: departureAt,
       departureTime: departureTime.trim(),
+      isQuickTrip: Boolean(isQuickTrip),
       estimatedArrival: estimatedArrival || '',
       pricePerSeat: priceNum,
       freeBagsPerPassenger: freeBagsPerPassenger !== undefined ? Number(freeBagsPerPassenger) : 1,
@@ -218,7 +224,7 @@ export const addRouteToShuttle = async (req, res, next) => {
     const {
       serviceType, departureProvince, destinationProvince, originCity, destinationCity, routeStops, originCoordinates, destinationCoordinates,
       pickupStation, dropoffStation, dropoffType, isHouseToHouse, departureRule,
-      leavesWhenFull, departureDate, departureTime, estimatedArrival, pricePerSeat,
+      leavesWhenFull, departureDate, departureTime, isQuickTrip, estimatedArrival, pricePerSeat,
       extraBagPrice, luggageNotes,
     } = req.body;
 
@@ -228,6 +234,10 @@ export const addRouteToShuttle = async (req, res, next) => {
     const departureAt = new Date(departureDate);
     if (Number.isNaN(departureAt.getTime()) || departureAt <= new Date()) {
       return next(errorHandler(400, 'Choose a future departure date.'));
+    }
+    const quickDepartureAt = getScheduledShuttleDeparture({ departureDate: departureAt, departureTime });
+    if (isQuickTrip && (!quickDepartureAt || quickDepartureAt <= new Date() || quickDepartureAt > new Date(Date.now() + 5 * 60 * 60 * 1000))) {
+      return next(errorHandler(400, 'A quick trip must leave within the next five hours. Choose a later quick-trip departure time.'));
     }
     if (hasInvalidRouteStops(routeStops)) return next(errorHandler(400, 'Give every route stop a fare greater than zero.'));
     const normalizedStops = normalizeRouteStops(routeStops);
@@ -273,6 +283,7 @@ export const addRouteToShuttle = async (req, res, next) => {
       leavesWhenFull: leaveWhenFull,
       departureDate: departureAt,
       departureTime: String(departureTime || (leaveWhenFull ? 'When full' : '')).trim(),
+      isQuickTrip: Boolean(isQuickTrip),
       estimatedArrival: String(estimatedArrival || '').trim(),
       pricePerSeat: priceNum,
       freeBagsPerPassenger: vehicle.freeBagsPerPassenger,
@@ -420,6 +431,7 @@ export const getShuttles = async (req, res, next) => {
       searchTerm,
       status,
       driverRef,
+      isQuickTrip,
     } = req.query;
 
     const query = {
@@ -439,6 +451,7 @@ export const getShuttles = async (req, res, next) => {
     if (driverRef) {
       query.driverRef = driverRef;
     }
+    if (String(isQuickTrip).toLowerCase() === 'true') query.isQuickTrip = true;
 
     if (serviceType && serviceType !== 'all') {
       query.serviceType = serviceType;

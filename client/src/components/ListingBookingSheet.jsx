@@ -732,6 +732,8 @@ export default function ListingBookingSheet({
           endDate: endDateStr,
           totalPrice: totalPrice,
           price: totalPrice,
+          moveInDate: isRent ? bookingDetails.moveInDate : undefined,
+          leaseDuration: isRent ? bookingDetails.leaseDuration : undefined,
           phone: bookingDetails.phone,
           message: `${isRent ? `Rental inquiry: move-in ${bookingDetails.moveInDate}; lease ${bookingDetails.leaseDuration}; viewing ${bookingDetails.viewingDate || 'not specified'} at ${bookingDetails.viewingTime}. Payment arranged directly with host. ` : ''}${bookingDetails.selectedUnit ? `[${config.unitLabel}: ${bookingDetails.selectedUnit}] ` : ''}${bookingDetails.specialRequests || ''}`.trim(),
           subtype: bookingDetails.selectedUnit || undefined,

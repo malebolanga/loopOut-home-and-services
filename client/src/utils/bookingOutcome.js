@@ -13,8 +13,10 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
   const status = String(booking.status || 'pending').toLowerCase();
   const paymentStatus = String(booking.paymentStatus || '');
   const paymentFailureReason = String(booking.paymentFailureReason || booking.raw?.paymentFailureReason || '').trim();
-  const paymentArrangedDirectly = /directly with provider/i.test(String(booking.paymentMethod || booking.raw?.paymentMethod || ''))
+  const paymentArrangedDirectly = /directly with (provider|host)/i.test(String(booking.paymentMethod || booking.raw?.paymentMethod || ''))
     || /not paid in loopout/i.test(String(booking.paymentStatus || booking.raw?.paymentStatus || ''));
+  const isStay = booking.isStay === true || booking.raw?.isStay === true;
+  const isMonthlyRental = booking.isMonthlyRental === true || booking.raw?.isMonthlyRental === true;
   const dispute = booking.dispute || booking.raw?.dispute || { status: 'none' };
   const isDisputed = dispute?.status === 'open';
   const hasPaymentFailure =
@@ -28,11 +30,15 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
   const isClosed = ['cancelled', 'declined', 'completed'].includes(status);
   const canSelfCancelStatus = !['cancelled', 'declined', 'completed', 'ongoing', 'work_completed'].includes(status);
   const within48Hours = hasValidStart && nowMs > startsAt.getTime() - HOURS_48_MS;
-  const canCancel = canSelfCancelStatus && hasValidStart && !within48Hours;
+  const canCancel = isMonthlyRental
+    ? status === 'pending'
+    : canSelfCancelStatus && hasValidStart && !within48Hours;
 
   let cancelDisabledReason = '';
   if (!canCancel && canSelfCancelStatus) {
-    cancelDisabledReason = 'Self-cancellation closes within 48 hours of start time. Message the provider or contact LoopOut support to request changes.';
+    cancelDisabledReason = isMonthlyRental
+      ? 'Once the host accepts a rental inquiry, follow the lease and cancellation terms agreed directly with the host.'
+      : 'Self-cancellation closes within 48 hours of start time. Message the provider or contact LoopOut support to request changes.';
   }
 
   if (isDisputed) {
@@ -70,11 +76,11 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
   switch (status) {
     case 'pending':
       return {
-        stateLabel: 'Request sent · awaiting confirmation',
+        stateLabel: isMonthlyRental ? 'Rental inquiry sent · awaiting host' : isStay ? 'Stay request sent · awaiting host' : 'Request sent · awaiting confirmation',
         tone: 'amber',
         badgeClass: 'text-amber-700 bg-amber-50 border-amber-200',
         nextAction: paymentArrangedDirectly
-          ? 'Your request is sent and waiting for the host or service provider. It is not confirmed yet. LoopOut has not collected payment; arrange payment directly with the provider after they confirm.'
+          ? 'Your request is sent and waiting for the host to accept your dates. It is not confirmed yet. LoopOut has not collected payment; arrange payment directly with the host after they accept.'
           : 'Waiting for the host or service provider to confirm availability. You can contact them or cancel (up to 48h before start).',
         canCancel,
         cancelDisabledReason,
@@ -87,11 +93,13 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
     case 'confirmed':
     case 'approved':
       return {
-        stateLabel: 'Confirmed',
+        stateLabel: isMonthlyRental ? 'Host accepted · finalize lease' : isStay ? 'Stay confirmed' : 'Confirmed',
         tone: 'emerald',
         badgeClass: 'text-emerald-700 bg-emerald-50 border-emerald-200',
         nextAction: paymentArrangedDirectly
-          ? 'Booking confirmed. LoopOut does not collect this payment; arrange payment directly with your provider and confirm arrival or check-in details with them.'
+          ? isMonthlyRental
+            ? 'The host accepted your rental inquiry. Agree and sign the lease, deposit, payment schedule, and move-in arrangements directly with the host. LoopOut does not collect rent.'
+            : 'Your dates are confirmed. Arrange payment and check-in details directly with the host; LoopOut does not collect accommodation payments.'
           : 'Booking confirmed. Verify payment instructions and pickup/check-in timing with your provider before arrival.',
         canCancel,
         cancelDisabledReason,

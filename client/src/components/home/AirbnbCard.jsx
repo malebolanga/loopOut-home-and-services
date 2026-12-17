@@ -134,7 +134,7 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
         case 'tattoo':
           return 'Tattoo Artist';
         case 'barber':
-          return 'Barbershop';
+          return 'Barber';
         case 'photography':
         case 'photograph':
           return 'Photographer';

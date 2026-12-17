@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { resolveApiUrl } from '../utils/apiBaseUrl';
 
 const FALLBACK_IMAGES = {
     property: 'https://images.pexels.com/photos/106399/pexels-photo-106399.jpeg?auto=compress&cs=tinysrgb&w=800',
@@ -16,23 +17,25 @@ const FALLBACK_IMAGES = {
 
 const ImageWithFallback = ({ src, alt, className = "", imageClassName = "", type = 'default', imageUrls, onLoad, ...props }) => {
     const imageUrlsKey = Array.isArray(imageUrls) ? imageUrls.join('|') : '';
-    const [imgSrc, setImgSrc] = useState(src || imageUrls?.[0] || '');
+    const resolvedImageUrls = Array.isArray(imageUrls) ? imageUrls.map((url) => resolveApiUrl(url)) : [];
+    const initialImage = resolveApiUrl(src || imageUrls?.[0] || '');
+    const [imgSrc, setImgSrc] = useState(initialImage);
     const [isLoading, setIsLoading] = useState(true);
     const [hasError, setHasError] = useState(false);
     const [fallbackFailed, setFallbackFailed] = useState(false);
     const [fallbackIndex, setFallbackIndex] = useState(1);
 
     useEffect(() => {
-        setImgSrc(src || imageUrls?.[0] || '');
+        setImgSrc(initialImage);
         setIsLoading(true);
         setHasError(false);
         setFallbackFailed(false);
         setFallbackIndex(1);
-    }, [src, imageUrlsKey]);
+    }, [src, imageUrlsKey, type]);
 
     const handleError = () => {
-        if (imageUrls && fallbackIndex < imageUrls.length) {
-            setImgSrc(imageUrls[fallbackIndex]);
+        if (resolvedImageUrls.length > 0 && fallbackIndex < resolvedImageUrls.length) {
+            setImgSrc(resolvedImageUrls[fallbackIndex]);
             setFallbackIndex(prev => prev + 1);
             setIsLoading(true);
         } else {
@@ -63,7 +66,7 @@ const ImageWithFallback = ({ src, alt, className = "", imageClassName = "", type
                 </div>
             ) : (
                 <img loading="lazy"
-                    src={imgSrc || FALLBACK_IMAGES[type] || FALLBACK_IMAGES.default}
+                    src={imgSrc || resolveApiUrl(FALLBACK_IMAGES[type] || FALLBACK_IMAGES.default)}
                     alt={alt}
                     className={`w-full h-full object-cover transition-opacity duration-500 z-10 relative ${imageClassName} ${isLoading && !hasError ? 'opacity-0' : 'opacity-100'}`}
                     onError={handleError}

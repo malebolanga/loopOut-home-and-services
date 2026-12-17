@@ -1,7 +1,7 @@
 /* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
 import { showToast } from '../utils/toast';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import ListingPhotoGallery from '../components/ListingPhotoGallery';
 import ListingDetailShell from '../components/ListingDetailShell';
 import ServiceDetailsModal from '../components/ServiceDetailsModal';
@@ -90,7 +90,7 @@ import 'swiper/css/free-mode';
 // Swiper styles already imported above
 
 import ImageWithFallback from '../components/ImageWithFallback';
-import GoogleMapComponent from '../components/GoogleMapComponent';
+import MapView from '../components/MapView';
 import HelperComments from '../components/HelperComments';
 import CommentsSidePanelHelper from '../components/CommentsSidePanelHelper';
 import HelperItem from '../components/HelperItem';
@@ -109,6 +109,7 @@ export default function HelperPage() {
   const params = useParams();
   const isPhaleaddiListing = String(params.id || params.helperId || '') === '6a889887ad769bb5a3e6c341';
   const providerDisplayName = isPhaleaddiListing ? 'Phaleaddi' : helper?.name;
+  const helperMapItems = useMemo(() => helper ? [{ ...helper, name: providerDisplayName || helper.name }] : [], [helper, providerDisplayName]);
   const accountOwnerName = helper?.userRef?.username || helper?.userRef?.name || helper?.userRef?.fullName || 'Account owner';
   const accountOwnerId = helper?.userRef?._id || helper?.userRef;
   const description = isPhaleaddiListing
@@ -2436,23 +2437,30 @@ export default function HelperPage() {
             {serviceOptions.length > 0 && (
               <div className="border-b border-slate-200 pb-7">
                 <h2 className="mb-4 text-xl font-semibold text-slate-900">Choose a service</h2>
-                <div className="grid grid-cols-1 gap-3">
+                <div className="grid auto-cols-[minmax(180px,1fr)] grid-flow-col grid-rows-2 gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-hide">
                   {serviceOptions.map((service) => {
                     const isSelected = bookingData.selectedServices.includes(service.id);
                     return (
-                      <button key={service.id} type="button" onClick={() => setSelectedModalService(service)} aria-pressed={isSelected} className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition-all ${isSelected ? 'border-rose-500 bg-rose-50 shadow-sm' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'}`}>
-                        <div className="flex min-w-0 items-start gap-3">
-                          {service.image ? <img src={service.image} alt={service.name} className="h-16 w-16 shrink-0 rounded-xl border border-slate-100 bg-white object-cover" /> : <div className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-xl ${isSelected ? 'text-rose-500' : 'text-slate-400'}`}>{service.icon}</div>}
+                      <button
+                        key={service.id}
+                        type="button"
+                        onClick={() => setSelectedModalService(service)}
+                        aria-pressed={isSelected}
+                        className={`relative flex min-h-[156px] w-full flex-col items-start gap-2.5 rounded-2xl border p-3.5 text-left transition-all ${isSelected ? 'border-rose-500 bg-rose-50 shadow-sm' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'}`}
+                      >
+                        {isSelected && <span className="absolute right-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-rose-500"><CheckIcon className="h-3 w-3 text-white" /></span>}
+                        <div className="flex w-full min-w-0 items-center gap-2.5 pr-5">
+                          {service.image ? <img src={service.image} alt="" className="h-11 w-11 shrink-0 rounded-xl border border-slate-100 bg-white object-cover" /> : <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-lg ${isSelected ? 'text-rose-500' : 'text-slate-400'}`}>{service.icon}</div>}
                           <div className="min-w-0">
-                            {service.type && <span className={`mb-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${isSelected ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{service.type}</span>}
-                            <p className={`font-semibold ${isSelected ? 'text-rose-700' : 'text-slate-900'}`}>{service.name}</p>
-                            {service.description && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">{service.description}</p>}
+                            {service.type && <span className={`mb-0.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-semibold ${isSelected ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{service.type}</span>}
+                            <p className={`line-clamp-2 text-sm font-semibold ${isSelected ? 'text-rose-700' : 'text-slate-900'}`}>{service.name}</p>
                           </div>
                         </div>
-                        <span className={`shrink-0 text-right font-semibold ${isSelected ? 'text-rose-600' : 'text-slate-900'}`}>
-                          {service.price ? `R${service.price}` : 'Quote'}<span className="block text-[11px] font-normal text-slate-500">{service.price ? 'per service' : 'ask for pricing'}</span>
+                        {service.description && <p className="line-clamp-2 text-xs leading-relaxed text-slate-500">{service.description}</p>}
+                        <span className={`mt-auto text-sm font-semibold ${isSelected ? 'text-rose-600' : 'text-slate-900'}`}>
+                          {service.price === undefined || service.price === null ? 'Quote' : Number(service.price) === 0 ? 'Free' : `R${service.price}`}
+                          <span className="ml-1 text-[11px] font-normal text-slate-500">{service.price === undefined || service.price === null ? 'ask for pricing' : 'per service'}</span>
                         </span>
-                        {isSelected && <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-500"><CheckIcon className="h-3 w-3 text-white" /></span>}
                       </button>
                     );
                   })}
@@ -2585,9 +2593,11 @@ export default function HelperPage() {
                   <MapPinIcon className="shrink-0 text-rose-500 w-8 h-8" />
                 </div>
                 <div className="h-[360px] sm:h-[420px] border-t border-slate-100 dark:border-gray-800 bg-slate-950">
-                  <GoogleMapComponent
-                    address={helper.address}
-                    title={`${providerDisplayName}'s Location`}
+                  <MapView
+                    items={helperMapItems}
+                    searchType="helper"
+                    location="South Africa"
+                    onItemClick={() => {}}
                   />
                 </div>
                 {helper.near && (
@@ -2620,12 +2630,11 @@ export default function HelperPage() {
 
               <Swiper
                 aria-label="Average ratings by category"
-                slidesPerView={3.15}
-                spaceBetween={8}
-                breakpoints={{ 640: { slidesPerView: 5.2 }, 1024: { slidesPerView: 7 } }}
+                slidesPerView="auto"
+                spaceBetween={12}
                 freeMode={true}
                 modules={[FreeMode]}
-                className="mb-6 -mx-4 px-4 sm:mx-0 sm:px-0"
+                className="rating-categories-carousel mb-6 -mx-4 px-4 sm:mx-0 sm:px-0"
               >
                 {[
                   ['⏱️', 'Punctual & on time', ratings?.punctuality],
@@ -2637,7 +2646,27 @@ export default function HelperPage() {
                   ['⭐', 'Highly recommended', ratings?.recommendation]
                 ].map(([emoji, label, rawScore]) => {
                   const score = Number(rawScore) || 0;
-                  return <SwiperSlide key={label} className="h-auto"><div title={label} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-2 text-center dark:border-gray-700 dark:bg-gray-900"><span aria-hidden="true" className="text-lg">{emoji}</span><span className="text-[10px] font-bold tabular-nums text-slate-800 dark:text-gray-100">{score ? `${score.toFixed(1)}/5` : '—/5'}</span><span className="sr-only">{label}</span></div></SwiperSlide>;
+                  return (
+                    <SwiperSlide key={label} className="!w-[130px] sm:!w-[145px]">
+                      <div
+                        title={label}
+                        className="flex min-h-[96px] h-full flex-col justify-between rounded-2xl border-0 bg-gray-50/90 p-3.5 transition-colors hover:bg-gray-100/90 dark:bg-gray-800/50 dark:hover:bg-gray-800/80"
+                      >
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span aria-hidden="true" className="select-none text-2xl">{emoji}</span>
+                          <span className="text-base font-bold tabular-nums text-gray-900 dark:text-white">
+                            {score > 0 ? score.toFixed(1) : '—'}
+                          </span>
+                        </div>
+                        <div>
+                          <p className="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">{label}</p>
+                          <p className="mt-0.5 truncate text-[10px] text-gray-400 dark:text-gray-500">
+                            {score > 0 ? 'Based on client feedback' : 'No ratings yet'}
+                          </p>
+                        </div>
+                      </div>
+                    </SwiperSlide>
+                  );
                 })}
               </Swiper>
 

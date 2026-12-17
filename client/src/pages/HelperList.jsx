@@ -34,51 +34,24 @@ export default function HelperDetails() {
     barber: 'Barbers'
   };
 
-  // Simulate fetching helpers from API
   useEffect(() => {
     const fetchHelpers = async () => {
       try {
         setLoading(true);
-        // In a real app, this would be an API call: 
-        // const res = await fetch(`/api/helpers?type=${type}`);
-        // const data = await res.json();
-
-        // Simulated data based on type
-        const simulatedData = Array(12).fill().map((_, i) => ({
-          _id: `${type}-${i + 1}`,
-          name: `${typeLabels[type]} ${i + 1}`,
-          type,
-          rating: (Math.random() * 4 + 1).toFixed(1),
-          reviews: Math.floor(Math.random() * 100),
-          address: `Location ${i + 1}, Cape Town`,
-          regularPrice: Math.floor(Math.random() * 300) + 100,
-          description: `Professional ${typeLabels[type].toLowerCase()} with ${i + 3} years of experience`,
-          imageUrls: Array(4).fill().map((_, imgIndex) =>
-            `https://images.pexels.com/photos/3768914/pexels-photo-3768914.jpeg?auto=compress&cs=tinysrgb&w=400&h=300&fit=crop`
-          ),
-          host: `Host ${i + 1}`,
-          period: i % 2 === 0 ? 'Weekdays' : 'Flexible',
-          pets: i % 3 === 0,
-          security: i % 4 === 0,
-        }));
-
-        // Set data with delay to simulate network request
-        setTimeout(() => {
-          setHelpers(simulatedData);
-          setLoading(false);
-        }, 800);
+        const params = new URLSearchParams({ limit: '60', sort: 'createdAt', order: 'desc' });
+        if (type && Object.hasOwn(typeLabels, type)) params.set('type', type);
+        const response = await fetch(`/api/helper/get?${params.toString()}`);
+        if (!response.ok) throw new Error('Could not load local professionals.');
+        const data = await response.json();
+        setHelpers(Array.isArray(data) ? data : []);
+        setError('');
       } catch (err) {
-        setError('Failed to load helpers');
+        setError(err.message || 'Failed to load helpers');
+      } finally {
         setLoading(false);
       }
     };
-
-    if (type && Object.keys(typeLabels).includes(type)) {
-      fetchHelpers();
-    } else {
-      setError('Invalid helper type');
-      setLoading(false);
-    }
+    fetchHelpers();
   }, [type]);
 
   // Toggle favorite status
@@ -127,10 +100,10 @@ export default function HelperDetails() {
       <div className="mb-10 text-center">
         <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
           {getTypeIcon()}
-          {typeLabels[type]}
+          {typeLabels[type] || 'Local Professionals'}
         </h1>
         <p className="text-gray-600 dark:text-white max-w-2xl mx-auto">
-          Discover top-rated professionals ready to assist you with your needs
+          Browse real local profiles, services, prices, availability and verified customer reviews.
         </p>
       </div>
 
@@ -139,7 +112,7 @@ export default function HelperDetails() {
         {helpers.map((helper) => (
           <div
             key={helper._id}
-            onClick={() => navigate(`/helper/${helper._id}`)}
+            onClick={() => navigate(['beauty', 'photography', 'barber', 'tattoo', 'chef'].includes(helper.type) ? `/${helper.type}/${helper._id}` : helper.type === 'tutor' ? `/privatetutor/${helper._id}` : `/helper/${helper._id}`)}
             className="group relative aspect-square bg-white dark:bg-gray-900 rounded-[3rem] border border-gray-100 dark:border-gray-800 overflow-hidden shadow-[0_2px_15px_rgba(0,0,0,0.01)] hover:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.08)] transition-all duration-700 h-full cursor-pointer"
           >
             <div className="absolute inset-0 z-0">
@@ -149,7 +122,7 @@ export default function HelperDetails() {
                 autoplay={{ delay: 5000, disableOnInteraction: false }}
                 className="w-full h-full"
               >
-                {helper.imageUrls.map((img, index) => (
+                {(Array.isArray(helper.imageUrls) ? helper.imageUrls : []).map((img, index) => (
                   <SwiperSlide key={index}>
                     <ImageWithFallback
                       src={img}
@@ -186,7 +159,9 @@ export default function HelperDetails() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 mb-1 text-white">
                     <Star className="w-3.5 h-3.5 text-rose-400 fill-rose-400" />
-                    <span className="text-xs font-black">{helper.rating}</span>
+                    {Number(helper.comments?.length) > 0 && Number(helper.rating) > 0
+                      ? <span className="text-xs font-black">{Number(helper.rating).toFixed(1)} ({helper.comments.length})</span>
+                      : <span className="text-[10px] font-bold">New · no reviews</span>}
                   </div>
                   <h3 className="text-base font-black text-white leading-tight truncate mb-0.5">
                     {helper.name}
@@ -198,7 +173,7 @@ export default function HelperDetails() {
                 </div>
                 <div className="text-right">
                   <div className="text-xl font-black text-white tracking-tighter leading-none mb-1">
-                    R{helper.regularPrice}
+                    From R{Number(helper.regularPrice || 0).toLocaleString('en-ZA')}{helper.type === 'tutor' ? ' / hour' : helper.type === 'chef' ? ' / guest' : ' / service'}
                   </div>
                   <div className="text-[8px] font-black text-white/50 uppercase tracking-[0.2em] leading-none text-nowrap">Perspective</div>
                 </div>

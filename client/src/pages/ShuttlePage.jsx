@@ -798,6 +798,7 @@ const ShuttlePage = () => {
       if (effectiveOrigin.trim()) params.originCity = effectiveOrigin.trim();
       if (effectiveDest.trim()) params.destinationCity = effectiveDest.trim();
       if (effectiveSearch.trim()) params.searchTerm = effectiveSearch.trim();
+      if (searchParams.get('quickTrip') === 'true') params.isQuickTrip = true;
 
       const res = await axios.get(resolveApiUrl('/api/shuttles/get'), { params });
       if (!res.data?.success) throw new Error(res.data?.message || 'Could not load shuttle listings.');
@@ -1181,7 +1182,7 @@ const ShuttlePage = () => {
                   const fare = Number(firstStopFare || shuttle.pricePerSeat || 0);
                   return <button key={shuttle._id} type="button" onClick={() => handleSelectShuttle(shuttle)} className="w-[min(78vw,18rem)] shrink-0 snap-start rounded-xl border border-slate-200 bg-white p-3 text-left transition hover:border-teal-500 hover:bg-teal-50/50 dark:border-gray-700 dark:bg-gray-950 dark:hover:bg-gray-800">
                     <span className="block truncate text-sm font-black text-slate-900 dark:text-white">{shuttle.originCity || 'Pickup'} <span className="text-teal-600">→</span> {shuttle.destinationCity || 'Destination'}</span>
-                    <span className="mt-1 block text-[11px] text-slate-600 dark:text-gray-300">{departure} · {shuttle.departureTime || 'Time to be confirmed'}</span>
+                    <span className="mt-1 block text-[11px] text-slate-600 dark:text-gray-300">{departure} · {shuttle.departureTime || 'Time to be confirmed'}{shuttle.isQuickTrip ? ' · ⚡ Quick trip' : ''}</span>
                     <span className="mt-1.5 flex items-center justify-between gap-2 text-xs"><strong className="text-teal-700 dark:text-teal-300">{fare > 0 ? `R${fare.toFixed(2)} / seat` : 'Fare in trip details'}</strong><span className="text-slate-500">{Number(shuttle.availableSeats) > 0 ? `${shuttle.availableSeats} seats left` : 'Check availability'}</span></span>
                   </button>;
                 })}

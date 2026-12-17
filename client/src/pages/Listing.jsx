@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Swiper, SwiperSlide } from "swiper/react";
@@ -13,7 +13,7 @@ import Calendar from "react-calendar";
 import CommentsSidePanel from '../components/CommentsSidePanel';
 import ImageWithFallback from '../components/ImageWithFallback';
 import OperatingSchedule from '../components/OperatingSchedule';
-import GoogleMapComponent from '../components/GoogleMapComponent';
+import MapView from '../components/MapView';
 import { useWishlist } from '../hooks/useWishlist';
 import { pushPhoneNotification } from '../components/PhoneNotificationManager';
 import BookingProgress from '../components/BookingProgress';
@@ -752,13 +752,12 @@ export default function Listing() {
   const [roomsDrawerOpen, setRoomsDrawerOpen] = useState(false);
 
   // State declarations
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-  const [isScrolled, setIsScrolled] = useState(false);
   const [isContacting, setIsContacting] = useState(false);
   const [guestName, setGuestName] = useState('');
   const [guestContact, setGuestContact] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
   const [listing, setListing] = useState(null);
+  const listingMapItems = useMemo(() => listing ? [{ ...listing, name: listing.name || listing.title }] : [], [listing]);
   const [failedHostAvatar, setFailedHostAvatar] = useState('');
   const [thumbsSwiper, setThumbsSwiper] = useState(null);
   const [similarListings, setSimilarListings] = useState([]);
@@ -1165,22 +1164,6 @@ export default function Listing() {
 
   // Effects
   useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 50);
-    };
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  useEffect(() => {
     if (showFloatGallery || showFullGallery) {
       document.body.style.overflow = 'hidden';
     } else {
@@ -1220,15 +1203,16 @@ export default function Listing() {
       }
 
       try {
-        setUiState({ loading: true, error: false, submitting: false, showAllReviews: false, newReviewsAvailable: false });
+        setUiState({ loading: true, error: false, errorMessage: '', submitting: false, showAllReviews: false, newReviewsAvailable: false });
 
-        const response = await fetch(`/api/listing/get/${listingId}`, {
+        const response = await authenticatedFetch(`/api/listing/get/${listingId}`, {
           headers: { 'Content-Type': 'application/json' }
         });
 
-        if (!response.ok) throw new Error('Failed to fetch');
-
-        const listingData = await response.json();
+        const listingData = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(listingData?.message || `Could not load listing (${response.status})`);
+        }
 
         if (!listingData._id || !listingData.name) {
           throw new Error('Invalid listing data');
@@ -1239,10 +1223,15 @@ export default function Listing() {
           : [];
 
         setListing(listingData);
-        setUiState(prev => ({ ...prev, loading: false, error: false }));
+        setUiState(prev => ({ ...prev, loading: false, error: false, errorMessage: '' }));
       } catch (err) {
         console.error("Fetch error:", err);
-        setUiState(prev => ({ ...prev, loading: false, error: true }));
+        setUiState(prev => ({
+          ...prev,
+          loading: false,
+          error: true,
+          errorMessage: err?.message || 'Unable to load this listing right now.',
+        }));
       }
     };
 
@@ -1357,12 +1346,20 @@ export default function Listing() {
 
   if (uiState.error || !listing) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Listing not found</h2>
-          <button onClick={() => navigate('/listing-home-page')} className="mt-4 px-6 py-2 bg-rose-500 text-white rounded-lg">
-            Browse Listings
-          </button>
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Listing unavailable</h2>
+          {uiState.errorMessage && (
+            <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">{uiState.errorMessage}</p>
+          )}
+          <div className="mt-5 flex items-center justify-center gap-3">
+            <button onClick={() => window.location.reload()} className="px-5 py-2.5 border border-gray-300 dark:border-gray-700 text-gray-800 dark:text-gray-200 rounded-lg font-semibold">
+              Retry
+            </button>
+            <button onClick={() => navigate('/listing-home-page')} className="px-5 py-2.5 bg-rose-500 text-white rounded-lg font-semibold">
+              Browse Listings
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1439,42 +1436,55 @@ export default function Listing() {
           </button>
         </div>
       )}
-      {/* Navigation Header - Transparent on top of image */}
-      <nav className={`app-safe-top fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${isScrolled ? 'bg-white/95 dark:bg-gray-900/95 backdrop-blur-md shadow-sm border-b border-slate-200/50 dark:border-gray-800' : 'bg-transparent'}`}>
-        <div className="max-w-7xl mx-auto px-4 md:px-8">
-          <div className="flex items-center justify-between h-16 md:h-20">
-            <button 
-              onClick={() => navigate(-1)} 
-              aria-label="Go back"
-              className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
-            >
-              <ArrowLeftIcon className="w-6 h-6" />
-            </button>
-
-            <div className="flex items-center gap-2.5">
-              <button 
-                onClick={handleShare} 
-                aria-label="Share listing"
-                className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
-              >
-                <ShareIcon className="w-6 h-6" />
-              </button>
-              <button 
-                onClick={toggleFavorite} 
-                aria-label={isFavorite ? "Remove from wishlist" : "Add to wishlist"}
-                className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all duration-300 ${isScrolled ? 'border-slate-200 bg-white dark:bg-gray-800 text-slate-900 dark:text-white shadow-sm' : 'border-white/50 bg-black/30 text-white shadow-lg backdrop-blur-md hover:bg-black/50'}`}
-              >
-                {isFavorite ? <HeartIconSolid className="w-6 h-6 text-rose-500" /> : <HeartIcon className={`w-6 h-6 ${isScrolled ? 'text-slate-900 dark:text-white' : 'text-white'}`} />}
-              </button>
-            </div>
-          </div>
+      {/* Clean listing header, with title and actions before the photo collage. */}
+      <nav className="app-safe-top sticky top-0 z-50 hidden border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur-md dark:border-gray-800 dark:bg-gray-950/95 md:block">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 md:h-16 md:px-8">
+          <button onClick={() => navigate(-1)} aria-label="Go back" className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-800 transition hover:bg-slate-50 dark:border-gray-700 dark:text-white dark:hover:bg-gray-800">
+            <ArrowLeftIcon className="h-5 w-5" />
+          </button>
+          <span className="text-lg font-black tracking-tight text-slate-900 dark:text-white">loop<span className="text-rose-500">Out</span></span>
+          <span className="w-10" aria-hidden="true" />
         </div>
       </nav>
 
-      {/* Hero Image Gallery - Full Width covering left, right, and top (Helper & Services standard) */}
-      <div className="relative h-[45svh] sm:h-[45svh] md:h-[440px] lg:h-[520px] w-full bg-slate-100 overflow-hidden">
+      <section className="mx-auto hidden max-w-6xl items-start justify-between gap-4 px-4 pb-4 pt-5 md:flex md:px-8 md:pb-5 md:pt-7" aria-labelledby="listing-title">
+        <div className="min-w-0">
+          <h1 id="listing-title" className="break-words text-xl font-semibold leading-tight tracking-tight text-slate-950 dark:text-white sm:text-2xl">{formatListingTitle(listing.name)}</h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+            {pricePeriod === 'night' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per night` : 'Per night') :
+             pricePeriod === 'day' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per day` : 'Per day') :
+             pricePeriod === 'hour' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per hour` : 'Per hour') :
+             `${listingType.label}${listing.kind ? ` · ${listing.kind.replace(/_/g, ' ')}` : ''} · Per month`}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={handleShare} className="inline-flex h-10 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-slate-800 underline underline-offset-2 transition hover:bg-slate-100 dark:text-white dark:hover:bg-gray-800" aria-label="Share listing">
+            <ShareIcon className="h-4 w-4" /><span className="hidden sm:inline">Share</span>
+          </button>
+          <button type="button" onClick={toggleFavorite} className="inline-flex h-10 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-slate-800 underline underline-offset-2 transition hover:bg-slate-100 dark:text-white dark:hover:bg-gray-800" aria-label={isFavorite ? 'Remove from wishlist' : 'Add to wishlist'}>
+            {isFavorite ? <HeartIconSolid className="h-5 w-5 text-rose-500" /> : <HeartIcon className="h-5 w-5" />}<span className="hidden sm:inline">Save</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Rounded five-photo collage, following the reference listing layout. */}
+      <div id="listing-photos" className="relative mx-auto h-[39svh] min-h-[300px] max-h-[520px] w-full max-w-6xl overflow-hidden bg-slate-100 dark:bg-gray-900 md:h-[420px] md:px-0 md:rounded-2xl">
+        <div className="pointer-events-none absolute left-4 right-4 top-[max(12px,env(safe-area-inset-top))] z-30 flex items-center justify-between md:hidden">
+          <button type="button" onClick={() => navigate(-1)} aria-label="Go back" className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-900 shadow-md backdrop-blur-sm transition hover:bg-white">
+            <ArrowLeftIcon className="h-5 w-5" />
+          </button>
+          <div className="pointer-events-auto flex items-center gap-3">
+            <button type="button" onClick={handleShare} aria-label="Share listing" className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-900 shadow-md backdrop-blur-sm transition hover:bg-white">
+              <ShareIcon className="h-5 w-5" />
+            </button>
+            <button type="button" onClick={toggleFavorite} aria-label={isFavorite ? 'Remove from wishlist' : 'Add to wishlist'} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-900 shadow-md backdrop-blur-sm transition hover:bg-white">
+              {isFavorite ? <HeartIconSolid className="h-5 w-5 text-rose-500" /> : <HeartIcon className="h-5 w-5" />}
+            </button>
+          </div>
+        </div>
+        <div className="h-full w-full md:p-0">
         {!hasListingImages ? (
-          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950 px-6 text-center text-white">
+          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950 px-6 text-center text-white md:rounded-2xl">
             <PhotoIcon className="h-12 w-12 text-white/50" aria-hidden="true" />
             <p className="mt-3 text-base font-semibold">Photos coming soon</p>
             <p className="mt-1 text-sm text-white/65">The host has not added photos for this listing yet.</p>
@@ -1482,10 +1492,11 @@ export default function Listing() {
         ) : (
           <>
             {/* Mobile Swiper (hidden on md and up) */}
-            <div className="block md:hidden h-full w-full">
+            <div className="block h-full w-full md:hidden">
               <Swiper
                 modules={[Pagination]}
                 pagination={{ clickable: true, bulletActiveClass: 'swiper-pagination-bullet-active !bg-rose-500' }}
+                onSlideChange={(swiper) => setGalleryIndex(swiper.activeIndex)}
                 className="h-full w-full"
               >
                 {listing.imageUrls.map((url, index) => (
@@ -1499,7 +1510,8 @@ export default function Listing() {
                         imageUrls={listing.imageUrls}
                         alt={`${listing.name} ${index + 1}`}
                         type="property"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full"
+                        imageClassName="object-cover object-center"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent pointer-events-none" />
                     </div>
@@ -1509,10 +1521,10 @@ export default function Listing() {
             </div>
 
             {/* Desktop Grid (hidden on mobile) */}
-            <div className="hidden h-full w-full grid-cols-4 grid-rows-2 gap-1.5 md:grid">
+            <div className="hidden h-full w-full grid-cols-4 grid-rows-2 gap-2 md:grid">
               {/* Main Image - Takes left half (2 cols, 2 rows) */}
               <div
-                className="col-span-2 row-span-2 relative overflow-hidden cursor-pointer group"
+                className="group relative col-span-2 row-span-2 cursor-pointer overflow-hidden"
                 onClick={() => setShowFloatGallery(true)}
               >
                 <ImageWithFallback
@@ -1529,7 +1541,7 @@ export default function Listing() {
               {listing.imageUrls.slice(1, 5).map((url, index) => (
                 <div
                   key={index}
-                  className="relative overflow-hidden cursor-pointer group"
+                  className="group relative cursor-pointer overflow-hidden"
                   onClick={() => setShowFloatGallery(true)}
                 >
                   <ImageWithFallback
@@ -1547,18 +1559,35 @@ export default function Listing() {
               ))}
             </div>
 
-            {/* Photo count button - Clean number without background, no word "photos" */}
+            {/* Photo counter on mobile; photo-tour action on desktop. */}
             <button
               type="button"
               onClick={() => setShowFloatGallery(true)}
               aria-label={`Open photo gallery with ${listing.imageUrls.length} photos`}
-              className="absolute bottom-6 right-5 sm:bottom-8 sm:right-8 z-20 font-bold text-white text-lg sm:text-2xl tracking-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] hover:scale-110 active:scale-95 transition-all duration-200 cursor-pointer focus:outline-none"
+              className="absolute bottom-4 right-4 z-20 rounded-full bg-black/65 px-3 py-1.5 text-xs font-semibold text-white shadow-sm backdrop-blur-sm transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 md:bottom-4 md:right-4 md:rounded-lg md:border md:border-white/70 md:bg-white/95 md:px-3 md:py-2 md:text-slate-900 md:shadow-sm md:hover:bg-white"
             >
-              {listing.imageUrls.length}
+              <span className="md:hidden">{Math.min(galleryIndex + 1, listing.imageUrls.length)} / {listing.imageUrls.length}</span>
+              <span className="hidden md:inline">View all {listing.imageUrls.length} photos</span>
             </button>
           </>
         )}
+        </div>
       </div>
+
+      <nav aria-label="Listing sections" className="sticky top-14 z-40 hidden border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-gray-800 dark:bg-gray-950/95 md:top-16 md:block">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 md:px-8">
+          <div className="flex min-w-0 items-center gap-6 overflow-x-auto py-3 text-sm font-semibold text-slate-600 dark:text-slate-300">
+            <a href="#listing-photos" className="shrink-0 border-b-2 border-transparent py-1 hover:border-slate-900 hover:text-slate-950 dark:hover:border-white dark:hover:text-white">Photos</a>
+            <a href="#listing-amenities" className="shrink-0 border-b-2 border-transparent py-1 hover:border-slate-900 hover:text-slate-950 dark:hover:border-white dark:hover:text-white">Amenities</a>
+            <a href="#listing-reviews" className="shrink-0 border-b-2 border-transparent py-1 hover:border-slate-900 hover:text-slate-950 dark:hover:border-white dark:hover:text-white">Reviews</a>
+            <a href="#listing-location" className="shrink-0 border-b-2 border-transparent py-1 hover:border-slate-900 hover:text-slate-950 dark:hover:border-white dark:hover:text-white">Location</a>
+          </div>
+          <div className="hidden shrink-0 items-center gap-3 md:flex">
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">R{displayedPrice.toLocaleString('en-ZA')} <span className="font-normal text-slate-500">/{pricePeriod}</span></span>
+            <button type="button" onClick={() => setShowBookingModal(true)} className="rounded-lg bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-600">{isSaleOrRent ? 'Contact host' : 'Reserve'}</button>
+          </div>
+        </div>
+      </nav>
 
       {/* Airbnb Style Float-In Gallery Page */}
       <AnimatePresence>
@@ -1594,23 +1623,28 @@ export default function Listing() {
       )}
 
       {/* Main Content - Overlapping sheet matching Helper and Services standard */}
-      <ListingDetailShell>
-        <section className="mx-auto mb-8 max-w-4xl border-b border-slate-200 dark:border-gray-800 px-1 pb-7 text-center" aria-labelledby="listing-title">
-          <h1 id="listing-title" className="text-3xl font-black leading-tight tracking-tight text-slate-950 dark:text-white sm:text-4xl lg:text-5xl">{formatListingTitle(listing.name)}</h1>
-          <p className="mt-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 sm:text-base">
-            {pricePeriod === 'night' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per night` : 'Per night') :
-             pricePeriod === 'day' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per day` : 'Per day') :
-             pricePeriod === 'hour' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per hour` : 'Per hour') :
-             `${listingType.label}${listing.kind ? ` · ${listing.kind.replace(/_/g, ' ')}` : ''} · Per month`}
-          </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 text-sm sm:text-base text-slate-700 dark:text-slate-300">
+      <ListingDetailShell mobileFlush className="relative z-20 !mt-[-28px] !min-h-0 !max-w-6xl !rounded-t-[2rem] !shadow-none !px-4 sm:!px-8 lg:!px-10 md:!mt-0 md:!rounded-none">
+        <section className="mb-6 border-b border-slate-200 px-0 pb-5 pt-6 dark:border-gray-800 md:pt-5" aria-label="Listing summary">
+          <div className="mb-5 text-center md:hidden">
+            <h1 className="text-xl font-semibold leading-tight tracking-tight text-slate-950 dark:text-white">{formatListingTitle(listing.name)}</h1>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+              {pricePeriod === 'night' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per night` : 'Per night') :
+               pricePeriod === 'day' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per day` : 'Per day') :
+               pricePeriod === 'hour' ? (listing.kind ? `${listing.kind.replace(/_/g, ' ')} · Per hour` : 'Per hour') :
+               `${listingType.label}${listing.kind ? ` · ${listing.kind.replace(/_/g, ' ')}` : ''} · Per month`}
+            </p>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              {[listing.bedrooms ? `${listing.bedrooms} bedrooms` : null, listing.bathrooms ? `${listing.bathrooms} bathrooms` : null].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-slate-700 dark:text-slate-300">
             <span className="inline-flex items-center gap-1.5">
               <StarIconSolid className="h-5 w-5 text-amber-400" />
               {hasReviews ? <><strong className="font-semibold text-slate-900 dark:text-white">{Number(ratings.overall).toFixed(1)}</strong><span className="underline">{commentCount} {commentCount === 1 ? 'review' : 'reviews'}</span></> : <span>New · {commentCount} reviews</span>}
             </span>
             <span className="inline-flex items-center gap-1.5"><TicketIcon className="h-5 w-5 text-slate-500 dark:text-slate-400" /><strong className="font-medium text-slate-900 dark:text-white">{bookingSummary.count}</strong> {bookingSummary.count === 1 ? 'booking' : 'bookings'}</span>
             {cancellationSummary && <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400"><CheckCircleIcon className="h-5 w-5" />{cancellationSummary}</span>}
-            {listing.address && <span className="inline-flex items-center gap-1.5"><MapPinIcon className="h-5 w-5 shrink-0 text-slate-500 dark:text-slate-400" /><span>{listing.address}</span></span>}
+            {listing.address && <span className="inline-flex min-w-0 items-center gap-1.5"><MapPinIcon className="h-5 w-5 shrink-0 text-slate-500 dark:text-slate-400" /><span className="break-words">{listing.address}</span></span>}
           </div>
         </section>
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-12">
@@ -1839,7 +1873,7 @@ export default function Listing() {
 
             {/* Amenities */}
             {activeAmenities.length > 0 && (
-              <div className="py-6 border-b border-gray-200 dark:border-gray-800">
+              <div id="listing-amenities" className="scroll-mt-32 py-6 border-b border-gray-200 dark:border-gray-800">
                 <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white mb-4">What this place offers</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {activeAmenities.slice(0, 10).map((amenity, index) => {
@@ -2063,7 +2097,7 @@ export default function Listing() {
             )}
 
             {/* Reviews */}
-            <div className="pb-6 border-b border-gray-200 dark:border-gray-800">
+            <div id="listing-reviews" className="scroll-mt-32 pb-6 border-b border-gray-200 dark:border-gray-800">
               <div className="flex items-center gap-2 mb-8">
                 {hasReviews ? <>
                   <StarIconSolid className="text-[#FFB400] text-2xl drop-shadow-sm w-7 h-7" />
@@ -2180,15 +2214,20 @@ export default function Listing() {
             </div>
 
             {/* Location */}
-            <div className="py-6 border-t border-gray-200 dark:border-gray-800">
+            <div id="listing-location" className="scroll-mt-32 py-6 border-t border-gray-200 dark:border-gray-800">
               <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white mb-4">Where you&apos;ll be</h2>
               <p className="text-gray-700 dark:text-gray-300 mb-4 text-sm sm:text-base">{listing.address}</p>
               <div className="relative h-[320px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 sm:h-[360px]">
-                <GoogleMapComponent 
-                  latitude={listing.latitude} 
-                  longitude={listing.longitude} 
-                  address={listing.address} 
-                  title={listing.name} 
+                <MapView
+                  items={listingMapItems}
+                  searchType="all"
+                  location="South Africa"
+                  center={listing.latitude !== null && listing.latitude !== undefined && listing.latitude !== ''
+                    && listing.longitude !== null && listing.longitude !== undefined && listing.longitude !== ''
+                    && Number.isFinite(Number(listing.latitude)) && Number.isFinite(Number(listing.longitude))
+                    ? { lat: Number(listing.latitude), lng: Number(listing.longitude) }
+                    : undefined}
+                  onItemClick={() => {}}
                 />
               </div>
 

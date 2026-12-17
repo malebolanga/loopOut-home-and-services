@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken';
 import Listing from '../models/listing.model.js';
 import Booking from '../models/Booking.js';
 import User from '../models/user.model.js';
@@ -316,6 +317,20 @@ export const updateListing = async (req, res, next) => {
 };
 
 // Get Listing
+const getOptionalViewerId = (req) => {
+  try {
+    const authHeader = req.headers?.authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const token = bearer || req.cookies?.access_token;
+    if (!token || !process.env.JWT_SECRET) return null;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    return decoded?.id || decoded?._id || null;
+  } catch {
+    return null;
+  }
+};
+
+// Get Single Listing
 export const getListing = async (req, res, next) => {
   try {
     const listing = await Listing.findById(req.params.id).populate('userRef');
@@ -328,7 +343,18 @@ export const getListing = async (req, res, next) => {
     if (isPropertyListing) {
       const hostId = listing.userRef?._id || listing.userRef;
       const host = hostId ? await User.findById(hostId).select('kycStatus') : null;
-      if (host?.kycStatus !== 'verified') return next(errorHandler(404, 'This property listing is unavailable while the host identity review is incomplete.'));
+      if (host?.kycStatus !== 'verified') {
+        const viewerId = getOptionalViewerId(req);
+        const isOwner = viewerId && hostId && String(viewerId) === String(hostId);
+        let isAdmin = false;
+        if (!isOwner && viewerId) {
+          const viewer = await User.findById(viewerId).select('isAdmin role');
+          isAdmin = Boolean(viewer?.isAdmin || viewer?.role === 'admin');
+        }
+        if (!isOwner && !isAdmin) {
+          return next(errorHandler(404, 'This property listing is unavailable while the host identity review is incomplete.'));
+        }
+      }
     }
     
     // Check if the user is the owner (if authenticated)

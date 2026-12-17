@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { requestCancellationReason } from '../utils/requestCancellationReason';
+import { getPropertyRatePeriod, isDirectPayAccommodation } from '../utils/listingDisplay';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   FaCalendarCheck, 
@@ -105,7 +106,7 @@ const ScheduleCalendar = ({ bookings }) => {
   );
 };
 
-const BookingStatus = ({ status }) => {
+const BookingStatus = ({ status, booking }) => {
   const configs = {
     pending: { color: 'text-amber-500', bg: 'bg-amber-50', label: 'Finding a Pro', progress: 25 },
     confirmed: { color: 'text-emerald-500', bg: 'bg-emerald-50', label: 'Confirmed', progress: 50 },
@@ -119,13 +120,21 @@ const BookingStatus = ({ status }) => {
     declined: { color: 'text-red-500', bg: 'bg-red-50', label: 'Declined', progress: 0 }
   };
 
+  const isStay = booking?.isStay;
+  const isMonthlyRental = booking?.isMonthlyRental;
+  const stateLabel = status === 'pending' && isMonthlyRental ? 'Rental Inquiry · Awaiting Host'
+    : status === 'pending' && isStay ? 'Stay Request · Awaiting Host'
+      : status === 'pending' && booking?.type !== 'listing' ? 'Awaiting Provider Response'
+      : ['confirmed', 'approved'].includes(status) && isMonthlyRental ? 'Host Accepted · Finalize Lease'
+        : ['confirmed', 'approved'].includes(status) && isStay ? 'Stay Confirmed'
+          : (configs[status] || configs.pending).label;
   const config = configs[status] || configs.pending;
 
   return (
     <div className="flex flex-col gap-2">
       <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold ${config.bg} ${config.color}`}>
         <div className={`w-2 h-2 rounded-full ${config.color.replace('text', 'bg')} animate-pulse`} />
-        {config.label}
+        {stateLabel}
       </div>
       <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
         <motion.div 
@@ -156,7 +165,7 @@ const BookingCard = ({ booking, onCancel, onCloseWork, onRate }) => {
             <h4 className="font-bold text-gray-900 text-lg leading-none mb-1 truncate">{booking.title}</h4>
             <div className="flex items-center gap-2 text-gray-500 text-sm whitespace-nowrap">
               <FaCalendarCheck className="text-xs flex-shrink-0" />
-              <span className="truncate">{booking.date} • {booking.time}</span>
+              <span className="truncate">{booking.date}{booking.time ? ` • ${booking.time}` : ''}</span>
             </div>
           </div>
         </div>
@@ -197,7 +206,7 @@ const BookingCard = ({ booking, onCancel, onCloseWork, onRate }) => {
       )}
 
       <div className="space-y-4">
-        <BookingStatus status={booking.status} />
+        <BookingStatus status={booking.status} booking={booking} />
 
         {/* Work Completed Action Prompt */}
         {booking.status === 'work_completed' && (
@@ -296,17 +305,29 @@ const MyBookingsConsumer = ({ isOpen, onClose }) => {
             .filter(b => {
               const bookingDate = new Date(b.startDate);
               bookingDate.setHours(0, 0, 0, 0);
-              const isPast = bookingDate < now;
+              const ratePeriod = b.listing ? getPropertyRatePeriod(b.listing) : '';
+              const isStay = Boolean(b.listing && isDirectPayAccommodation(b.listing) && ['day', 'night', 'month'].includes(ratePeriod));
+              const stayEnd = new Date(b.endDate || b.startDate);
+              stayEnd.setHours(0, 0, 0, 0);
+              const isPast = isStay ? stayEnd < now : bookingDate < now;
               const isEnded = ['cancelled', 'completed', 'declined'].includes(b.status);
               return !isPast && !isEnded;
             })
-            .map(b => ({
+            .map(b => {
+              const ratePeriod = b.listing ? getPropertyRatePeriod(b.listing) : '';
+              const isStay = Boolean(b.listing && isDirectPayAccommodation(b.listing) && ['day', 'night', 'month'].includes(ratePeriod));
+              const isMonthlyRental = isStay && ratePeriod === 'month';
+              const startLabel = new Date(b.moveInDate || b.startDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+              const endLabel = new Date(b.endDate || b.startDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+              return ({
               id: b._id,
               rawDate: b.startDate,
+              isStay,
+              isMonthlyRental,
               title: b.listing?.name || b.helper?.name || b.service?.name || 'Service Request',
               status: b.status || 'pending',
-              date: new Date(b.startDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' }),
-              time: new Date(b.startDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              date: isMonthlyRental ? `Move-in ${startLabel}${b.leaseDuration ? ` · ${b.leaseDuration}` : ''}` : isStay ? `${startLabel} – ${endLabel}` : new Date(b.startDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' }),
+              time: isStay ? '' : new Date(b.startDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
               proName: b.listing ? (b.listing.userRef?.username || 'Host') : (b.helper?.name || b.service?.name || 'Pro'),
               proAvatar: b.listing?.userRef?.avatar || b.helper?.userRef?.avatar || b.service?.userRef?.avatar || b.listing?.imageUrls?.[0] || b.helper?.imageUrls?.[0] || b.service?.imageUrls?.[0] || '',
               proWhatsapp: b.phone || 'N/A',
@@ -319,7 +340,8 @@ const MyBookingsConsumer = ({ isOpen, onClose }) => {
               helper: b.helper,
               type: b.listing ? 'listing' : (b.helper ? 'helper' : 'service'),
               itemId: b.listing?._id || b.helper?._id || b.service?._id
-            }));
+              });
+            });
           setActiveBookings(formatted.sort((a, b) => new Date(a.rawDate) - new Date(b.rawDate)));
         }
       } catch (error) {

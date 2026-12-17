@@ -20,6 +20,7 @@ import { authenticatedFetch } from '../utils/authenticatedFetch';
 import { getBookingOutcomeSummary, SUPPORT_ROUTES } from '../utils/bookingOutcome';
 import RatingModal from '../components/RatingModal';
 import BookingLiveLocation from '../components/BookingLiveLocation';
+import { getPropertyRatePeriod, isDirectPayAccommodation } from '../utils/listingDisplay';
 
 export default function UpcomingBookings() {
   const navigate = useNavigate();
@@ -71,13 +72,23 @@ export default function UpcomingBookings() {
           .map((b) => {
             const due = new Date(b.startDate || b.date || b.createdAt);
             const dayKey = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-            const diffDays = Math.round((dayKey(due) - dayKey(now)) / 86400000);
+            const type = b.listing ? 'listing' : b.helper ? 'helper' : b.event ? 'event' : 'service';
+            const targetItem = b.listing || b.helper || b.service || b.event || {};
+            const ratePeriod = type === 'listing' ? getPropertyRatePeriod(targetItem) : '';
+            const isStay = type === 'listing' && isDirectPayAccommodation(targetItem) && ['day', 'night', 'month'].includes(ratePeriod);
+            const isMonthlyRental = isStay && ratePeriod === 'month';
+            const effectiveDue = isStay && due < now ? now : due;
+            const diffDays = Math.round((dayKey(effectiveDue) - dayKey(now)) / 86400000);
             const isToday = diffDays === 0;
             const isTomorrow = diffDays === 1;
             const urgency = isToday ? 'today' : isTomorrow ? 'tomorrow' : diffDays <= 3 ? 'soon' : 'upcoming';
 
-            const type = b.listing ? 'listing' : b.helper ? 'helper' : b.event ? 'event' : 'service';
-            const targetItem = b.listing || b.helper || b.service || b.event || {};
+            const checkout = new Date(b.endDate || b.startDate || b.date || b.createdAt);
+            const dateLabel = isStay
+              ? isMonthlyRental
+                ? `Move-in ${new Date(b.moveInDate || b.startDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}${b.leaseDuration ? ` · ${b.leaseDuration}` : ''}`
+                : `${due.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })} – ${checkout.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}`
+              : due.toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
             // Determine the correct navigation path for specialized helper types
             const SPECIALIZED_HELPER_TYPES = ['beauty', 'photography', 'barber', 'tattoo', 'chef'];
             const helperSubtype = b.helper?.type || '';
@@ -95,10 +106,18 @@ export default function UpcomingBookings() {
               image: targetItem.imageUrls?.[0] || targetItem.images?.[0] || targetItem.image || null,
               status: b.status || 'pending',
               startDate: b.startDate || b.date || b.createdAt,
-              dateStr: due.toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
-              timeStr: due.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              dateStr: dateLabel,
+              timeStr: isStay ? '' : due.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
               diffDays,
-              isUpcoming: due >= now,
+              isUpcoming: isStay ? dayKey(checkout) >= dayKey(now) : due >= now,
+              isStay,
+              isMonthlyRental,
+              endDate: b.endDate || b.startDate,
+              moveInDate: b.moveInDate || b.startDate,
+              leaseDuration: b.leaseDuration || '',
+              numberOfGuests: b.numberOfGuests || null,
+              numberOfRooms: b.numberOfRooms || null,
+              stayNights: isStay && !isMonthlyRental ? Math.max(1, Math.ceil((checkout - due) / 86400000)) : null,
               urgency,
               isToday,
               isTomorrow,
@@ -119,7 +138,7 @@ export default function UpcomingBookings() {
               cancellationReason: b.cancellationReason || '',
               dispute: b.dispute || { status: 'none' },
               refundPolicy: b.refundPolicy || 'No automatic refund. Contact the provider or LoopOut support if there is a dispute.',
-              notes: b.notes || b.specialInstructions || '',
+              notes: b.notes || b.specialInstructions || b.message || '',
               selectedPerformer: b.selectedPerformer || null,
               performerImage: b.performerImage || targetItem.performers?.find((performer) => performer.name === b.selectedPerformer)?.image || null,
               helper: b.helper || null,
@@ -568,7 +587,7 @@ export default function UpcomingBookings() {
                     </p>
 
                     <p className="text-gray-500 text-[13px] truncate leading-tight">
-                      {b.dateStr} · {b.timeStr}
+                      {b.dateStr}{b.timeStr ? ` · ${b.timeStr}` : ''}
                     </p>
 
                     <p className="text-gray-400 text-[12px] truncate leading-tight mt-0.5">
@@ -668,13 +687,15 @@ export default function UpcomingBookings() {
                       <ClockIcon className="w-5 h-5" />
                     </div>
                     <div>
-                      <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Scheduled Date &amp; Time</p>
+                      <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{selectedBooking.isMonthlyRental ? 'Rental move-in & lease' : selectedBooking.isStay ? 'Stay dates' : 'Scheduled Date &amp; Time'}</p>
                       <p className="font-bold text-gray-900 text-xs sm:text-sm">{selectedBooking.dateStr}</p>
-                      <p className="text-xs text-gray-500 font-semibold">{selectedBooking.timeStr}</p>
+                      {selectedBooking.timeStr && <p className="text-xs text-gray-500 font-semibold">{selectedBooking.timeStr}</p>}
+                      {selectedBooking.isStay && !selectedBooking.isMonthlyRental && <p className="text-xs text-gray-500 font-semibold">{selectedBooking.stayNights} night{selectedBooking.stayNights === 1 ? '' : 's'} · {selectedBooking.numberOfRooms || 1} room{selectedBooking.numberOfRooms === 1 ? '' : 's'} · {selectedBooking.numberOfGuests || 1} guest{selectedBooking.numberOfGuests === 1 ? '' : 's'}</p>}
+                      {selectedBooking.isMonthlyRental && <p className="text-xs text-gray-500 font-semibold">{selectedBooking.leaseDuration || 'Lease terms to be agreed with the host'}</p>}
                     </div>
                   </div>
                   <span className={`text-[9px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border ${statusColors[selectedBooking.status] || 'bg-slate-100'}`}>
-                    {selectedBooking.status}
+                    {selectedOutcome?.stateLabel || selectedBooking.status}
                   </span>
                 </div>
 
@@ -784,7 +805,7 @@ export default function UpcomingBookings() {
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Payment status</dt><dd className="text-right font-bold">{selectedBooking.paymentStatus}</dd></div>
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Confirmation</dt><dd className="text-right font-bold">{selectedBooking.paymentConfirmedBy}</dd></div>
                   </dl>
-                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Cancellation and refunds:</strong> Customers can cancel up to 48 hours before the scheduled start. LoopOut does not automatically hold or refund direct payments; open a dispute or contact support below if there is an issue.</p>
+                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Payment and cancellation:</strong> {selectedBooking.isMonthlyRental ? 'LoopOut does not collect rent. Withdraw an unaccepted inquiry here; after the host accepts, follow the lease and cancellation terms you agree directly with the host.' : selectedBooking.isStay ? 'LoopOut does not collect accommodation payments. Arrange payment directly with the host. You can cancel up to 48 hours before check-in; after that, contact the host and LoopOut support.' : 'LoopOut does not automatically hold or refund direct payments; open a dispute or contact support below if there is an issue.'}</p>
                   {selectedOutcome?.cancelDisabledReason && (
                     <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">{selectedOutcome.cancelDisabledReason}</p>
                   )}
@@ -891,20 +912,30 @@ export default function UpcomingBookings() {
                   </div>
                 )}
 
+                {selectedBooking.isStay && !selectedBooking.isMonthlyRental && ['confirmed', 'approved'].includes(selectedBooking.status) && new Date(selectedBooking.endDate).getTime() <= Date.now() && (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-3">
+                    <p className="text-xs font-bold text-emerald-900">Your checkout date has arrived. Confirm the stay is complete when you have checked out, then leave a review.</p>
+                    <button type="button" onClick={() => handleCloseWork(selectedBooking)} disabled={closingId === selectedBooking.id} className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-xs font-black text-white disabled:opacity-50">{closingId === selectedBooking.id ? 'Closing stay…' : 'Confirm stay complete'}</button>
+                  </div>
+                )}
+
                 {/* If already completed, give quick access to rate */}
                 {selectedBooking.status === 'completed' && (
-                  <div className="p-4 bg-amber-50/60 border border-amber-200 rounded-2xl flex items-center justify-between">
-                    <div>
-                      <p className="text-[10px] font-black text-amber-800 uppercase tracking-wider">Service Closed</p>
-                      <p className="text-xs font-bold text-amber-900">Share your rating and feedback</p>
+                  <div className="space-y-2">
+                    <div className="p-4 bg-amber-50/60 border border-amber-200 rounded-2xl flex items-center justify-between">
+                      <div>
+                        <p className="text-[10px] font-black text-amber-800 uppercase tracking-wider">Booking complete</p>
+                        <p className="text-xs font-bold text-amber-900">Share an honest rating and review</p>
+                      </div>
+                      {!selectedBooking.raw?.isReviewed && <button
+                        onClick={() => setRatingBooking(selectedBooking)}
+                        className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                      >
+                        <StarIcon className="w-3.5 h-3.5" />
+                        <span>Rate Pro</span>
+                      </button>}
                     </div>
-                    <button
-                      onClick={() => setRatingBooking(selectedBooking)}
-                      className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-                    >
-                      <StarIcon className="w-3.5 h-3.5" />
-                      <span>Rate Pro</span>
-                    </button>
+                    {selectedBooking.type === 'helper' && selectedBooking.itemRoute && <button type="button" onClick={() => { setSelectedBooking(null); navigate(selectedBooking.itemRoute); }} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-800 hover:bg-slate-50">Book this professional again</button>}
                   </div>
                 )}
 

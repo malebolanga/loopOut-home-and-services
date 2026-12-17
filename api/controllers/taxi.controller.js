@@ -235,7 +235,8 @@ export const updateTaxiDriverLocation = async (req, res, next) => {
 export const createPassengerTaxiRide = async (req, res, next) => {
   try {
     const passengerId = userId(req);
-    const { pickup, destination } = req.body || {};
+    const { pickup, destination, paymentMethod = 'cash' } = req.body || {};
+    if (!['cash', 'eft'].includes(paymentMethod)) return next(errorHandler(400, 'Choose cash or EFT as the direct payment method.'));
     if (!pickup?.address?.trim() || !destination?.address?.trim() || !validCoordinates(pickup) || !validCoordinates(destination)) {
       return next(errorHandler(400, 'Add a pickup point and destination with valid map locations.'));
     }
@@ -255,6 +256,7 @@ export const createPassengerTaxiRide = async (req, res, next) => {
       distanceKmEstimate,
       distanceSource,
       fareEstimate,
+      paymentMethod,
       pickupCode: String(randomInt(0, 1_000_000)).padStart(6, '0'),
       status: 'searching',
     });
@@ -430,6 +432,45 @@ export const cancelPassengerTaxiRide = async (req, res, next) => {
     if (!ride) return next(errorHandler(409, 'This ride can no longer be cancelled here.'));
     if (ride.driverRef) await TaxiDriverAvailability.updateOne({ driverRef: ride.driverRef, activeRideRef: ride._id }, { $set: { activeRideRef: null } });
     await sendRideUpdate(ride, 'Taxi request cancelled', 'The passenger cancelled the ride request.', [ride.driverRef, ...ride.offeredTo]);
+    res.json({ ride });
+  } catch (error) { next(error); }
+};
+
+export const confirmTaxiPayment = async (req, res, next) => {
+  try {
+    const id = userId(req);
+    const { paid } = req.body || {};
+    if (paid !== true) return next(errorHandler(400, 'Confirm only after the direct payment has been made or received.'));
+    const ride = await PassengerTaxiRide.findOne({ _id: req.params.rideId, status: 'completed', $or: [{ passengerRef: id }, { driverRef: id }] });
+    if (!ride) return next(errorHandler(404, 'Completed taxi ride not found.'));
+    const passenger = String(ride.passengerRef) === id;
+    const field = passenger ? 'passengerPaymentConfirmedAt' : 'driverPaymentConfirmedAt';
+    if (!ride[field]) {
+      ride[field] = new Date();
+      await ride.save();
+      await sendRideUpdate(ride, 'Taxi payment status updated', passenger ? 'The passenger marked the direct payment as paid.' : 'The driver marked the direct payment as received.', [passenger ? ride.driverRef : ride.passengerRef]);
+    }
+    res.json({ ride });
+  } catch (error) { next(error); }
+};
+
+export const rateTaxiRide = async (req, res, next) => {
+  try {
+    const { rating, feedback = '' } = req.body || {};
+    const score = Number(rating);
+    if (!Number.isInteger(score) || score < 1 || score > 5) return next(errorHandler(400, 'Choose a rating from 1 to 5 stars.'));
+    const ride = await PassengerTaxiRide.findOneAndUpdate(
+      { _id: req.params.rideId, passengerRef: userId(req), status: 'completed', passengerRating: null },
+      { $set: { passengerRating: score, passengerFeedback: String(feedback).trim().slice(0, 500) } },
+      { new: true }
+    );
+    if (!ride) return next(errorHandler(409, 'This ride cannot be rated again.'));
+    if (ride.vehicleRef) {
+      await Shuttle.updateOne({ _id: ride.vehicleRef }, [{ $set: {
+        driverRating: { $divide: [{ $add: [{ $multiply: [{ $ifNull: ['$driverRating', 0] }, { $ifNull: ['$driverRatingCount', 0] }] }, score] }, { $add: [{ $ifNull: ['$driverRatingCount', 0] }, 1] }] },
+        driverRatingCount: { $add: [{ $ifNull: ['$driverRatingCount', 0] }, 1] },
+      } }]);
+    }
     res.json({ ride });
   } catch (error) { next(error); }
 };

@@ -20,7 +20,7 @@ import {
   Users,
   Check
 } from 'lucide-react';
-import { useState, useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { useSelector } from "react-redux";
 import React from 'react';
 import "../styles/ListingDetails.scss";
@@ -29,15 +29,6 @@ import { useWishlist } from "../hooks/useWishlist";
 import { useSearchIntelligence } from "../hooks/useSearchIntelligence";
 import { useCompare } from "../hooks/useCompare";
 import LoopOutBanner from "./LoopOutBanner";
-
-const NEW_HELPER_THRESHOLD_DAYS = 14;
-const CLICKS_PER_STAR = 20;
-const MIN_POSITIVE_REVIEWS = 5;
-const POSITIVE_KEYWORDS = [
-  'good', 'great', 'excellent', 'perfect', 'amazing',
-  'love', 'loved', 'wonderful', 'fantastic', 'superb',
-  'outstanding', 'awesome', 'best', 'recommend', 'happy'
-];
 
 const HELPER_ICON_CONFIG = {
   tutor:        { icon: GraduationCap, bg: 'bg-blue-50',   text: 'text-blue-700',   label: 'Education' },
@@ -78,21 +69,25 @@ function HelperItem({ helper, className = "", reducedSize = false }) {
   const { isFavorite, toggleFavorite } = useWishlist(helper, 'helper');
   const { isCompared, toggleCompare } = useCompare(helper);
   const { recordView } = useSearchIntelligence();
-  const [isNewHelper, setIsNewHelper] = useState(false);
-  const [clickCount, setClickCount] = useState(0);
-  const [hasPositivePromo, setHasPositivePromo] = useState(false);
-  const [ratingData, setRatingData] = useState({ 
-    average: helper.rating || 4.8, 
-    count: helper.comments?.length || 0 
-  });
+  const ratingCount = Number(helper.ratingCount ?? helper.comments?.length ?? 0);
+  const ratingAverage = Number(helper.rating) || 0;
+  const servicePrices = useMemo(() => (Array.isArray(helper.serviceList) ? helper.serviceList.map((service) => Number(service.price)).filter((price) => Number.isFinite(price) && price >= 0) : []), [helper.serviceList]);
+  const lowestServicePrice = servicePrices.length ? Math.min(...servicePrices) : null;
+  const todayName = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date().getDay()];
+  const todaySchedule = helper.operatingHours?.[todayName];
+  const toMinutes = (value) => {
+    const [hour, minute] = String(value || '').split(':').map(Number);
+    return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : null;
+  };
+  const currentMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+  const openMinute = toMinutes(todaySchedule?.open);
+  const closeMinute = toMinutes(todaySchedule?.close);
+  const hoursToday = !todaySchedule ? 'Hours not listed'
+    : todaySchedule.closed ? 'Closed today'
+      : openMinute !== null && closeMinute !== null && currentMinutes >= openMinute && currentMinutes < closeMinute
+        ? `Open until ${todaySchedule.close}`
+        : `Hours ${todaySchedule.open}–${todaySchedule.close}`;
   const owner = typeof helper.userRef === 'object' ? helper.userRef : null;
-
-  useEffect(() => {
-    if (helper?.createdAt) {
-      const diffDays = Math.ceil(Math.abs(new Date() - new Date(helper.createdAt)) / (1000 * 60 * 60 * 24));
-      setIsNewHelper(diffDays <= NEW_HELPER_THRESHOLD_DAYS);
-    }
-  }, [helper]);
 
   const handleCardClick = () => {
     if (!helper?._id) return;
@@ -164,7 +159,7 @@ function HelperItem({ helper, className = "", reducedSize = false }) {
         <div className="flex justify-between items-start gap-2">
           <div className="flex-1 min-w-0">
             <p className={`font-semibold text-gray-900 truncate ${reducedSize ? 'text-[14px]' : 'text-[15px]'}`}>
-              {helper.address || 'Polokwane'}
+              {helper.address || helper.near || 'Location not provided'}
             </p>
             
             <p className="text-gray-500 text-[13px] truncate leading-tight mt-0.5">
@@ -174,15 +169,15 @@ function HelperItem({ helper, className = "", reducedSize = false }) {
             <p className="text-gray-500 text-[13px] truncate leading-tight">
               {helper.type ? helper.type.charAt(0).toUpperCase() + helper.type.slice(1) : 'Professional'}
             </p>
+            <p className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{hoursToday}</p>
+            {helper.providerType && <p className="mt-0.5 text-[10px] font-medium capitalize text-gray-400">{helper.providerType === 'individual' ? 'Independent professional' : 'Business / team'}</p>}
           </div>
 
           <div className="flex flex-col items-end gap-2 shrink-0">
-            <div className="flex items-center gap-1 mt-0.5">
+            {ratingCount > 0 && ratingAverage > 0 ? <div className="flex items-center gap-1 mt-0.5" aria-label={`${ratingAverage.toFixed(1)} from ${ratingCount} reviews`}>
               <StarIconSolid className="w-3.5 h-3.5 text-black" />
-              <span className={`font-medium text-gray-900 text-[14px]`}>
-                <span>{(ratingData.average || 0).toFixed(1)}</span>
-              </span>
-            </div>
+              <span className="font-medium text-gray-900 text-[13px]">{ratingAverage.toFixed(1)} <span className="text-gray-500">({ratingCount})</span></span>
+            </div> : ratingCount > 0 ? <span className="text-[10px] font-semibold text-gray-500">{ratingCount} review{ratingCount === 1 ? '' : 's'}</span> : <span className="text-[10px] font-semibold text-gray-500">New · no reviews</span>}
             {owner && owner.avatar && (
               <Link
                 to={`/user/${owner._id}`}
@@ -197,8 +192,8 @@ function HelperItem({ helper, className = "", reducedSize = false }) {
         </div>
 
         <div className="flex items-baseline gap-1 mt-1">
-          <span className="font-semibold text-gray-900 text-[15px]">R {formatPriceValue(helper.regularPrice)}</span>
-          <span className="text-gray-500 font-normal text-[14px]">/ hour</span>
+          {lowestServicePrice !== null ? <><span className="text-gray-500 text-[11px]">Services from</span><span className="font-semibold text-gray-900 text-[15px]">R {formatPriceValue(lowestServicePrice)}</span></>
+            : <><span className="text-gray-500 text-[11px]">From</span><span className="font-semibold text-gray-900 text-[15px]">R {formatPriceValue(helper.regularPrice)}</span><span className="text-gray-500 font-normal text-[12px]">{helper.type === 'tutor' ? '/ hour' : helper.type === 'chef' ? '/ guest' : '/ service'}</span></>}
         </div>
       </div>
     </div>

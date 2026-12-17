@@ -58,6 +58,7 @@ import {
 } from '../components/home/HomeSections';
 import ContinueSearchingCard from '../components/home/ContinueSearchingCard';
 import FoodCollectionReadyBanner from '../components/home/FoodCollectionReadyBanner';
+import QuickTripAnnouncement from '../components/home/QuickTripAnnouncement';
 import CaughtUpHub from '../components/home/CaughtUpHub';
 import { TOP_CATEGORIES } from '../data/categories';
 import { CORE_RECENT_SUBCATEGORIES, LAUNCH_FOCUS } from '../config/launchFocus';
@@ -3316,6 +3317,7 @@ const Home = () => {
   const [featuredProperties, setFeaturedProperties] = useState([]);
   const [featuredServices, setFeaturedServices] = useState([]);
   const [featuredHelpers, setFeaturedHelpers] = useState([]);
+  const [nearbyProfessionals, setNearbyProfessionals] = useState([]);
   const [featuredEvents, setFeaturedEvents] = useState([]);
   const [featuredSellItems, setFeaturedSellItems] = useState([]);
   const [featuredLookingFor, setFeaturedLookingFor] = useState([]);
@@ -3450,6 +3452,7 @@ const Home = () => {
   const rawPropertiesRef = useRef([]);
   const rawServicesRef = useRef([]);
   const rawHelpersRef = useRef([]);
+  const rawIndividualHelpersRef = useRef([]);
   const rawEventsRef = useRef([]);
 
   const applyLocationSorting = useCallback((searchCoords, detectedCity) => {
@@ -3512,6 +3515,19 @@ const Home = () => {
       setFeaturedHelpers([]);
     }
 
+    const professionalTypes = new Set(['barber', 'domestic', 'beauty', 'chef', 'photography']);
+    const individualHelpers = rawIndividualHelpersRef.current.filter((helper) =>
+      String(helper.providerType || '').toLowerCase() === 'individual'
+      && professionalTypes.has(String(helper.type || '').toLowerCase())
+    );
+    setNearbyProfessionals(
+      (hasPreciseLocation || detectedCity
+        ? filterByDistanceTier(individualHelpers, searchCoords, DISTANCE_TIERS.NEARBY, detectedCity)
+        : [])
+        .slice(0, 12)
+        .map((helper) => ({ ...helper, itemType: 'helper' }))
+    );
+
     const eventsData = rawEventsRef.current;
     if (eventsData && eventsData.length > 0) {
       const sorted = hasPreciseLocation
@@ -3525,7 +3541,7 @@ const Home = () => {
 
   // When geolocation finishes resolving in the background, update the sorting in memory without aborting or refetching
   useEffect(() => {
-    if (rawPropertiesRef.current.length > 0 || rawServicesRef.current.length > 0) {
+    if (rawPropertiesRef.current.length > 0 || rawServicesRef.current.length > 0 || rawHelpersRef.current.length > 0 || rawIndividualHelpersRef.current.length > 0) {
       applyLocationSorting(coords, city);
     }
   }, [coords, city, applyLocationSorting]);
@@ -3536,6 +3552,7 @@ const Home = () => {
       properties: new AbortController(),
       services: new AbortController(),
       helpers: new AbortController(),
+      individualHelpers: new AbortController(),
       events: new AbortController(),
       sell: new AbortController(),
       lookingFor: new AbortController()
@@ -3602,6 +3619,19 @@ const Home = () => {
             applyLocationSorting(searchCoords, detectedCity);
             handleFetchFailure(err);
           }).finally(() => { if (!cancelled) setLoadingHelpers(false); }),
+
+        fetch('/api/helper/get?limit=100&providerType=individual&sort=createdAt&order=desc', {
+          signal: controllers.individualHelpers.signal
+        }).then(res => res.ok ? res.json() : Promise.reject('Failed'))
+          .then(data => {
+            rawIndividualHelpersRef.current = Array.isArray(data) ? data : (data?.data || []);
+            applyLocationSorting(searchCoords, detectedCity);
+          })
+          .catch((err) => {
+            rawIndividualHelpersRef.current = [];
+            applyLocationSorting(searchCoords, detectedCity);
+            if (err?.name !== 'AbortError') console.warn('Unable to load nearby individual professionals:', err);
+          }),
 
         fetch(`/api/event/get?limit=${DATA_FETCH_LIMIT}&sort=date&order=asc`, {
           signal: controllers.events.signal
@@ -3697,41 +3727,45 @@ const Home = () => {
   }, [featuredProperties, featuredServices, featuredHelpers, featuredEvents]);
 
   return (
-    <MobileAppHomepage
-      featuredProperties={featuredProperties}
-      featuredServices={featuredServices}
-      featuredHelpers={featuredHelpers}
-      featuredEvents={featuredEvents}
-      featuredSellItems={featuredSellItems}
-      featuredLookingFor={featuredLookingFor}
-      loadingProperties={loadingProperties}
-      loadingServices={loadingServices}
-      loadingHelpers={loadingHelpers}
-      loadingEvents={loadingEvents}
-      loadingSellItems={loadingSellItems}
-      loadingLookingFor={loadingLookingFor}
-      stats={stats}
-      onItemClick={addToRecentlyViewed}
-      recentlyViewedItems={recentlyViewedItems}
-      recentlyAddedItems={recentlyAddedItems}
-      onRecentlyViewedLike={updateRecentlyViewedLike}
-      currentLocation={currentLocation}
-      navigate={navigate}
-      aiRecommendations={aiRecommendations}
-      aiInsights={aiInsights}
-      aiTrendData={null}
-      onAISuggestionClick={(suggestion) => { navigate(`/search?searchTerm=${encodeURIComponent(suggestion)}&type=all&ai=1`); }}
-      locationStatus={locationStatus}
-      requestCount={requestCount}
-      activeBookings={activeBookings}
-      geoCity={city}
-      geoLoading={geoLoading}
-      geoError={geoError}
-      onRequestLocation={requestLocation}
-      currentUser={currentUser}
-      homeLoadError={homeLoadError}
-      onRetryHomeData={retryHomepageData}
-    />
+    <>
+      <QuickTripAnnouncement />
+      <MobileAppHomepage
+        featuredProperties={featuredProperties}
+        featuredServices={featuredServices}
+        featuredHelpers={featuredHelpers}
+        nearbyProfessionals={nearbyProfessionals}
+        featuredEvents={featuredEvents}
+        featuredSellItems={featuredSellItems}
+        featuredLookingFor={featuredLookingFor}
+        loadingProperties={loadingProperties}
+        loadingServices={loadingServices}
+        loadingHelpers={loadingHelpers}
+        loadingEvents={loadingEvents}
+        loadingSellItems={loadingSellItems}
+        loadingLookingFor={loadingLookingFor}
+        stats={stats}
+        onItemClick={addToRecentlyViewed}
+        recentlyViewedItems={recentlyViewedItems}
+        recentlyAddedItems={recentlyAddedItems}
+        onRecentlyViewedLike={updateRecentlyViewedLike}
+        currentLocation={currentLocation}
+        navigate={navigate}
+        aiRecommendations={aiRecommendations}
+        aiInsights={aiInsights}
+        aiTrendData={null}
+        onAISuggestionClick={(suggestion) => { navigate(`/search?searchTerm=${encodeURIComponent(suggestion)}&type=all&ai=1`); }}
+        locationStatus={locationStatus}
+        requestCount={requestCount}
+        activeBookings={activeBookings}
+        geoCity={city}
+        geoLoading={geoLoading}
+        geoError={geoError}
+        onRequestLocation={requestLocation}
+        currentUser={currentUser}
+        homeLoadError={homeLoadError}
+        onRetryHomeData={retryHomepageData}
+      />
+    </>
   );
 };
 

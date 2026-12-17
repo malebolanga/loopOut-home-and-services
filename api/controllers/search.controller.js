@@ -4,6 +4,7 @@ import Listing from '../models/listing.model.js';
 import LookingFor from '../models/lookingFor.model.js';
 import Service from '../models/service.model.js';
 import Shop from '../models/shop.model.js';
+import User from '../models/user.model.js';
 import { getSuspendedOwnerIds } from '../utils/hideSuspendedOwnerContent.js';
 import { fuzzItemsLocation } from '../utils/locationFuzzer.js';
 
@@ -53,6 +54,7 @@ const PROPERTY_PERIOD_CATEGORIES = {
 };
 
 const PROPERTY_PRICE_PERIODS = new Set(['hour', 'day', 'night', 'month']);
+const PROPERTY_LISTING_TYPES = ['sale', 'rent', 'rent-short', 'rent-long', 'over', 'office', 'land', 'resort', 'guest_house', 'hotel', 'apartment', 'guesthouse'];
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -281,8 +283,23 @@ export const searchListings = async (req, res, next) => {
     const sourcesForRequest = selectedSources(type, subType);
     const includeFood = type === 'all' || type === 'food';
 
+    const verifiedHostIds = sourcesForRequest.some((source) => source.model === Listing)
+      ? await User.distinct('_id', { kycStatus: 'verified' })
+      : null;
+
     const sourceResults = await Promise.all(sourcesForRequest.map(async (source) => {
       const query = buildSourceQuery({ source, type, subType, searchRegex, locationRegex, minPrice, maxPrice, minRating, bedroomsMin, bathroomsMin, pricePeriod });
+      if (source.model === Listing && verifiedHostIds) {
+        query.$and = [
+          ...(query.$and || []),
+          {
+            $or: [
+              { listingType: { $ne: 'property' }, type: { $nin: PROPERTY_LISTING_TYPES } },
+              { userRef: { $in: verifiedHostIds } },
+            ],
+          },
+        ];
+      }
       const documents = await source.model.find(query)
         .select(fieldsForSource(source))
         .sort({ createdAt: -1, _id: -1 })

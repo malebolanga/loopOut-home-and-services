@@ -8,6 +8,8 @@ const bookingSchema = new mongoose.Schema({
   event: { type: mongoose.Schema.Types.ObjectId, ref: 'Event' },
   startDate: { type: Date, required: true },
   endDate: { type: Date, required: true },
+  moveInDate: { type: Date, default: null },
+  leaseDuration: { type: String, trim: true, maxlength: 50, default: '' },
   totalPrice: { type: Number, required: true },
   // Standard booking payment fields. Online payment is deliberately not assumed:
   // each booking must say how it is paid and who can confirm receipt.

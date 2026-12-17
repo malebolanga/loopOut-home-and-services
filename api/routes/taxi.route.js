@@ -4,12 +4,14 @@ import {
   confirmPassengerTaxiFare,
   createTaxiRideShareLink,
   createPassengerTaxiRide,
+  confirmTaxiPayment,
   estimatePassengerTaxiFare,
   getTaxiDispatchMetrics,
   getTaxiRideShare,
   getTaxiDriverVehicles,
   listPassengerTaxiRides,
   respondToPassengerTaxiRide,
+  rateTaxiRide,
   updatePassengerTaxiRideStatus,
   updateTaxiDriverAvailability,
   updateTaxiDriverLocation,
@@ -33,5 +35,7 @@ router.post('/:rideId/respond', respondToPassengerTaxiRide);
 router.post('/:rideId/confirm-fare', confirmPassengerTaxiFare);
 router.patch('/:rideId/status', updatePassengerTaxiRideStatus);
 router.post('/:rideId/cancel', cancelPassengerTaxiRide);
+router.post('/:rideId/payment-confirmation', confirmTaxiPayment);
+router.post('/:rideId/rating', rateTaxiRide);
 
 export default router;

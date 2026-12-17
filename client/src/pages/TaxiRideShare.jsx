@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CarFront, Clock3, MapPin, Navigation, ShieldCheck } from 'lucide-react';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
+import TaxiRideMap from '../components/TaxiRideMap';
 
 const labels = {
   searching: 'Finding a driver', accepted: 'Driver accepted', driver_arriving: 'Driver on the way',
@@ -34,6 +35,7 @@ export default function TaxiRideShare() {
       {error ? <div role="alert" className="mt-6 rounded-xl bg-rose-50 p-4 text-sm font-semibold text-rose-800 dark:bg-rose-950/30 dark:text-rose-200">{error}</div> : !ride ? <p className="mt-6 text-sm text-slate-500">Loading trip details…</p> : <>
         <div className="mt-6 flex items-center gap-2 rounded-xl bg-blue-50 p-3 text-sm font-bold text-blue-900 dark:bg-blue-950/40 dark:text-blue-100"><Clock3 className="h-4 w-4" />{labels[ride.status] || ride.status}</div>
         <div className="mt-4 space-y-3 rounded-2xl border border-slate-200 p-4 text-sm dark:border-gray-700"><p className="flex gap-2"><MapPin className="h-4 w-4 shrink-0 text-rose-600" /><span><b>Pickup:</b> {ride.pickup?.address}</span></p><p className="flex gap-2"><Navigation className="h-4 w-4 shrink-0 text-blue-600" /><span><b>Destination:</b> {ride.destination?.address}</span></p></div>
+        {ride.status !== 'completed' && ride.status !== 'cancelled' && <TaxiRideMap ride={ride} />}
         {ride.driver && <div className="mt-4 flex items-center gap-3 rounded-2xl bg-slate-50 p-4 dark:bg-gray-800">{ride.driver.avatar && <img src={ride.driver.avatar} alt="" className="h-12 w-12 rounded-full object-cover" />}<div className="min-w-0 flex-1"><p className="font-bold text-slate-950 dark:text-white">{ride.driver.name}</p><p className="text-xs text-slate-500">Verified driver</p></div><CarFront className="h-5 w-5 text-emerald-700" /><div className="text-right"><p className="text-sm font-bold text-slate-900 dark:text-white">{ride.vehicle?.color} {ride.vehicle?.type}</p><p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{ride.vehicle?.plate}</p></div></div>}
         {ride.driverLocation && <a className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white" href={`https://maps.google.com/?q=${ride.driverLocation.lat},${ride.driverLocation.lng}`} target="_blank" rel="noreferrer">View driver's live location</a>}
         {ride.fareConfirmed != null && <p className="mt-4 text-sm font-bold text-slate-800 dark:text-slate-200">Confirmed fare: R{Number(ride.fareConfirmed).toFixed(2)}</p>}

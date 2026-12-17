@@ -1,18 +1,55 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  MagnifyingGlassIcon, 
-  ChevronRightIcon, 
-  QuestionMarkCircleIcon, 
-  ShieldCheckIcon, 
-  CreditCardIcon, 
-  HandThumbUpIcon,
-  ChatBubbleLeftEllipsisIcon,
-  ArrowLeftIcon,
-  LifebuoyIcon
-} from '@heroicons/react/24/outline';
-import { Sparkles, Zap, ShieldAlert } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarCheck,
+  CarFront,
+  ChevronDown,
+  CircleHelp,
+  CreditCard,
+  LifeBuoy,
+  MapPin,
+  MessageSquareText,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
+  X
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+
+const FAQS = [
+  { category: 'Bookings', q: 'Where can I find my bookings?', a: 'Open My Bookings or Trips from your profile to review booking information and status. Check Notifications for updates.', path: '/my-bookings' },
+  { category: 'Bookings', q: 'How do I contact a service provider or host?', a: 'Open the listing and use its available contact or booking options. You can also check Messages for conversations already started.', path: '/messages' },
+  { category: 'Bookings', q: 'How do I cancel or change a booking?', a: 'Open the booking and review its cancellation terms. Contact the host or provider through the available messaging or contact option to agree on changes.' },
+  { category: 'Stays & payments', q: 'How do stay requests and confirmations work?', a: 'Send a booking request with your dates and guest details. Watch the booking status for the host’s response; a request is not confirmed until the host accepts it.' },
+  { category: 'Stays & payments', q: 'How are payments handled?', a: 'Payment arrangements can differ by listing. For direct bookings with hosts and service providers, agree on the amount, method, and due date together. LoopOut does not automatically hold or refund direct payments.' },
+  { category: 'Stays & payments', q: 'How do I avoid payment misunderstandings?', a: 'Confirm the total price, what is included, and when payment is due before a stay or service begins. Keep your LoopOut messages and proof of payment.' },
+  { category: 'Services & listings', q: 'What can I find or list on LoopOut?', a: 'Explore places to stay, local helpers and services, car wash, roadside help, shuttles, delivery help, food, events, and items for sale. Available options depend on the category.' },
+  { category: 'Services & listings', q: 'How do I offer a service on LoopOut?', a: 'Choose the relevant provider registration or listing flow, add your service details and location, then complete any required verification. Manage your profile from your account.' },
+  { category: 'Services & listings', q: 'How do I manage a listing?', a: 'Open your profile and choose Manage listings to review and update the listings you created.' },
+  { category: 'Taxi & shuttles', q: 'How do taxi requests work?', a: 'Enter your pickup and destination to see an estimated fare. A nearby driver must accept the request, and you review the driver’s final fare before the ride begins.' },
+  { category: 'Taxi & shuttles', q: 'Where can I check shuttle departure details?', a: 'Open your trip or booking to review the route, departure date, time, and boarding information shared by the driver.' },
+  { category: 'Safety & account', q: 'How do I keep my account safe?', a: 'Use a strong password, keep your contact details current, and be cautious with requests for money or sensitive information. Report suspicious listings or messages through the app.' },
+  { category: 'Safety & account', q: 'What should I do if there is a safety concern?', a: 'Use the safety options shown for that service or trip and contact local emergency services when you need urgent help. LoopOut does not dispatch emergency responders.' },
+  { category: 'Safety & account', q: 'Where can I change my profile or account details?', a: 'Open your profile to update personal information and account settings.' }
+];
+
+const TOPICS = [
+  { title: 'Bookings', description: 'Requests, confirmations, changes and messages', icon: CalendarCheck, tint: 'bg-rose-50 text-rose-600' },
+  { title: 'Stays & payments', description: 'Host replies, booking details and paying directly', icon: CreditCard, tint: 'bg-emerald-50 text-emerald-700' },
+  { title: 'Services & listings', description: 'Find local help or publish your own profile', icon: BookOpen, tint: 'bg-violet-50 text-violet-700' },
+  { title: 'Taxi & shuttles', description: 'Local rides, routes and departure details', icon: CarFront, tint: 'bg-sky-50 text-sky-700' },
+  { title: 'Safety & account', description: 'Account settings, reporting and staying safe', icon: ShieldCheck, tint: 'bg-amber-50 text-amber-700' }
+];
+
+const POPULAR_SEARCHES = [
+  { label: 'Find my booking', query: 'booking' },
+  { label: 'Payment arrangements', query: 'payment' },
+  { label: 'Register as a provider', query: 'provider' },
+  { label: 'Taxi fare estimate', query: 'taxi' }
+];
 
 export default function HelpCenter() {
   const navigate = useNavigate();
@@ -20,222 +57,123 @@ export default function HelpCenter() {
   const [activeFaq, setActiveFaq] = useState(null);
   const [activeCategory, setActiveCategory] = useState('All topics');
 
-  const categories = [
-    { title: 'Bookings', icon: HandThumbUpIcon, color: 'bg-blue-500' },
-    { title: 'Listings & services', icon: QuestionMarkCircleIcon, color: 'bg-rose-500' },
-    { title: 'Payments', icon: CreditCardIcon, color: 'bg-emerald-500' },
-    { title: 'Safety & account', icon: ShieldCheckIcon, color: 'bg-amber-500' },
-  ];
-
-  const faqs = [
-    { category: 'Bookings', q: 'Where can I find my bookings?', a: 'Open My Bookings or Trips from your profile to review booking information and status. Check Notifications for booking updates.', path: '/my-bookings' },
-    { category: 'Bookings', q: 'How do I contact a service provider or host?', a: 'Open the listing and use its available contact or booking options. You can also check your Messages for conversations already started.', path: '/messages' },
-    { category: 'Bookings', q: 'How do I cancel or change a booking?', a: 'Open the booking and review its cancellation terms. Contact the host or service provider through the available messaging or contact option to agree on changes.' },
-    { category: 'Listings & services', q: 'What can I list on LoopOut?', a: 'LoopOut supports homes and stays, helper and local services, experiences or events, and items for sale. Available listing types depend on the create-listing flow.' },
-    { category: 'Listings & services', q: 'How do I offer a service on LoopOut?', a: 'Choose Become a Helper and follow the listing steps to add your service, description, availability, location, and price.' },
-    { category: 'Listings & services', q: 'How do I manage a listing?', a: 'Open your profile and go to Manage listings to review and update listings you created.' },
-    { category: 'Payments', q: 'How do payments work for bookings?', a: 'Payment arrangements can differ by listing. Read the listing and booking details and agree on the amount and method with the provider before confirming. LoopOut does not automatically hold or refund direct payments made to providers.' },
-    { category: 'Payments', q: 'How do I avoid payment misunderstandings?', a: 'Confirm the total price, what is included, and when payment is due before work or a stay begins. Keep messages and proof of payment.' },
-    { category: 'Safety & account', q: 'How do I keep my account safe?', a: 'Use a strong password, keep your contact details current, and be cautious with requests for money or sensitive information. Report suspicious listings or messages through the available app controls.' },
-    { category: 'Safety & account', q: 'Where can I change my profile or account details?', a: 'Open your profile to update personal information and account settings.' },
-  ];
-
-  const filteredFaqs = faqs.filter((faq) => {
-    const matchesCategory = activeCategory === 'All topics' || faq.category === activeCategory;
+  const filteredFaqs = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    const matchesQuery = !query || `${faq.q} ${faq.a} ${faq.category}`.toLowerCase().includes(query);
-    return matchesCategory && matchesQuery;
-  });
+    return FAQS.filter((faq) => {
+      const matchesCategory = activeCategory === 'All topics' || faq.category === activeCategory;
+      const matchesQuery = !query || `${faq.q} ${faq.a} ${faq.category}`.toLowerCase().includes(query);
+      return matchesCategory && matchesQuery;
+    });
+  }, [activeCategory, searchQuery]);
+
+  const popularFaqs = FAQS.slice(0, 5);
+  const selectTopic = (topic) => {
+    setActiveCategory(topic);
+    setActiveFaq(null);
+    document.getElementById('help-articles')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-900 font-inter">
-      {/* LoopOut Help Center */}
-      <section className="relative h-[65vh] flex items-center justify-center overflow-hidden bg-gray-950 text-center">
-         <div className="absolute inset-0">
-            <div className="absolute inset-0 bg-[url('https://images.pexels.com/photos/106399/pexels-photo-106399.jpeg?auto=compress&cs=tinysrgb&w=800')] bg-cover bg-center opacity-20" />
-            <div className="absolute inset-0 bg-gradient-to-b from-gray-950/40 via-gray-950 to-white" />
-         </div>
+    <main className="min-h-screen bg-white font-inter text-slate-900 dark:bg-gray-950 dark:text-white">
+      <section className="relative overflow-hidden bg-[#101827] px-5 pb-24 pt-14 text-white sm:pb-28 sm:pt-20">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-36 h-[28rem] w-[28rem] rounded-full bg-rose-500/20 blur-[100px]" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-48 -left-24 h-[26rem] w-[26rem] rounded-full bg-orange-400/10 blur-[110px]" />
+        <div className="relative mx-auto max-w-5xl text-center">
+          <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-rose-100">
+            <LifeBuoy className="h-4 w-4 text-rose-300" /> LoopOut Help Centre
+          </div>
+          <h1 className="text-4xl font-black tracking-tight sm:text-6xl">Explore. Learn. Get help.</h1>
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">Find clear answers about stays, local services, trips, and your LoopOut account.</p>
 
-         <div className="relative z-10 px-6 max-w-4xl mx-auto">
-            <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8 }}
-              className="flex flex-col items-center"
-            >
-               <button 
-                onClick={() => navigate(-1)}
-                className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-white hover:text-rose-500 transition-colors mb-12"
-               >
-                <ArrowLeftIcon className="w-4 h-4" /> Back
-               </button>
+          <form className="mx-auto mt-8 flex max-w-3xl items-center gap-3 rounded-2xl bg-white p-2 shadow-2xl shadow-black/20" onSubmit={(event) => event.preventDefault()} role="search">
+            <Search className="ml-3 h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => { setSearchQuery(event.target.value); setActiveFaq(null); }}
+              onKeyDown={(event) => { if (event.key === 'Enter') document.getElementById('help-articles')?.scrollIntoView({ behavior: 'smooth' }); }}
+              placeholder="Search bookings, stays, services, payments..."
+              aria-label="Search LoopOut help articles"
+              className="h-12 min-w-0 flex-1 border-0 bg-transparent text-sm text-slate-900 outline-none ring-0 placeholder:text-slate-400 focus:outline-none focus:ring-0"
+            />
+            {searchQuery && <button type="button" onClick={() => setSearchQuery('')} aria-label="Clear search" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="h-4 w-4" /></button>}
+            <button type="button" onClick={() => document.getElementById('help-articles')?.scrollIntoView({ behavior: 'smooth' })} className="hidden h-12 items-center gap-2 rounded-xl bg-rose-600 px-5 text-sm font-bold text-white transition hover:bg-rose-700 sm:inline-flex">Search <ArrowRight className="h-4 w-4" /></button>
+          </form>
 
-               <div className="inline-flex items-center gap-2 px-4 py-2 bg-rose-500/10 rounded-full border border-rose-500/20 mb-8">
-                  <LifebuoyIcon className="w-4 h-4 text-rose-500" />
-                  <span className="text-rose-500 text-[10px] font-black tracking-[0.3em] uppercase">LoopOut Help Center</span>
-               </div>
-
-               <h1 className="text-6xl md:text-8xl font-black text-white tracking-tighter leading-[0.85] mb-12">
-                  HOW CAN WE <br />
-                  <span className="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-rose-200 to-white italic">HELP YOU?</span>
-               </h1>
-
-               <div className="relative w-full max-w-2xl mx-auto">
-                  <input 
-                    type="text"
-                    placeholder="Search bookings, listings, payments, or account help..."
-                    className="w-full px-8 py-7 bg-white/5 backdrop-blur-xl border border-white/10 rounded-[2.5rem] shadow-2xl text-xl font-medium text-white placeholder:text-gray-500 dark:text-white focus:outline-none focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500/30 transition-all font-inter"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                  <div className="absolute right-4 top-1/2 -translate-y-1/2 p-4 bg-rose-600 text-white rounded-[1.8rem] shadow-lg pointer-events-none">
-                    <MagnifyingGlassIcon className="w-6 h-6" />
-                  </div>
-               </div>
-            </motion.div>
-         </div>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span className="mr-1 text-slate-400">Popular:</span>
+            {POPULAR_SEARCHES.map(({ label, query }) => <button key={label} type="button" onClick={() => { setSearchQuery(query); setActiveCategory('All topics'); setActiveFaq(null); document.getElementById('help-articles')?.scrollIntoView({ behavior: 'smooth' }); }} className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-slate-200 transition hover:border-white/30 hover:bg-white/10">{label}</button>)}
+          </div>
+        </div>
       </section>
 
-      {/* Categories Grid */}
-      <section className="max-w-7xl mx-auto px-6 -mt-16 relative z-20 pb-20">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <button
-            type="button"
-            onClick={() => setActiveCategory('All topics')}
-            className={`p-5 text-left bg-white dark:bg-gray-900 border rounded-2xl shadow-sm transition-all ${activeCategory === 'All topics' ? 'border-rose-400 ring-2 ring-rose-100 dark:ring-rose-900' : 'border-gray-100 dark:border-gray-800'}`}
-          >
-            <h3 className="text-sm font-black uppercase tracking-widest text-gray-950 dark:text-white">All topics</h3>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Browse all help articles</p>
-          </button>
-          {categories.map((cat) => (
-            <button
-              type="button"
-              key={cat.title}
-              onClick={() => setActiveCategory(cat.title)}
-              className={`group p-5 text-left bg-white dark:bg-gray-900 border rounded-2xl shadow-sm transition-all hover:border-rose-300 ${activeCategory === cat.title ? 'border-rose-400 ring-2 ring-rose-100 dark:ring-rose-900' : 'border-gray-100 dark:border-gray-800'}`}
-            >
-              <div className="flex items-center gap-3">
-                <div className={`w-10 h-10 ${cat.color} text-white rounded-xl flex items-center justify-center shadow-sm group-hover:rotate-3 transition-transform`}>
-                  <cat.icon className="w-5 h-5" />
-                </div>
-                <h3 className="text-xs font-black uppercase text-gray-950 dark:text-white tracking-wider">{cat.title}</h3>
-              </div>
-              <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{faqs.filter((faq) => faq.category === cat.title).length} help articles</p>
+      <div className="mx-auto -mt-8 max-w-7xl px-4 sm:px-6">
+        <section aria-labelledby="start-here-title" className="grid gap-4 md:grid-cols-3">
+          {[
+            { title: 'Getting started', text: 'Learn the basics of finding and booking on LoopOut.', icon: Sparkles, action: () => selectTopic('Bookings') },
+            { title: 'Manage your bookings', text: 'Check request status, trip details, and conversations.', icon: CalendarCheck, action: () => navigate('/my-bookings') },
+            { title: 'Offer a service', text: 'Set up a provider profile and reach people nearby.', icon: UserRound, action: () => navigate('/become') }
+          ].map(({ title, text, icon: Icon, action }) => (
+            <button key={title} type="button" onClick={action} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-[0_8px_28px_rgba(15,23,42,0.06)] transition hover:-translate-y-0.5 hover:border-rose-200 hover:shadow-lg dark:border-gray-800 dark:bg-gray-900">
+              <span className="grid h-11 w-11 place-items-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300"><Icon className="h-5 w-5" /></span>
+              <span className="mt-4 flex items-center justify-between gap-3 text-base font-bold">{title}<ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-1 group-hover:text-rose-600" /></span>
+              <span className="mt-1 block text-sm leading-5 text-slate-500 dark:text-slate-400">{text}</span>
             </button>
           ))}
-        </div>
-      </section>
+        </section>
 
-      {/* FAQ & AI Promotion */}
-      <section className="max-w-7xl mx-auto px-6 py-24">
-        <div className="flex flex-col lg:flex-row gap-20 items-start">
-          <div className="flex-1 space-y-12">
-            <div>
-               <div className="flex items-center gap-2 mb-4">
-                  <ShieldAlert className="w-5 h-5 text-rose-500" />
-                  <span className="text-rose-500 text-[10px] font-black tracking-[0.4em] uppercase">LoopOut guides</span>
-               </div>
-               <h2 className="text-4xl lg:text-5xl font-black tracking-tighter text-gray-950 leading-none">
-                  HELP WITH <br/>
-                  <span className="text-gray-300">LOOPOUT.</span>
-               </h2>
+        <section className="py-14 sm:py-16" aria-labelledby="popular-articles-title">
+          <div className="mb-5 flex items-end justify-between gap-4">
+            <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-rose-600">Quick answers</p><h2 id="popular-articles-title" className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Popular articles</h2></div>
+            <button type="button" onClick={() => { setActiveCategory('All topics'); setSearchQuery(''); document.getElementById('help-articles')?.scrollIntoView({ behavior: 'smooth' }); }} className="hidden items-center gap-1 text-sm font-bold text-rose-600 hover:text-rose-700 sm:inline-flex">Browse all <ArrowRight className="h-4 w-4" /></button>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {popularFaqs.map((faq) => <button key={faq.q} type="button" onClick={() => { setActiveCategory(faq.category); setSearchQuery(faq.q); setActiveFaq(0); document.getElementById('help-articles')?.scrollIntoView({ behavior: 'smooth' }); }} className="flex min-h-[78px] items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-4 text-left transition hover:border-rose-200 hover:bg-rose-50/40 dark:border-gray-800 dark:bg-gray-900 dark:hover:bg-gray-800"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-slate-300"><BookOpen className="h-4 w-4" /></span><span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold text-rose-600">{faq.category}</span><span className="mt-0.5 block text-sm font-semibold">{faq.q}</span></span><ArrowRight className="h-4 w-4 shrink-0 text-slate-400" /></button>)}
+          </div>
+        </section>
+
+        <section className="border-t border-slate-200 py-14 dark:border-gray-800 sm:py-16" aria-labelledby="topics-title">
+          <div className="mb-6"><p className="text-xs font-bold uppercase tracking-[0.18em] text-rose-600">Browse by topic</p><h2 id="topics-title" className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">What do you need help with?</h2><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Choose a topic to see the most relevant guides and answers.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <button type="button" onClick={() => selectTopic('All topics')} className={`rounded-2xl border p-5 text-left transition ${activeCategory === 'All topics' ? 'border-rose-300 bg-rose-50/60 ring-1 ring-rose-100 dark:border-rose-800 dark:bg-rose-950/20' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-gray-800 dark:bg-gray-900'}`}>
+              <span className="grid h-11 w-11 place-items-center rounded-xl bg-slate-100 text-slate-700 dark:bg-gray-800 dark:text-slate-200"><CircleHelp className="h-5 w-5" /></span><span className="mt-4 block font-bold">All topics</span><span className="mt-1 block text-sm text-slate-500 dark:text-slate-400">Browse every LoopOut help article</span><span className="mt-3 block text-xs font-semibold text-slate-400">{FAQS.length} articles</span>
+            </button>
+            {TOPICS.map(({ title, description, icon: Icon, tint }) => <button key={title} type="button" onClick={() => selectTopic(title)} className={`rounded-2xl border p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${activeCategory === title ? 'border-rose-300 bg-rose-50/60 ring-1 ring-rose-100 dark:border-rose-800 dark:bg-rose-950/20' : 'border-slate-200 bg-white dark:border-gray-800 dark:bg-gray-900'}`}><span className={`grid h-11 w-11 place-items-center rounded-xl ${tint}`}><Icon className="h-5 w-5" /></span><span className="mt-4 block font-bold">{title}</span><span className="mt-1 block text-sm text-slate-500 dark:text-slate-400">{description}</span><span className="mt-3 block text-xs font-semibold text-slate-400">{FAQS.filter((faq) => faq.category === title).length} articles</span></button>)}
+          </div>
+        </section>
+
+        <section id="help-articles" className="scroll-mt-24 border-t border-slate-200 py-14 dark:border-gray-800 sm:py-16" aria-labelledby="help-articles-title">
+          <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-rose-600">LoopOut knowledge base</p><h2 id="help-articles-title" className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">{searchQuery ? `Results for “${searchQuery}”` : activeCategory === 'All topics' ? 'Help articles' : activeCategory}</h2><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{filteredFaqs.length} {filteredFaqs.length === 1 ? 'answer' : 'answers'} to help you move forward.</p></div>
+            {activeCategory !== 'All topics' && <button type="button" onClick={() => { setActiveCategory('All topics'); setActiveFaq(null); }} className="w-fit rounded-lg px-3 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-gray-900">Show all topics</button>}
+          </div>
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="space-y-3">
+              {filteredFaqs.map((faq, index) => {
+                const isOpen = activeFaq === index;
+                return <article key={faq.q} className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-gray-800 dark:bg-gray-900"><button type="button" aria-expanded={isOpen} onClick={() => setActiveFaq(isOpen ? null : index)} className="flex w-full items-center gap-4 px-4 py-4 text-left sm:px-5"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-slate-300"><CircleHelp className="h-4 w-4" /></span><span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold text-rose-600">{faq.category}</span><span className="mt-0.5 block text-sm font-semibold">{faq.q}</span></span><ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180 text-rose-600' : ''}`} /></button><AnimatePresence initial={false}>{isOpen && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden"><div className="border-t border-slate-100 px-4 py-4 pl-[4.25rem] text-sm leading-6 text-slate-600 dark:border-gray-800 dark:text-slate-300 sm:px-5 sm:pl-[4.75rem]">{faq.a}{faq.path && <button type="button" onClick={() => navigate(faq.path)} className="ml-1 font-semibold text-rose-600 underline underline-offset-2">Open {faq.path === '/messages' ? 'Messages' : 'My Bookings'}</button>}</div></motion.div>}</AnimatePresence></article>;
+              })}
+              {!filteredFaqs.length && <div className="rounded-2xl border border-dashed border-slate-300 px-6 py-10 text-center"><Search className="mx-auto h-6 w-6 text-slate-400" /><p className="mt-3 font-semibold">No matching help articles</p><p className="mt-1 text-sm text-slate-500">Try a shorter search or browse all topics.</p><button type="button" onClick={() => { setSearchQuery(''); setActiveCategory('All topics'); }} className="mt-4 rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-700">Clear search</button></div>}
             </div>
 
-            <div className="space-y-4">
-              {filteredFaqs.map((faq, i) => (
-                <div 
-                  key={i}
-                  className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[2.5rem] overflow-hidden transition-all shadow-sm hover:shadow-md"
-                >
-                  <button 
-                    onClick={() => setActiveFaq(activeFaq === i ? null : i)}
-                    className="w-full flex items-center justify-between p-8 text-left hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                  >
-                    <span className="text-sm font-bold text-gray-900 dark:text-white pr-8">{faq.q}</span>
-                    <ChevronRightIcon className={`w-5 h-5 text-gray-400 transition-transform ${activeFaq === i ? 'rotate-90 text-rose-500' : ''}`} />
-                  </button>
-                  <AnimatePresence>
-                    {activeFaq === i && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        className="px-8 pb-8 text-sm font-medium text-gray-500 dark:text-white leading-relaxed max-w-2xl"
-                      >
-                        <>{faq.a}{faq.path && <button type="button" onClick={() => navigate(faq.path)} className="ml-1 font-bold text-rose-600 underline underline-offset-2">Open {faq.path === '/messages' ? 'Messages' : 'My Bookings'}</button>}</>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              ))}
-              {!filteredFaqs.length && <p className="rounded-2xl border border-gray-100 p-6 text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">No help articles match that search. Try another word or choose All topics.</p>}
-            </div>
+            <aside className="h-fit rounded-2xl bg-[#101827] p-6 text-white lg:sticky lg:top-24">
+              <span className="grid h-11 w-11 place-items-center rounded-xl bg-white/10 text-rose-300"><MessageSquareText className="h-5 w-5" /></span>
+              <h3 className="mt-4 text-xl font-black">Still need a hand?</h3>
+              <p className="mt-2 text-sm leading-6 text-slate-300">Ask LoopBot for guidance or contact the LoopOut team about an account or platform issue.</p>
+              <button type="button" onClick={() => navigate('/loopbot')} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-rose-700">Ask LoopBot <ArrowRight className="h-4 w-4" /></button>
+              <button type="button" onClick={() => navigate('/contact')} className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/10">Contact support <ArrowRight className="h-4 w-4" /></button>
+              <p className="mt-4 text-xs leading-5 text-slate-400">For urgent danger, contact local emergency services directly. LoopOut support is not an emergency dispatch service.</p>
+            </aside>
           </div>
+        </section>
 
-          <div className="lg:w-[400px]">
-            <div className="sticky top-32 p-12 bg-gray-950 rounded-[3.5rem] text-white shadow-2xl overflow-hidden group">
-               {/* Background Glow */}
-               <div className="absolute top-0 right-0 w-32 h-32 bg-rose-500/20 blur-[60px] pointer-events-none group-hover:bg-rose-500/30 transition-colors" />
-               <div className="absolute bottom-0 left-0 w-32 h-32 bg-blue-500/10 blur-[60px] pointer-events-none" />
-               
-               <div className="relative z-10 space-y-10">
-                  <div className="w-14 h-14 bg-white/5 backdrop-blur-3xl border border-white/10 rounded-2xl flex items-center justify-center text-rose-500 shadow-xl">
-                    <Sparkles className="w-7 h-7" />
-                  </div>
-                  <div>
-                    <h3 className="text-3xl font-black italic tracking-tighter mb-4 leading-none text-white">LOOPBOT AI <br/>COPILOT</h3>
-                    <p className="text-gray-400 text-sm font-medium leading-relaxed">
-                      Ask LoopBot about LoopOut listings, homes and stays, local services, and how to use the app. It can guide you, but booking changes must be made through the booking or provider contact options.
-                    </p>
-                  </div>
-                  <button 
-                    onClick={() => navigate('/loopbot')}
-                    className="w-full py-6 bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 text-white text-[11px] font-black uppercase tracking-[0.25em] rounded-2xl hover:scale-105 transition-all active:scale-95 flex items-center justify-center gap-3 shadow-2xl"
-                  >
-                    Chat With LoopBot
-                    <Zap className="w-4 h-4 fill-current" />
-                  </button>
-               </div>
-            </div>
-          </div>
-        </div>
-      </section>
+        <section className="mb-10 rounded-2xl border border-slate-200 bg-slate-50 p-6 dark:border-gray-800 dark:bg-gray-900 sm:flex sm:items-center sm:justify-between sm:gap-6 sm:p-8">
+          <div className="flex items-start gap-4"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-rose-600 shadow-sm dark:bg-gray-800"><MapPin className="h-5 w-5" /></span><div><h2 className="font-bold">Find your next step in LoopOut</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Go back to exploring stays, services, and local rides.</p></div></div>
+          <button type="button" onClick={() => navigate('/')} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white transition hover:bg-slate-700 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200 sm:mt-0">Explore LoopOut <ArrowRight className="h-4 w-4" /></button>
+        </section>
 
-      {/* Useful LoopOut pages */}
-      <section className="bg-gray-50 dark:bg-gray-800 py-32 mt-20 relative overflow-hidden">
-        <div className="max-w-7xl mx-auto px-6 text-center">
-          <div className="space-y-4 mb-16">
-             <div className="inline-flex items-center gap-2 px-3 py-1 bg-gray-200 rounded-full text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-white">Quick links</div>
-             <h2 className="text-4xl font-black tracking-tighter text-gray-950 dark:text-white m-0 leading-none">Need help with something specific?</h2>
-             <p className="text-gray-500 dark:text-gray-300 text-base font-medium mx-auto max-w-xl">Go directly to your bookings, notifications, or conversations with providers.</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {[
-              { label: 'My Bookings', icon: HandThumbUpIcon, sub: 'Review booking details and status', path: '/my-bookings' },
-              { label: 'Notifications', icon: LifebuoyIcon, sub: 'See booking and account updates', path: '/notifications' },
-              { label: 'Messages', icon: ChatBubbleLeftEllipsisIcon, sub: 'Continue a conversation', path: '/messages' }
-            ].map((channel, i) => (
-              <button type="button" onClick={() => navigate(channel.path)} key={i} className="bg-white dark:bg-gray-900 p-8 rounded-3xl border border-gray-100 dark:border-gray-800 shadow-sm hover:border-rose-300 transition-all group text-center">
-                <div className="w-20 h-20 bg-gray-50 dark:bg-gray-800 rounded-2xl flex items-center justify-center mx-auto mb-10 group-hover:bg-rose-500 group-hover:text-white transition-all shadow-inner">
-                  <channel.icon className="w-10 h-10" />
-                </div>
-                <h4 className="text-sm font-black tracking-wide text-gray-950 dark:text-white mb-3">{channel.label}</h4>
-                <p className="text-sm text-gray-500 dark:text-gray-400">{channel.sub}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <footer className="py-16 border-t border-gray-100 dark:border-gray-800 text-center">
-         <div className="flex flex-col items-center gap-6">
-            <div className="w-10 h-10 bg-gray-950 rounded-xl flex items-center justify-center">
-               <span className="text-white font-black">L</span>
-            </div>
-            <p className="text-xs text-gray-500">LoopOut Help Center · 2026</p>
-         </div>
-      </footer>
-    </div>
+        <footer className="border-t border-slate-200 py-7 text-center text-xs text-slate-500 dark:border-gray-800 dark:text-slate-400">LoopOut Help Centre <span className="mx-1">·</span> Clear answers for your next step.</footer>
+      </div>
+    </main>
   );
 }

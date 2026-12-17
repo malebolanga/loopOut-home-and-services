@@ -221,6 +221,11 @@ const shuttleSchema = new mongoose.Schema(
       trim: true,
       default: 'Leaves when full / almost full',
     },
+    isQuickTrip: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     estimatedArrival: {
       type: String,
       default: '',

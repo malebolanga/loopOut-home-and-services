@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CalendarDaysIcon,
@@ -49,18 +50,47 @@ const steps = [
 
 const OnboardingGuide = () => {
   const navigate = useNavigate();
+  const { currentUser } = useSelector((state) => state.user);
+  const userId = currentUser?._id || currentUser?.id;
   const [isVisible, setIsVisible] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const current = steps[currentStep];
   const StepIcon = current.icon;
 
-  // Keep first visit focused on the page. The guide remains available from
-  // its explicit entry point, instead of covering the home feed automatically.
+  useEffect(() => {
+    if (!userId) {
+      setIsVisible(false);
+      return;
+    }
 
-  const closeGuide = () => {
-    localStorage.setItem('hasSeenOnboardingGuide', 'true');
+    const seenKey = `hasSeenOnboardingGuide:${userId}`;
+    try {
+      if (localStorage.getItem(seenKey)) {
+        setIsVisible(false);
+        return;
+      }
+    } catch {
+      // Show the guide for this session even if browser storage is unavailable.
+    }
+    setCurrentStep(0);
+    setIsVisible(true);
+  }, [userId]);
+
+  const closeGuide = useCallback(() => {
+    if (userId) {
+      try { localStorage.setItem(`hasSeenOnboardingGuide:${userId}`, 'true'); } catch { /* The current session can still dismiss the guide. */ }
+    }
     setIsVisible(false);
-  };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!isVisible) return undefined;
+    if (userId) {
+      try { localStorage.setItem(`hasSeenOnboardingGuide:${userId}`, 'true'); } catch { /* Keep the guide available for this session. */ }
+    }
+    const timer = window.setTimeout(closeGuide, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [isVisible, closeGuide]);
 
   useEffect(() => {
     if (!isVisible) return undefined;
@@ -69,7 +99,7 @@ const OnboardingGuide = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isVisible]);
+  }, [isVisible, closeGuide]);
 
   const startExploring = () => {
     closeGuide();

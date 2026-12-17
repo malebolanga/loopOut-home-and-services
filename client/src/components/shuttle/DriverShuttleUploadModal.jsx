@@ -117,6 +117,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
   const [leavesWhenFull, setLeavesWhenFull] = useState(true);
   const [departureDate, setDepartureDate] = useState('');
   const [departureTime, setDepartureTime] = useState('');
+  const [isQuickTrip, setIsQuickTrip] = useState(false);
   const [extraBagPrice, setExtraBagPrice] = useState(0);
   const [luggageNotes, setLuggageNotes] = useState('');
 
@@ -269,6 +270,13 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
         setError('Please enter the planned departure time. The shuttle can also leave earlier when full.');
         return;
       }
+      if (isQuickTrip) {
+        const quickDepartureAt = new Date(`${departureDate}T${departureTime}:00`);
+        if (!Number.isFinite(quickDepartureAt.getTime()) || quickDepartureAt <= new Date() || quickDepartureAt > new Date(Date.now() + 5 * 60 * 60 * 1000)) {
+          setError('A quick trip must leave within the next five hours. Choose a departure time in that window.');
+          return;
+        }
+      }
       if (!originCoordinates || !destinationCoordinates) {
         setError('Set map pins for the route start and destination so GPS can detect arrival.');
         return;
@@ -316,6 +324,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
         departureRule: leavesWhenFull ? 'when_full' : 'scheduled',
         departureDate,
         departureTime: departureTime.trim(),
+        isQuickTrip,
         pricePerSeat: deriveRoutePricePerSeat(routeStops, destinationCity, pricePerSeat),
         freeBagsPerPassenger: 1,
         extraBagPrice: Number(extraBagPrice) || 0,
@@ -1062,11 +1071,13 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
                   <input
                     type="date"
                     value={departureDate}
+                    min={isQuickTrip ? new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : undefined}
                     onChange={(e) => setDepartureDate(e.target.value)}
                     required
                     className="w-full px-3 py-1.5 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800"
                   />
                 </div>
+                <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-white/70 p-2.5 text-xs font-semibold text-amber-950 dark:border-amber-900 dark:bg-gray-900 dark:text-amber-100"><input type="checkbox" checked={isQuickTrip} onChange={(event) => { setIsQuickTrip(event.target.checked); if (event.target.checked) setLeavesWhenFull(false); }} className="mt-0.5 h-4 w-4 accent-amber-600" /><span><strong className="block">Quick trip · departs within 5 hours</strong><span className="mt-0.5 block font-normal">Appears in shuttle search and as a homepage alert for this session.</span></span></label>
               </div>
             </div>
           )}

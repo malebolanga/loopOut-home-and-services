@@ -22,6 +22,7 @@ import BottomNav from "./components/BottomNav";
 import PhoneNotificationManager from "./components/PhoneNotificationManager";
 import EmergencySOS from "./components/EmergencySOS";
 import GlobalToastHost from "./components/GlobalToastHost";
+import RouteErrorBoundary from "./components/RouteErrorBoundary";
 
 // Core page: keep Home immediate; load authentication only when it is opened.
 import Home from "./pages/Home";
@@ -633,9 +634,11 @@ function AppContent() {
       {isHomePage && currentUser?.offeringType === 'services' && <EmergencySOS />}
       {!hideHeader && <Header />}
       <div className={`${hideHeader ? 'app-route-content' : 'app-route-content app-route-content-with-header'}${isHomePage ? ' bg-white dark:bg-gray-950 home-route-content' : ''}${location.pathname === '/dashboard' || location.pathname === '/admin/verification' ? ' dashboard-route-content' : ''}${location.pathname === '/profile' ? ' profile-route-content' : ''}`}>
-        <Suspense fallback={<NeuralLoader fullScreen={true} />}>
-          <AnimatedRoutes />
-        </Suspense>
+        <RouteErrorBoundary resetKey={`${location.pathname}${location.search}`}>
+          <Suspense fallback={<NeuralLoader fullScreen={true} />}>
+            <AnimatedRoutes />
+          </Suspense>
+        </RouteErrorBoundary>
       </div>
       {!isStoragePage && !isInboxPage && !isAdminPage && !isShuttlePage && !isTaxiPage && location.pathname !== '/work-now' && <BottomNav />}
       {!hideFooter && <Footer />}

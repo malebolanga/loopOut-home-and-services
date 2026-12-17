@@ -1,187 +1,197 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { 
-  FaSearch, 
-  FaCalendarCheck, 
-  FaHome, 
-  FaWallet, 
-  FaShieldAlt,
-  FaStar,
-  FaQuestionCircle,
-  FaComments
-} from 'react-icons/fa';
+import {
+  ArrowRight,
+  BadgeCheck,
+  Bus,
+  CarFront,
+  CheckCircle2,
+  CircleHelp,
+  ClipboardCheck,
+  House,
+  MapPin,
+  MessageCircle,
+  Search,
+  ShieldCheck,
+  Store,
+  Wrench,
+} from 'lucide-react';
 
-export default function HowItWorks() {
+const steps = [
+  {
+    number: '01',
+    icon: Search,
+    title: 'Choose what you need',
+    description: 'Browse a place to stay, find a shuttle or taxi, request local help, or explore goods and food options.',
+  },
+  {
+    number: '02',
+    icon: ClipboardCheck,
+    title: 'Check the details',
+    description: 'Review the photos, location, dates, price, provider details, and the next step shown for that service.',
+  },
+  {
+    number: '03',
+    icon: MessageCircle,
+    title: 'Request, book, and follow along',
+    description: 'Send the request or booking, respond to any questions, and check its status from your LoopOut account.',
+  },
+];
 
-  const guestSteps = [
-    {
-      icon: <FaSearch className="w-8 h-8" />,
-      title: "Find something nearby",
-      text: "Search or browse categories for places to stay, services, helpers, food, events, and items for sale. Add a location to narrow your results."
-    },
-    {
-      icon: <FaCalendarCheck className="w-8 h-8" />,
-      title: "Check the listing details",
-      text: "Review photos, price, location, what's included, availability, and reviews. Message the provider if you need to ask a question."
-    },
-    {
-      icon: <FaHome className="w-8 h-8" />,
-      title: "Send a request or order",
-      text: "Follow the booking or order steps shown on that listing. Review the details before confirming, then follow updates in My LoopOut or My Orders."
-    }
-  ];
+const serviceGuides = [
+  {
+    icon: House,
+    title: 'Places to stay',
+    color: 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
+    text: 'Choose dates and room details, then send the host a booking request. Wait for the host to respond and agree payment directly with them. LoopOut does not collect payment for these stays.',
+    link: '/listing-home-page',
+    linkText: 'Explore stays',
+  },
+  {
+    icon: Bus,
+    title: 'Shuttles and taxis',
+    color: 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300',
+    text: 'Compare the route, departure time, available seats, and driver details. Follow the booking and payment instructions shown for that ride, then keep its trip updates handy.',
+    link: '/shuttles',
+    linkText: 'Find transport',
+  },
+  {
+    icon: Wrench,
+    title: 'Roadside and local help',
+    color: 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300',
+    text: 'Describe the problem and share your location. For roadside work, review the provider’s quotation and approve it before the provider starts the repair or travels to do the work.',
+    link: '/work-now',
+    linkText: 'Request local help',
+  },
+  {
+    icon: Store,
+    title: 'Food, goods, and other services',
+    color: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300',
+    text: 'Open an offer to check its price, availability, collection or delivery details, and how to contact the provider. Follow the instructions shown for that order or service.',
+    link: '/search',
+    linkText: 'Browse LoopOut',
+  },
+];
 
-  const hostSteps = [
-    {
-      icon: <FaHome className="w-8 h-8" />,
-      title: "Choose what to offer",
-      text: "Sign in, choose Become, and select whether you want to offer a place, service, food, event, or item for sale."
-    },
-    {
-      icon: <FaWallet className="w-8 h-8" />,
-      title: "Create a clear listing",
-      text: "Add a useful title, accurate description, photos, location, price, and any availability or details customers need."
-    },
-    {
-      icon: <FaShieldAlt className="w-8 h-8" />,
-      title: "Manage requests",
-      text: "Keep track of bookings or orders, reply to messages, and update request status from your account tools."
-    }
-  ];
+const faqs = [
+  {
+    question: 'Can I browse without an account?',
+    answer: 'Yes. You can explore public listings first. You may need to sign in to send a request, book, message someone, or offer a service.',
+  },
+  {
+    question: 'Does every booking get paid through LoopOut?',
+    answer: 'No. Payment depends on the service. For accommodation stays, the guest and host arrange payment directly. For other services or rides, read the payment instructions shown in that booking flow before you confirm.',
+  },
+  {
+    question: 'Where do I see what happened to my request?',
+    answer: 'Sign in and check your account activity, bookings, orders, or messages. Each request shows its status and the next action when one is needed.',
+  },
+  {
+    question: 'How do I offer a service or add a vehicle?',
+    answer: 'Open Become, choose what you want to offer, and follow the setup steps. Some services and transport profiles need document review and approval before they can accept work.',
+  },
+];
 
-  const faqs = [
-    {
-      question: "Do I need an account?",
-      answer: "You can browse listings without signing in. You may be asked to sign in to message, book, order, or create a listing."
-    },
-    {
-      question: "How do I offer something on LoopOut?",
-      answer: "Sign in, open Become from the menu, choose what you want to offer, and follow the steps to create your listing."
-    },
-    {
-      question: "Where can I check my request?",
-      answer: "Check My LoopOut for bookings and activity, or My Orders for food and marketplace orders. The available actions depend on the type and status of the request."
-    }
-  ];
-
-  return (
-    <div className="min-h-screen">
-      {/* Hero Section */}
-      <div className="bg-slate-950 text-white py-16 px-6 dark:bg-black">
-        <div className="max-w-6xl mx-auto text-center">
-          <h1 className="text-4xl md:text-5xl font-bold mb-6">
-            How LoopOut works
-          </h1>
-          <p className="text-xl mb-8 max-w-2xl mx-auto">
-            Find local places, services, food, events, and goods—or share what you offer with your community.
-          </p>
-          <div className="flex justify-center gap-4">
-            <Link to="/search" className="bg-white text-slate-950 px-8 py-3 rounded-lg font-semibold hover:bg-gray-100">Explore LoopOut</Link>
-            <Link to="/become" className="border-2 border-white/70 px-8 py-3 rounded-lg font-semibold hover:bg-white/10">Offer something</Link>
+const HowItWorks = () => (
+  <main className="min-h-screen bg-white text-slate-950 dark:bg-gray-950 dark:text-white">
+    <section className="relative isolate overflow-hidden bg-slate-950 px-5 py-14 text-white sm:px-8 sm:py-20">
+      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_right,rgba(244,63,94,0.24),transparent_45%)]" />
+      <div className="mx-auto max-w-6xl">
+        <div className="max-w-3xl">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-rose-100"><MapPin className="h-3.5 w-3.5" />A local marketplace for everyday needs</span>
+          <h1 className="mt-5 text-4xl font-black tracking-tight sm:text-5xl lg:text-6xl">How LoopOut works</h1>
+          <p className="mt-4 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg sm:leading-8">Find a place to stay, plan a ride, or get help nearby. LoopOut brings local listings and service requests together, with clear next steps for each one.</p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Link to="/search" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-rose-500 px-5 text-sm font-extrabold text-white transition hover:bg-rose-400">Explore LoopOut <ArrowRight className="h-4 w-4" /></Link>
+            <Link to="/become" className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/25 px-5 text-sm font-bold text-white transition hover:bg-white/10"><BadgeCheck className="h-4 w-4" />Offer a service</Link>
           </div>
         </div>
       </div>
+    </section>
 
-      {/* Guest Process */}
-      <section className="max-w-6xl mx-auto px-6 py-16">
-        <h2 className="text-3xl font-bold mb-12 text-center">
-          Find and book
-          <span className="block text-lg font-normal mt-2 text-gray-600">
-            Browse, review the details, and send a booking request or order.
-          </span>
-        </h2>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-16">
-          {guestSteps.map((step, index) => (
-            <div key={index} className="bg-white p-6 rounded-xl shadow-lg hover:shadow-xl transition-shadow">
-              <div className="text-airbnb-red mb-4">{step.icon}</div>
-              <h3 className="text-xl font-semibold mb-3">{step.title}</h3>
-              <p className="text-gray-600">{step.text}</p>
+    <section className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
+      <div className="mb-7 max-w-2xl">
+        <p className="text-xs font-black uppercase tracking-[0.18em] text-rose-600 dark:text-rose-400">For everyone</p>
+        <h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Three clear steps</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-gray-400">The details change by service, but getting started is simple.</p>
+      </div>
+      <div className="grid gap-4 md:grid-cols-3">
+        {steps.map(({ number, icon: Icon, title, description }) => (
+          <article key={number} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-6">
+            <div className="flex items-center justify-between">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300"><Icon className="h-5 w-5" /></span>
+              <span className="text-xs font-black tracking-widest text-slate-400">{number}</span>
             </div>
+            <h3 className="mt-5 text-lg font-extrabold">{title}</h3>
+            <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-gray-400">{description}</p>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <section className="border-y border-slate-200 bg-slate-50 py-12 dark:border-gray-800 dark:bg-gray-900/40 sm:py-16">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <div className="mb-7 max-w-2xl">
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-rose-600 dark:text-rose-400">Know what happens next</p>
+          <h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Each service has its own flow</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-gray-400">Check the instructions on the service page before you send or confirm a request.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {serviceGuides.map(({ icon: Icon, title, color, text, link, linkText }) => (
+            <article key={title} className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-950 sm:p-6">
+              <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${color}`}><Icon className="h-5 w-5" /></span>
+              <h3 className="mt-4 text-lg font-extrabold">{title}</h3>
+              <p className="mt-2 flex-1 text-sm leading-6 text-slate-600 dark:text-gray-400">{text}</p>
+              <Link to={link} className="mt-5 inline-flex min-h-10 w-fit items-center gap-1.5 text-sm font-bold text-rose-700 hover:text-rose-600 dark:text-rose-300">{linkText}<ArrowRight className="h-4 w-4" /></Link>
+            </article>
           ))}
-        </div>
-
-        <div className="bg-white dark:bg-gray-900 rounded-xl p-8 shadow-lg border border-gray-100 dark:border-gray-800">
-          <div className="flex items-center mb-4">
-            <FaStar className="text-rose-500 mr-3 text-2xl" />
-            <h3 className="text-xl font-semibold dark:text-white">Helpful tips</h3>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="flex items-start">
-              <FaSearch className="text-rose-500 mt-1 mr-4" />
-              <div>
-                <h4 className="font-semibold dark:text-white">Compare before confirming</h4>
-                <p className="text-gray-600 dark:text-gray-300">Check the listing price, location, inclusions, and cancellation details where shown.</p>
-              </div>
-            </div>
-            <div className="flex items-start">
-              <FaComments className="text-blue-500 mt-1 mr-4" />
-              <div>
-                <h4 className="font-semibold dark:text-white">Keep track of updates</h4>
-                <p className="text-gray-600 dark:text-gray-300">Use your account pages to follow booking and order status.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Host Process */}
-      <section className="bg-gray-50 dark:bg-gray-950 py-16">
-        <div className="max-w-6xl mx-auto px-6">
-          <h2 className="text-3xl font-bold mb-12 text-center">
-            Offer on LoopOut
-            <span className="block text-lg font-normal mt-2 text-gray-600">
-              Create a listing and manage requests from your account.
-            </span>
-          </h2>
-          
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-16">
-            {hostSteps.map((step, index) => (
-              <div key={index} className="bg-white p-6 rounded-xl shadow-lg hover:shadow-xl transition-shadow">
-                <div className="text-airbnb-red mb-4">{step.icon}</div>
-                <h3 className="text-xl font-semibold mb-3">{step.title}</h3>
-                <p className="text-gray-600">{step.text}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="rounded-2xl border border-rose-100 bg-rose-50 p-6 text-slate-800 dark:border-rose-900/40 dark:bg-rose-950/20 dark:text-gray-200">
-            <h3 className="text-lg font-bold">A good listing answers the basics</h3>
-            <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-300">Show clear photos, describe the offer honestly, set a price, and explain location, availability, and any important conditions.</p>
-          </div>
-        </div>
-      </section>
-
-      {/* FAQ */}
-      <section className="max-w-3xl mx-auto px-6 py-16">
-        <h2 className="text-3xl font-bold mb-12 text-center">
-          Frequently Asked Questions
-        </h2>
-        
-        <div className="space-y-4">
-          {faqs.map((faq, index) => (
-            <div key={index} className="border rounded-lg p-4 hover:bg-gray-50">
-              <details className="group">
-                <summary className="flex justify-between items-center font-medium cursor-pointer">
-                  <span>{faq.question}</span>
-                  <FaQuestionCircle className="text-airbnb-red ml-2 transform transition-transform group-open:rotate-180" />
-                </summary>
-                <p className="mt-3 text-gray-600">{faq.answer}</p>
-              </details>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* CTA Section */}
-      <div className="bg-slate-950 text-white py-16 text-center dark:bg-black">
-        <h2 className="text-3xl font-bold mb-6">Ready to Get Started?</h2>
-        <div className="flex justify-center gap-4">
-          <Link to="/search" className="bg-white text-slate-950 px-8 py-3 rounded-lg font-semibold hover:bg-gray-100">Browse listings</Link>
-          <Link to="/become" className="border-2 border-white/70 px-8 py-3 rounded-lg font-semibold hover:bg-white/10">Become a provider</Link>
         </div>
       </div>
-    </div>
-  );
-}
+    </section>
 
+    <section className="mx-auto grid max-w-6xl gap-8 px-5 py-12 sm:px-8 sm:py-16 lg:grid-cols-[0.8fr_1.2fr]">
+      <div>
+        <p className="text-xs font-black uppercase tracking-[0.18em] text-rose-600 dark:text-rose-400">For providers</p>
+        <h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Share what you offer</h2>
+        <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-gray-400">Set up a host, transport, or service profile through Become. Add accurate details, pricing, availability, and a way for customers to contact you. Where verification is required, finish review before accepting requests.</p>
+        <Link to="/become" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-bold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-gray-200">See provider options <ArrowRight className="h-4 w-4" /></Link>
+      </div>
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/50 dark:bg-emerald-950/20 sm:p-6">
+        <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-300" /><h3 className="font-extrabold">Keep the important details visible</h3></div>
+        <ul className="mt-4 space-y-3 text-sm leading-6 text-slate-700 dark:text-gray-300">
+          <li className="flex gap-2"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />Confirm the price, dates, route, or work scope before agreeing.</li>
+          <li className="flex gap-2"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />Use the status and messages in your account to keep track of updates.</li>
+          <li className="flex gap-2"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />Follow the payment and safety instructions shown for that specific service.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section className="border-t border-slate-200 bg-white py-12 dark:border-gray-800 dark:bg-gray-950 sm:py-16">
+      <div className="mx-auto max-w-3xl px-5 sm:px-8">
+        <div className="mb-6 text-center">
+          <CircleHelp className="mx-auto h-7 w-7 text-rose-600 dark:text-rose-400" />
+          <h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Common questions</h2>
+        </div>
+        <div className="space-y-3">
+          {faqs.map(({ question, answer }) => (
+            <details key={question} className="group rounded-xl border border-slate-200 bg-white p-4 open:border-slate-300 dark:border-gray-800 dark:bg-gray-900 dark:open:border-gray-700">
+              <summary className="cursor-pointer list-none pr-2 text-sm font-bold marker:hidden [&::-webkit-details-marker]:hidden">{question}</summary>
+              <p className="mt-3 border-t border-slate-100 pt-3 text-sm leading-6 text-slate-600 dark:border-gray-800 dark:text-gray-400">{answer}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <section className="bg-slate-950 px-5 py-10 text-center text-white sm:px-8 sm:py-12">
+      <h2 className="text-2xl font-black tracking-tight">Ready to find what you need?</h2>
+      <p className="mt-2 text-sm text-slate-300">Start with a search or browse local options.</p>
+      <div className="mt-5 flex flex-wrap justify-center gap-3">
+        <Link to="/search" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-rose-500 px-5 text-sm font-extrabold text-white hover:bg-rose-400">Start exploring <ArrowRight className="h-4 w-4" /></Link>
+        <Link to="/taxi" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/25 px-5 text-sm font-bold text-white hover:bg-white/10"><CarFront className="h-4 w-4" />Request a taxi</Link>
+      </div>
+    </section>
+  </main>
+);
+
+export default HowItWorks;

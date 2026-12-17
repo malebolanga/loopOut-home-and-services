@@ -43,6 +43,7 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
     leavesWhenFull = true,
     departureDate,
     departureTime = 'Leaves when full',
+    isQuickTrip = false,
     estimatedArrival = '',
     pricePerSeat = null,
     currentStatus = 'scheduled',
@@ -115,6 +116,7 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
                   🏠 House-to-House
                 </span>
               )}
+              {isQuickTrip && <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-xs font-black text-white shadow-sm"><Zap className="h-3 w-3" />Quick trip</span>}
             </div>
 
             <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border backdrop-blur-md ${statusConfig.bg}`}>

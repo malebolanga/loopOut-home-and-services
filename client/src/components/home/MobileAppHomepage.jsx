@@ -52,6 +52,7 @@ export default function MobileAppHomepage({
   featuredProperties = [],
   featuredServices = [],
   featuredHelpers = [],
+  nearbyProfessionals = [],
   featuredEvents = [],
   featuredSellItems = [],
   loadingProperties = false,
@@ -1007,6 +1008,48 @@ export default function MobileAppHomepage({
             </div>
           </section>
         )}
+
+        {/* ── NEARBY INDIVIDUAL PROFESSIONALS ───────────────────────────── */}
+        <section className="mb-14" aria-labelledby="nearby-professionals-title">
+          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-black uppercase tracking-widest text-rose-600">Independent local providers</p>
+              <h2 id="nearby-professionals-title" className="mt-1 text-2xl font-black text-slate-900 sm:text-3xl">Nearby professionals</h2>
+              <p className="mt-1 text-xs font-semibold text-slate-500">
+                {geoCity ? `Individual providers near ${geoCity}, sorted by your device location` : 'Solo barbers, helpers, beauty specialists, chefs and photographers'}
+              </p>
+            </div>
+            {!geoCity && (
+              <button type="button" onClick={onRequestLocation} disabled={geoLoading} className="inline-flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-60">
+                <MapPin className="h-4 w-4 text-rose-500" />
+                {geoLoading ? 'Finding your location…' : 'Use my location'}
+              </button>
+            )}
+          </div>
+          {nearbyProfessionals.length > 0 ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {nearbyProfessionals.slice(0, 8).map((professional) => (
+                <AirbnbCard
+                  key={`nearby-professional-${professional._id}`}
+                  item={professional}
+                  type="helper"
+                  onClick={(path) => {
+                    onItemClick?.(professional, 'helper');
+                    navigate(path);
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-6 text-sm text-slate-600">
+              {geoLoading
+                ? 'Finding independent professionals near you…'
+                : geoCity
+                  ? `No individual professionals are listed near ${geoCity} yet. Check again as local providers join.`
+                  : 'Share your location to find individual professionals nearby. Company and shop profiles are excluded from this section.'}
+            </div>
+          )}
+        </section>
 
         {/* ── 12. WHY LOOPOUT (TRUST & DAILY HABIT CYCLE) ─────────────────── */}
         <section className="rounded-[2.5rem] bg-slate-950 text-white p-8 sm:p-12 mb-8">

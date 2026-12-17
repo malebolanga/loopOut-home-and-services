@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { geocodeAddress } from '../utils/geocoding';
+import ImageWithFallback from './ImageWithFallback';
 import {
   MapPin,
   X,
@@ -42,6 +43,16 @@ const defaultCenter = {
   lng: 29.4505
 };
 
+const getFallbackImageType = (item, searchType) => {
+  const itemType = String(item?.itemType || item?.type || '').toLowerCase();
+  const category = String(searchType || '').toLowerCase();
+  if (['helper', 'helpers', 'beauty', 'barber', 'domestic', 'chef', 'photography'].includes(itemType) || ['helper', 'helpers'].includes(category)) return 'helper';
+  if (['service', 'services', 'carwash'].includes(itemType) || ['service', 'services'].includes(category)) return 'service';
+  if (['event', 'events'].includes(itemType) || ['event', 'events'].includes(category)) return 'event';
+  if (['apartment', 'rent', 'sale', 'office'].includes(itemType)) return itemType;
+  return 'property';
+};
+
 const isValidCoord = (lat, lng) => {
   if (lat === null || lat === undefined || lng === null || lng === undefined) return false;
   const numLat = typeof lat === 'number' ? lat : parseFloat(lat);
@@ -81,6 +92,10 @@ const MapView = ({
   const markersRef = useRef([]);
 
   const toggleFullscreen = () => setIsFullscreen(!isFullscreen);
+  const candidateImages = Array.isArray(selectedItem?.imageUrls)
+    ? selectedItem.imageUrls
+    : Array.isArray(selectedItem?.images) ? selectedItem.images : [];
+  const fallbackImageType = getFallbackImageType(selectedItem, searchType);
 
   useEffect(() => {
     let active = true;
@@ -389,7 +404,7 @@ const MapView = ({
           >
              <div 
                onClick={() => onItemClick(selectedItem)}
-               className="bg-white rounded-2xl p-4 shadow-xl border border-gray-100 cursor-pointer hover:shadow-2xl transition-all group flex flex-col gap-3"
+               className="relative flex cursor-pointer flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-xl transition-all hover:shadow-2xl group sm:p-4"
              >
                 <button 
                   onClick={(e) => { e.stopPropagation(); setSelectedItem(null); }}
@@ -397,18 +412,20 @@ const MapView = ({
                 >
                   <X className="w-4 h-4" />
                 </button>
-                <div className="w-full aspect-[4/3] rounded-xl overflow-hidden relative">
-                   <img src={selectedItem.imageUrls?.[0] || selectedItem.image || 'https://images.pexels.com/photos/106399/pexels-photo-106399.jpeg?w=400&q=80'} alt={selectedItem.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                <div className="relative h-36 w-full overflow-hidden rounded-xl sm:aspect-[4/3] sm:h-auto">
+                   <ImageWithFallback src={candidateImages[0] || selectedItem.image} imageUrls={candidateImages} type={fallbackImageType} alt={selectedItem.name || selectedItem.title || 'Listing'} className="h-full w-full" imageClassName="group-hover:scale-105 transition-transform duration-500" />
                 </div>
                 <div>
                    <div className="flex items-center justify-between mb-1">
-                     <h4 className="font-bold text-gray-900 truncate">{selectedItem.name || selectedItem.title}</h4>
-                     <div className="flex items-center gap-1">
-                       <Star className="w-3.5 h-3.5 fill-gray-900 text-gray-900" />
-                       <span className="text-sm font-medium">{selectedItem.rating || 4.9}</span>
-                     </div>
+                     <h4 className="min-w-0 flex-1 line-clamp-2 break-words pr-2 font-bold leading-5 text-gray-900">{selectedItem.name || selectedItem.title}</h4>
+                     {Number(selectedItem.rating) > 0 ? (
+                       <div className="flex shrink-0 items-center gap-1">
+                         <Star className="w-3.5 h-3.5 fill-gray-900 text-gray-900" />
+                         <span className="text-sm font-medium">{Number(selectedItem.rating).toFixed(1)}</span>
+                       </div>
+                     ) : <span className="shrink-0 text-xs font-medium text-gray-500">New</span>}
                    </div>
-                   <p className="text-sm text-gray-500 truncate mb-1">{selectedItem.address || selectedItem.location}</p>
+                   <p className="mb-1 line-clamp-2 break-words text-sm leading-5 text-gray-500">{selectedItem.address || selectedItem.location}</p>
                    <div className="text-sm font-semibold text-gray-900 mt-1">
                       R{(selectedItem.regularPrice || selectedItem.price || 0).toLocaleString()} 
                       <span className="font-normal text-gray-500"> total</span>

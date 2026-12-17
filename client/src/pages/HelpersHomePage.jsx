@@ -4,9 +4,6 @@ import HelperItem from '../components/HelperItem';
 import { 
   Search,
   SlidersHorizontal,
-  Map,
-  List as ListIcon,
-  MapPin
 } from 'lucide-react';
 
 const categories = [
@@ -27,7 +24,6 @@ const HelpersHomePage = () => {
   const [helpers, setHelpers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [showMap, setShowMap] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('featured');
 
@@ -36,7 +32,7 @@ const HelpersHomePage = () => {
     const fetchHelpers = async () => {
       try {
         setLoading(true);
-        const response = await fetch('/api/helper/get');
+        const response = await fetch('/api/helper/get?limit=60');
         
         if (!response.ok) {
           throw new Error(`Failed to fetch helpers: ${response.status} ${response.statusText}`);
@@ -64,15 +60,12 @@ const HelpersHomePage = () => {
     
     // Apply search filter
     if (searchQuery.trim()) {
-      categoryHelpers = categoryHelpers.filter(helper => 
-        helper.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        helper.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        helper.skills?.some(skill => 
-          skill.toLowerCase().includes(searchQuery.toLowerCase())
-        ) ||
-        helper.location?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        helper.address?.toLowerCase().includes(searchQuery.toLowerCase())
-      );
+      const query = searchQuery.trim().toLowerCase();
+      categoryHelpers = categoryHelpers.filter((helper) => {
+        const searchableText = [helper.name, helper.description, helper.location, helper.address, helper.near, helper.type, ...(Array.isArray(helper.skills) ? helper.skills : []), ...(Array.isArray(helper.serviceList) ? helper.serviceList.map((service) => service.name) : [])]
+          .filter(Boolean).join(' ').toLowerCase();
+        return searchableText.includes(query);
+      });
     }
     
     // Apply sorting
@@ -83,7 +76,7 @@ const HelpersHomePage = () => {
         case 'price-high':
           return (b.regularPrice || 0) - (a.regularPrice || 0);
         case 'rating':
-          return (b.rating || 0) - (a.rating || 0);
+          return ((Number(b.comments?.length) > 0 ? b.rating : 0) || 0) - ((Number(a.comments?.length) > 0 ? a.rating : 0) || 0);
         default: // 'featured'
           return (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
       }
@@ -140,11 +133,13 @@ const HelpersHomePage = () => {
       
       {/* Sticky Header with Categories and Search */}
       <div className="app-safe-top sticky top-0 z-40 bg-slate-50 dark:bg-gray-950/80 backdrop-blur-md border-b border-gray-200 dark:border-gray-800 shadow-sm">
-         {/* Top section: Search & Filters */}
+         {/* Search and sorting */}
          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
             <div className="flex items-center justify-between gap-4">
-              {/* Search Pill */}
-            
+              <label className="relative min-w-0 flex-1">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search professionals, services or area" aria-label="Search professionals, services or area" className="w-full rounded-full border border-gray-300 bg-white py-3 pl-10 pr-4 text-sm text-gray-900 shadow-sm outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:border-gray-700 dark:bg-gray-900 dark:text-white dark:focus:ring-rose-900/30" />
+              </label>
               <div className="hidden md:flex items-center gap-3">
                  {/* Sort Select */}
                  <div className="flex items-center border border-gray-300 dark:border-gray-700 rounded-full px-1 py-1 pr-3 hover:shadow-md transition-shadow">
@@ -165,7 +160,7 @@ const HelpersHomePage = () => {
               </div>
             </div>
          </div>
-         
+
          {/* Categories Scrollable Bar */}
          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex items-center gap-8 overflow-x-auto pt-2 pb-1 scrollbar-hide">
@@ -187,12 +182,11 @@ const HelpersHomePage = () => {
 
       {/* Main Content Area */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-         <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-rose-100 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:flex-row sm:items-center sm:justify-between">
+         <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h1 className="text-sm font-black text-gray-900 dark:text-white">Need a worker soon?</h1>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Send a job request to matching local workers. No passenger rides.</p>
+              <h1 className="text-sm font-black text-gray-900 dark:text-white">Find your local professional</h1>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Compare real profiles, listed services, prices and availability before you request a booking.</p>
             </div>
-            <button type="button" onClick={() => navigate('/work-now')} className="shrink-0 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-rose-700">Find a worker</button>
          </div>
          <div className="flex justify-between items-center mb-6 md:hidden">
             {/* Mobile Filters and Sort */}
@@ -212,24 +206,9 @@ const HelpersHomePage = () => {
                </select>
             </div>
          </div>
-         
-         {/* Keep the unfinished helper map control out of mobile listing cards. */}
-         <div className="mb-5 hidden justify-end lg:flex">
-         <button
-           onClick={() => setShowMap(!showMap)}
-           className="flex items-center gap-2 rounded-full bg-gray-900 px-5 py-3.5 text-sm font-semibold text-white shadow-xl transition-transform hover:scale-105"
-         >
-           {showMap ? (
-             <><span>Show list</span> <ListIcon className="w-4 h-4" /></>
-           ) : (
-             <><span>Show map</span> <Map className="w-4 h-4" /></>
-           )}
-         </button>
-         </div>
 
-         <div className={`flex flex-col lg:flex-row gap-8`}>
-            {/* Grid */}
-            <div className={`${showMap ? 'lg:w-[60%] xl:w-[65%]' : 'w-full'}`}>
+         <p className="mb-4 text-xs font-semibold text-gray-500 dark:text-gray-400">{filteredHelpers.length} professional{filteredHelpers.length === 1 ? '' : 's'}{activeTab !== 'all' ? ` · ${categories.find((category) => category.id === activeTab)?.label || activeTab}` : ''}</p>
+         <div>
                {filteredHelpers.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-20 text-center">
                      <div className="w-16 h-16 bg-gray-50 dark:bg-gray-800 rounded-full flex items-center justify-center mb-4">
@@ -242,21 +221,10 @@ const HelpersHomePage = () => {
                ) : (
                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-6 gap-y-10">
                       {filteredHelpers.map(helper => (
-                         <HelperItem key={helper._id} helper={helper} compactMode={false} />
+                         <HelperItem key={helper._id} helper={helper} />
                       ))}
                    </div>
                )}
-            </div>
-            
-            {/* Map Area */}
-            {showMap && (
-               <div className="hidden lg:block lg:w-[40%] xl:w-[35%] h-[calc(100vh-220px)] sticky top-[190px] rounded-2xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-800">
-                  <div className="w-full h-full flex flex-col items-center justify-center">
-                     <MapPin className="w-12 h-12 text-gray-400 mb-4" />
-                     <p className="font-semibold text-gray-900 dark:text-white">Map integration available soon</p>
-                  </div>
-               </div>
-            )}
          </div>
       </main>
     </div>

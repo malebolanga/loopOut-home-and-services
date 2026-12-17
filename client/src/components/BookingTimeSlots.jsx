@@ -19,6 +19,8 @@ export default function BookingTimeSlots({
   isTimeSlotBooked,
   isDateFullyBooked,
   customSlots = DEFAULT_SLOTS,
+  operatingHours,
+  durationMinutes = 60,
   className = '',
   label = 'Available Time Slots'
 }) {
@@ -31,8 +33,26 @@ export default function BookingTimeSlots({
     );
   }
 
-  const isFull = isDateFullyBooked ? isDateFullyBooked(selectedDate, customSlots) : false;
-  const isSelectedTimeTaken = selectedTime && isTimeSlotBooked ? isTimeSlotBooked(selectedDate, selectedTime) : false;
+  const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const date = new Date(`${selectedDate}T00:00:00`);
+  const schedule = Number.isNaN(date.getTime()) ? null : operatingHours?.[dayNames[date.getDay()]];
+  const isClosed = schedule?.closed === true;
+  const toMinutes = (time) => {
+    const [hours, minutes] = String(time || '').split(':').map(Number);
+    return Number.isFinite(hours) && Number.isFinite(minutes) ? hours * 60 + minutes : null;
+  };
+  const openingMinute = toMinutes(schedule?.open) ?? 8 * 60;
+  const closingMinute = toMinutes(schedule?.close) ?? 19 * 60;
+  const safeDuration = Math.max(30, Number(durationMinutes) || 60);
+  const availableSlots = operatingHours && schedule
+    ? (isClosed ? [] : Array.from({ length: Math.max(0, Math.ceil((closingMinute - openingMinute - safeDuration) / 30) + 1) }, (_, index) => openingMinute + index * 30)
+      .filter((minute) => minute + safeDuration <= closingMinute)
+      .map((minute) => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`))
+    : customSlots;
+  const isFull = availableSlots.length > 0 && isTimeSlotBooked
+    ? availableSlots.every((slot) => isTimeSlotBooked(selectedDate, slot, safeDuration))
+    : Boolean(isDateFullyBooked && !operatingHours && isDateFullyBooked(selectedDate, customSlots));
+  const isSelectedTimeTaken = selectedTime && isTimeSlotBooked ? isTimeSlotBooked(selectedDate, selectedTime, safeDuration) : false;
 
   return (
     <div className={`space-y-3 min-w-0 ${className}`}>
@@ -53,6 +73,9 @@ export default function BookingTimeSlots({
         </div>
       )}
 
+      {isClosed && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">This provider is closed on this day. Choose another date.</div>}
+      {!isClosed && schedule && <p className="text-[10px] font-semibold text-gray-500">Provider hours: {schedule.open}–{schedule.close} · showing start times that fit your selected duration.</p>}
+
       {isSelectedTimeTaken && !isFull && (
         <div className="p-3 bg-amber-50 border border-amber-300 rounded-2xl flex items-start gap-2.5 text-amber-800 text-xs font-bold animate-fadeIn">
           <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
@@ -61,8 +84,8 @@ export default function BookingTimeSlots({
       )}
 
       <div className="grid grid-cols-2 min-[390px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2 min-w-0">
-        {customSlots.map((slot) => {
-          const booked = isTimeSlotBooked ? isTimeSlotBooked(selectedDate, slot) : false;
+        {availableSlots.map((slot) => {
+          const booked = isTimeSlotBooked ? isTimeSlotBooked(selectedDate, slot, safeDuration) : false;
           const isSelected = selectedTime === slot;
 
           if (booked) {
@@ -97,6 +120,7 @@ export default function BookingTimeSlots({
             </button>
           );
         })}
+        {availableSlots.length === 0 && !isClosed && <p className="col-span-full text-xs text-gray-500">No start times fit within these hours for the selected duration.</p>}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 text-[9px] font-bold text-gray-400 uppercase tracking-wider min-w-0">

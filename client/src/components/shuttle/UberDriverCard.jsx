@@ -468,9 +468,9 @@ const UberDriverCard = ({
       {isExpanded && (
         <div className="w-full max-w-7xl mx-auto p-4 sm:p-6 space-y-4 max-h-[78vh] overflow-y-auto no-scrollbar animate-slide-up-fade">
           {/* Top Row: Driver Profile & Face + Car Number Plate */}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             {/* Driver Face & Details */}
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex w-full min-w-0 items-center gap-3 sm:flex-1">
               <div className="relative shrink-0">
                 {driverPhoto ? <img src={driverPhoto} alt={driverDisplayName} className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-teal-500 shadow-md ring-2 ring-teal-500/20" /> : <span aria-label="Driver photo unavailable" className="flex w-14 h-14 sm:w-16 sm:h-16 items-center justify-center rounded-full border-2 border-teal-500 bg-teal-50 text-teal-700 shadow-md ring-2 ring-teal-500/20"><Users className="w-6 h-6" /></span>}
                 {isDriverLiveGprs && <span className="absolute bottom-0 right-0 w-4 h-4 rounded-full bg-blue-500 border-2 border-white dark:border-gray-900" title="Sharing live GPS" />}
@@ -526,15 +526,15 @@ const UberDriverCard = ({
             </div>
 
             {/* Car Number Plate Badge & Rate */}
-            <div className="text-right shrink-0">
+            <div className="flex w-full shrink-0 items-center justify-between gap-3 text-left sm:w-auto sm:flex-col sm:items-end sm:text-right">
               <div className="inline-block px-3 py-1 rounded-lg bg-yellow-300 text-gray-950 border-2 border-gray-900 shadow font-mono font-black text-xs sm:text-sm tracking-wider">
                 {plateNumber}
               </div>
-              <div className="mt-1">
+              <div className="text-right sm:mt-1">
                 <span className="text-2xl font-black text-amber-500">
                   {firstStopFare === null ? 'Fare unavailable' : `R${firstStopFare}`}
                 </span>
-                <span className="text-[11px] text-gray-400 block -mt-0.5 font-medium">
+                <span className="block max-w-[15rem] text-[11px] font-medium text-gray-400 -mt-0.5 sm:max-w-[12rem]">
                   {firstPricedStop?.city
                     ? `${firstPricedStop.isFinalDestination ? firstPricedStop.city : `1st pitstop: ${firstPricedStop.city}`} · choose stop on request`
                     : 'select a destination to confirm fare'}

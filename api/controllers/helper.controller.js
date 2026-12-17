@@ -22,8 +22,11 @@ export const createHelper = async (req, res, next) => {
       return next(errorHandler(400, textCheck.message));
     }
 
+    const profileData = { ...req.body };
+    ['userRef', 'creator', 'rating', 'comments', 'bookingsCount'].forEach((field) => delete profileData[field]);
+    Object.keys(profileData).filter((field) => field.startsWith('$')).forEach((field) => delete profileData[field]);
     const helper = await Helper.create({
-      ...req.body,
+      ...profileData,
       userRef: req.user.id
     });
     // Create notifications for users in the area
@@ -70,6 +73,7 @@ export const getHelpers = async (req, res, next) => {
       ...(req.query.userId && { userRef: req.query.userId }),
       ...(req.query.type && { type: req.query.type }),
       ...(req.query.category && { type: req.query.category }),
+      ...(req.query.providerType && { providerType: req.query.providerType }),
       ...(Object.keys(price).length && { regularPrice: price }),
       ...(req.query.address && { address: { $regex: req.query.address, $options: 'i' } }),
       ...(req.query.location && { address: { $regex: req.query.location, $options: 'i' } }),
@@ -124,9 +128,12 @@ export const updateHelper = async (req, res, next) => {
       }
     }
 
+    const profileUpdates = { ...req.body };
+    ['userRef', 'creator', 'rating', 'comments', 'bookingsCount'].forEach((field) => delete profileUpdates[field]);
+    Object.keys(profileUpdates).filter((field) => field.startsWith('$')).forEach((field) => delete profileUpdates[field]);
     const updatedHelper = await Helper.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      profileUpdates,
       { new: true }
     );
     res.status(200).json(updatedHelper);
