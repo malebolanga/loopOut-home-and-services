@@ -492,7 +492,7 @@ export default function Adiver() {
                 icon: <FaBell className="text-purple-600" />,
                 title: "Report Scams",
                 points: [
-                  "Email: info@loupeout.com",
+                  "Email: support@loopOut.co.za",
                   "Phone: 083 894 9697",
                 ],
               },

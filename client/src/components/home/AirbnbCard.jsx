@@ -306,7 +306,7 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
             <div className="flex items-center gap-0.5">
               {item.rating > 0 ? (
                 <>
-                  <StarIconSolid className="w-3 h-3 text-gray-900 dark:text-white shrink-0" />
+                  <StarIconSolid className="w-3 h-3 text-amber-400 shrink-0" />
                   <span className={`font-semibold text-gray-900 dark:text-white ${reducedSize ? 'text-[10px]' : 'text-[11px]'}`}>
                     {item.rating.toFixed(1)}
                   </span>

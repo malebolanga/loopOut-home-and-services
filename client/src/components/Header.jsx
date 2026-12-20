@@ -915,13 +915,13 @@ export default function Header() {
               >
                 <div className="relative">
                   <div className="absolute inset-0 rounded-full bg-rose-500/20 blur-lg" />
-                  <BrandIcon className="relative z-10 h-8 w-8" />
+                  <BrandIcon className="relative z-10 h-10 w-10 md:h-11 md:w-11" />
                 </div>
                 <div className="hidden sm:block">
-                  <h1 className="text-lg font-black leading-none tracking-tighter">
+                  <h1 className="text-xl font-black leading-none tracking-tight">
                     <span className="text-rose-500">loop</span><span className="text-orange-500">Out</span>
                   </h1>
-                  <p className="mt-1 text-[8px] font-bold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Your local hub</p>
+                  <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">Your local hub</p>
                 </div>
               </Link>
             </div>
@@ -933,8 +933,8 @@ export default function Header() {
                 aria-label="Open search"
                 className="search-trigger w-full flex items-center gap-2.5 rounded-full border border-slate-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-all duration-300 cursor-pointer bg-white dark:bg-gray-900 py-2 px-2.5"
               >
-                <div className="w-7 h-7 flex-shrink-0 bg-gradient-to-br from-rose-500 to-rose-600 rounded-full flex items-center justify-center text-white shadow-md shadow-rose-200">
-                  <MagnifyingGlassIcon className="w-3.5 h-3.5 stroke-[2.5px]" />
+                <div className="w-8 h-8 flex-shrink-0 bg-gradient-to-br from-rose-600 to-rose-700 rounded-full flex items-center justify-center text-white shadow-md shadow-rose-200">
+                  <BrandIcon className="h-6 w-6" color="white" />
                 </div>
                 <span className="text-[13px] font-black text-slate-900 dark:text-white leading-tight truncate">Where to?</span>
               </button>
@@ -1122,21 +1122,36 @@ export default function Header() {
             transition={{ type: 'tween', duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
             className="search-container fixed inset-0 bg-gray-50 dark:bg-gray-950 z-[1001] flex flex-col md:max-w-md md:left-auto md:right-0 md:shadow-2xl overflow-hidden"
           >
-            <div className="app-safe-top flex-shrink-0 bg-white dark:bg-gray-900 px-4 sm:px-6 pt-4 pb-4 flex items-center justify-between">
-              <div className="flex gap-8 overflow-x-auto scrollbar-hide py-2">
+            <div className="app-safe-top flex-shrink-0 bg-white dark:bg-gray-900 px-4 sm:px-6 pt-3 pb-2">
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-gray-400">Explore LoopOut</p>
+                  <h2 className="mt-0.5 text-lg font-extrabold tracking-tight text-gray-900 dark:text-white">Search</h2>
+                </div>
+                <button
+                  onClick={() => setShowSearch(false)}
+                  aria-label="Close search"
+                  className="grid h-10 w-10 place-items-center rounded-full bg-gray-100 text-gray-700 transition hover:bg-gray-200 active:scale-95 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+              <div role="tablist" aria-label="Search categories" className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
                 {[
                   { id: 'all', label: 'Universe', icon: Sparkles, color: 'rose' },
                   { id: 'properties', label: 'Homes', icon: HomeIcon, color: 'rose' },
                   { id: 'food', label: 'Food & Lunch', icon: UtensilsCrossed, color: 'orange', path: '/food' },
-                  { id: 'events', label: 'Experiences', icon: MagnifyingGlassIcon, color: 'rose' },
+                  { id: 'events', label: 'Experiences', icon: CalendarDaysIcon, color: 'rose' },
                   { id: 'helpers', label: 'Helpers', icon: BriefcaseIcon, color: 'rose' }
                 ].map((item) => {
                   const Icon = item.icon;
                   const isActive = searchType === item.id;
                   
                   return (
-                    <button 
+                    <button
                       key={item.id}
+                      role="tab"
+                      aria-selected={isActive}
                       onClick={() => {
                         if (item.path) {
                           navigate(item.path);
@@ -1145,43 +1160,23 @@ export default function Header() {
                           setSearchType(item.id);
                         }
                       }}
-                      className="flex flex-col items-center gap-2 relative outline-none"
+                      className={`relative flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-2xl px-1 py-2 outline-none transition-colors ${isActive ? 'bg-rose-50 dark:bg-rose-500/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800'}`}
                     >
-                       <motion.div 
-                         animate={isActive ? { scale: [1, 1.15, 1], rotate: [0, 5, -5, 0] } : { scale: 1, rotate: 0 }}
-                         transition={{ duration: 0.4, ease: "backOut" }}
-                         className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all duration-300 ${isActive ? 'bg-rose-500 text-white shadow-lg shadow-rose-200' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-white hover:-translate-y-1'}`}
-                       >
-                          <Icon className="w-6 h-6" />
-                       </motion.div>
-                       
-                       <motion.span 
-                         animate={{ opacity: isActive ? 1 : 0.4, scale: isActive ? 1.05 : 1 }}
-                         className={`text-[10px] font-black uppercase tracking-widest transition-colors ${isActive ? 'text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'}`}
-                       >
-                         {item.label}
-                       </motion.span>
-                       
-                       {isActive && (
-                         <motion.div 
-                           layoutId="categoryLine" 
-                           className="absolute -bottom-1 w-6 h-1 bg-rose-500 rounded-full" 
-                         />
-                       )}
+                      <motion.div
+                        animate={{ scale: isActive ? 1.04 : 1 }}
+                        transition={{ duration: 0.2 }}
+                        className={`grid h-9 w-9 place-items-center rounded-xl transition-colors ${isActive ? 'bg-rose-500 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'}`}
+                      >
+                        <Icon className="h-5 w-5" />
+                      </motion.div>
+                      <motion.span className={`text-center text-[9px] font-bold leading-tight transition-colors ${isActive ? 'text-rose-700 dark:text-rose-300' : 'text-gray-600 dark:text-gray-400'}`}>
+                        {item.label}
+                      </motion.span>
                     </button>
                   );
                 })}
               </div>
-              
-              <button
-                onClick={() => setShowSearch(false)}
-                aria-label="Close search"
-                className="w-10 h-10 rounded-full bg-slate-100 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-gray-700 transition-all active:scale-90"
-              >
-                <XMarkIcon className="w-5 h-5 text-slate-900 dark:text-white" />
-              </button>
             </div>
-
             {/* Scrollable Content Area */}
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
                {/* Section: WHERE? */}
@@ -1197,13 +1192,12 @@ export default function Header() {
                        value={searchTerm}
                        onChange={(e) => setSearchTerm(e.target.value)}
                        onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                       className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 text-gray-900 dark:text-white rounded-2xl py-4 pl-12 pr-12 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition-all outline-none font-medium placeholder-gray-500 dark:placeholder-gray-500"
+                       className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 text-gray-900 dark:text-white rounded-2xl py-4 pl-12 pr-14 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition-all outline-none font-medium placeholder-gray-500 dark:placeholder-gray-500"
                      />
-                     <button 
-                       aria-label="Voice search"
-                       className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-gray-600 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all"
+                     <button type="button" aria-label="Voice search"
+                       className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl text-gray-600 transition-all hover:bg-rose-50 hover:text-rose-500 dark:text-gray-300 dark:hover:bg-rose-500/10"
                      >
-                        <MicrophoneIcon className="w-5 h-5" />
+                        <MicrophoneIcon className="h-5 w-5" />
                      </button>
                   </div>
 

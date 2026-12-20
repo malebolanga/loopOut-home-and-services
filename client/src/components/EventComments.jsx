@@ -432,7 +432,7 @@ const EventComments = ({ eventId, maxComments = 3, onTotalComments, onRatings, s
         ) : (
           <div className="mb-6 p-5 bg-rose-50 border border-rose-100 rounded-2xl text-center">
              <div className="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <FaStar className="text-rose-500 text-xl" />
+                <FaStar className="text-amber-400 text-xl" />
              </div>
              <h3 className="text-rose-900 font-bold mb-1">Exclusive Review Access</h3>
              <p className="text-gray-600 text-xs px-4 mb-4">Sharing your experience helps the community. Please complete a booking first to unlock reviews for this listing.</p>
@@ -501,7 +501,7 @@ const EventComments = ({ eventId, maxComments = 3, onTotalComments, onRatings, s
         ) : (
           <div className="mb-4 bg-rose-50 border border-rose-100 rounded-2xl p-5 text-center">
              <div className="w-10 h-10 bg-rose-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <FaStar className="text-rose-500 text-lg" />
+                <FaStar className="text-amber-400 text-lg" />
              </div>
              <h3 className="text-rose-900 font-bold mb-1">Review After Booking</h3>
              <p className="text-gray-600 text-xs px-4 mb-3">Share your experience with the community. Complete a booking first to unlock reviews.</p>

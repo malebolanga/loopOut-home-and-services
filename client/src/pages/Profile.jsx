@@ -1891,7 +1891,7 @@ export default function Profile() {
                     <p className="text-sm text-[#767676] dark:text-white mb-1">Rating</p>
                     <div className="flex items-center gap-2">
                       <p className="text-3xl font-bold text-[#484848] dark:text-white">0.0</p>
-                      <StarIcon className="w-5 h-5 text-[#FF5A5F] fill-[#FF5A5F]" />
+                      <StarIcon className="w-5 h-5 text-amber-400 fill-amber-400" />
                     </div>
                   </div>
                 </div>

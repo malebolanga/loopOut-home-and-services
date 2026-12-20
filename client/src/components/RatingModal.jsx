@@ -392,7 +392,7 @@ export default function RatingModal({
                               >
                                 {star <= categoryRatings[category.field]
                                   ? <StarIcon className="h-6 w-6 text-amber-400" />
-                                  : <StarOutline className="h-6 w-6 text-gray-300" />}
+                                  : <StarOutline className="h-6 w-6 text-amber-300" />}
                               </button>
                             ))}
                           </div>
@@ -416,7 +416,7 @@ export default function RatingModal({
                             className="p-1 transition-transform hover:scale-125 active:scale-95 focus:outline-none cursor-pointer"
                             aria-label={`Rate ${star} star`}
                           >
-                            {star <= currentStars ? <StarIcon className="w-9 h-9 text-amber-400 drop-shadow-sm transition-colors" /> : <StarOutline className="w-9 h-9 text-gray-300 transition-colors" />}
+                            {star <= currentStars ? <StarIcon className="w-9 h-9 text-amber-400 drop-shadow-sm transition-colors" /> : <StarOutline className="w-9 h-9 text-amber-300 transition-colors" />}
                           </button>
                         ))}
                       </div>

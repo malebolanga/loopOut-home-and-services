@@ -531,7 +531,7 @@ export default function EventPage() {
                     <div className="flex flex-col items-end">
                       <div className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Quality</div>
                       <div className="flex items-center gap-1 bg-amber-50 text-amber-600 px-3 py-1 rounded-full font-bold text-xs border border-amber-100">
-                        <StarIconSolid className="w-3 h-3" /> {event.rating || '4.9'}
+                        <StarIconSolid className="w-3 h-3 text-amber-400" /> {event.rating || '4.9'}
                       </div>
                     </div>
                   </div>

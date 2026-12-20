@@ -39,15 +39,12 @@ export default {
       },
       fontFamily: {
         sans: [
-          '"Plus Jakarta Sans"',
-          'Inter',
+          'Manrope',
+          'Arial',
           'system-ui',
           '-apple-system',
           'BlinkMacSystemFont',
           '"Segoe UI"',
-          'Roboto',
-          '"Helvetica Neue"',
-          'Arial',
           'sans-serif',
           '"Apple Color Emoji"',
           '"Segoe UI Emoji"',

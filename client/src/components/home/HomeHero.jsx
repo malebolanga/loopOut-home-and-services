@@ -109,7 +109,7 @@ export const HomeHero = ({ navigate, compact = false }) => {
               {slide.category}
             </span>
 
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white leading-[1.08] tracking-tight max-w-2xl">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-white leading-[1.08] tracking-tight max-w-2xl">
               {slide.headline}
             </h1>
 

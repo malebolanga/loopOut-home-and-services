@@ -124,12 +124,88 @@ function normalizeGoodsOrder(order) {
   };
 }
 
+function normalizeServiceActivity(record, kind) {
+  const id = String(record._id || record.id || '');
+  const status = record.status || 'pending';
+  const value = normalizedStatus(status);
+  const quoteStatus = normalizedStatus(record.quoteStatus);
+  const cancelled = isCancelled(status);
+  const completed = isComplete(status) || ['service_completed', 'paid'].includes(value);
+  const role = kind === 'moving' ? 'Requester' : kind === 'roadside' ? 'Customer' : '';
+  let title = '';
+  let date = kind === 'shuttle' ? record.shuttleRef?.departureDate || record.shuttleRef?.departureAt || record.createdAt : record.createdAt || record.requestedAt || record.scheduledFor;
+  let location = '';
+  let price = null;
+  let pricePrefix = 'R';
+  let summary = '';
+  let nextStep = '';
+  let needsAction = false;
+  let resourceType = kind;
+
+  if (kind === 'taxi') {
+    title = `${record.pickup?.address || 'Pickup'} → ${record.destination?.address || 'Destination'}`;
+    location = record.pickup?.address || '';
+    price = record.fareConfirmed ?? record.fareEstimate;
+    if (record.fareConfirmed == null) pricePrefix = 'Est. R';
+    summary = record.status === 'searching' ? 'Taxi ride request' : record.driverRef?.username ? `Driver: ${record.driverRef.username}` : 'Taxi ride';
+    if (value === 'searching') nextStep = 'LoopOut is looking for an available driver.';
+    else if (value === 'accepted' || value === 'driver_arriving') nextStep = record.fareConfirmed != null && !record.fareAcceptedByPassenger ? 'Review the driver’s fare before the trip starts.' : 'Your driver is on the way.';
+    else if (value === 'in_progress') nextStep = 'Your ride is in progress.';
+    else if (value === 'unmatched') { nextStep = 'No driver accepted this request. Try requesting again.'; needsAction = true; }
+    needsAction = ['accepted', 'driver_arriving'].includes(value) && record.fareConfirmed != null && !record.fareAcceptedByPassenger;
+    resourceType = 'taxi';
+  } else if (kind === 'shuttle') {
+    title = record.shuttleRef?.destination || record.shuttleRef?.title || 'Shuttle seat booking';
+    location = [record.pickupLocation, record.dropoffLocation || record.destinationStop].filter(Boolean).join(' → ');
+    price = record.totalPrice;
+    summary = `${Number(record.seatsBooked || 1)} seat${Number(record.seatsBooked || 1) === 1 ? '' : 's'}${record.shuttleRef?.departureTime ? ` · Departs ${record.shuttleRef.departureTime}` : ''}`;
+    if (value === 'pending_approval') nextStep = 'Waiting for the shuttle driver to approve your seat.';
+    else if (value === 'approved') nextStep = 'Your seat is approved. Check the ticket for payment and boarding details.';
+    else if (value === 'payment_reported') nextStep = 'Your payment report is waiting for confirmation.';
+    else if (value === 'paid') nextStep = 'Your booking is paid. Keep your boarding pass ready.';
+    resourceType = 'shuttle';
+  } else if (kind === 'moving') {
+    title = `Moving delivery · ${record.itemDescription || 'Transport request'}`;
+    location = [record.pickupAddress, record.dropoffAddress].filter(Boolean).join(' → ');
+    price = record.finalPrice ?? record.quoteAmount;
+    summary = 'Moving delivery request';
+    if (value === 'pending') nextStep = 'Waiting for the driver to respond.';
+    else if (value === 'accepted' && quoteStatus === 'pending') { nextStep = 'A quote is ready. Review it before the driver travels.'; needsAction = true; }
+    else if (value === 'accepted' && quoteStatus === 'not_proposed') nextStep = 'The driver accepted. Waiting for their quote.';
+    else if (value === 'accepted') nextStep = 'Quote approved. Coordinate pickup with your driver.';
+    else if (value === 'in_progress') nextStep = 'Your moving delivery is in progress.';
+    else if (value === 'declined') nextStep = 'The driver declined this request.';
+    resourceType = 'moving';
+  } else {
+    const issue = record.description || record.issueType || 'Roadside assistance';
+    title = `${record.serviceType === 'mechanic' ? 'Car mechanic' : 'Roadside tire help'} · ${issue}`;
+    location = record.address || '';
+    price = record.quoteAmount ?? (Number(record.budget) > 0 ? record.budget : null);
+    summary = record.vehicleType ? `${record.vehicleType}${record.spareWheelStatus && record.spareWheelStatus !== 'not-applicable' ? ` · Spare wheel: ${record.spareWheelStatus}` : ''}` : 'Roadside service request';
+    if (value === 'searching') nextStep = 'Looking for a nearby verified professional.';
+    else if (value === 'accepted' && quoteStatus === 'pending') { nextStep = 'A quote is ready. Approve it before the provider travels.'; needsAction = true; }
+    else if (value === 'accepted' && quoteStatus === 'not_submitted') nextStep = 'A professional accepted. Waiting for their quote.';
+    else if (value === 'accepted' && quoteStatus === 'approved') nextStep = 'Quote approved. The professional can travel to you.';
+    else if (value === 'enroute') nextStep = 'The professional is on the way.';
+    else if (value === 'ongoing') nextStep = 'Your roadside service is in progress.';
+    else if (value === 'unmatched') { nextStep = 'No professional accepted this request.'; needsAction = true; }
+    resourceType = 'roadside';
+  }
+
+  return {
+    id, kind, raw: record, title, resourceType, status, image: '',
+    step: completed ? 3 : ['in_progress', 'ongoing', 'enroute', 'driver_arriving'].includes(value) ? 2 : ['accepted', 'approved', 'paid', 'payment_reported'].includes(value) ? 1 : 0,
+    date: formatDate(date), location, price, pricePrefix, summary, nextStep, role, needsAction,
+    completed, cancelled, isReviewed: Boolean(record.passengerRating || record.ratingStars),
+  };
+}
+
 function ProgressSteps({ labels, current, cancelled = false, tone = 'rose' }) {
   if (cancelled) {
     return <p className="rounded-xl bg-gray-100 px-3 py-2 text-xs font-bold text-gray-500 dark:bg-gray-800 dark:text-gray-300">This booking was cancelled.</p>;
   }
 
-  const activeClass = tone === 'amber' ? 'bg-amber-500 ring-amber-500/15' : 'bg-rose-500 ring-rose-500/15';
+  const activeClass = tone === 'amber' ? 'bg-amber-500 ring-amber-500/15' : tone === 'blue' ? 'bg-blue-600 ring-blue-600/15' : 'bg-rose-500 ring-rose-500/15';
   return (
     <ol className="grid grid-cols-4 gap-1.5" aria-label="Progress">
       {labels.map((label, index) => {
@@ -151,13 +227,14 @@ function ProgressSteps({ labels, current, cancelled = false, tone = 'rose' }) {
 function ActivityCard({ item, busy, onComplete, onRate, onOpen, onMessage, onCancel, onGoodsStatus, onReportIssue }) {
   const isFood = item.kind === 'food';
   const isGoods = item.kind === 'goods';
+  const isServiceActivity = ['taxi', 'shuttle', 'moving', 'roadside'].includes(item.kind);
   const isBarberBooking = item.kind === 'booking' && isBarberBookingRecord(item.raw || {});
   const barberBookingDetails = getBarberBookingDetails(item.raw || {});
   const isCarWash = item.kind === 'booking' && isCarWashBookingRecord(item.raw || {});
   const carWashDetails = isCarWash ? getCarWashBookingDetails(item.raw || {}) : null;
   const requestMessageDetails = parseBookingMessageDetails(item.raw?.message);
-  const needsRating = item.completed && (isFood ? !item.raw.isRated : !item.isReviewed);
-  const actionText = item.needsAction
+  const needsRating = item.completed && (isFood ? !item.raw.isRated : item.kind === 'booking' && !item.isReviewed);
+  const actionText = isServiceActivity ? (item.needsAction ? item.kind === 'taxi' ? 'Review fare' : 'Review quote' : item.kind === 'taxi' ? 'Open taxi ride' : item.kind === 'shuttle' ? 'Open boarding pass' : item.kind === 'moving' ? 'Track delivery' : 'Open service request') : item.needsAction
     ? (isFood ? (item.fulfillment === 'delivery' ? 'Confirm delivery received' : 'I collected this order') : 'Confirm complete & rate')
     : needsRating ? (isFood ? 'Rate this order' : isBarberBookingRecord(item.raw) && item.raw?.selectedPerformer ? `Rate ${item.raw.selectedPerformer}` : 'Rate your provider') : isFood ? 'View food orders' : isGoods ? 'Item request' : 'View details';
 
@@ -170,16 +247,16 @@ function ActivityCard({ item, busy, onComplete, onRate, onOpen, onMessage, onCan
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-sm font-black text-slate-900 dark:text-white">{item.title}</h2>
-            <span className={`rounded-full px-2 py-1 text-[9px] font-black uppercase tracking-wide ${isFood ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'}`}>
-              {isFood ? item.fulfillment === 'delivery' ? 'Delivery' : 'Collection' : isGoods ? `Marketplace · ${item.role}` : item.resourceType}
+            <span className={`rounded-full px-2 py-1 text-[9px] font-black uppercase tracking-wide ${isFood ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' : isServiceActivity ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300' : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'}`}>
+              {isFood ? item.fulfillment === 'delivery' ? 'Delivery' : 'Collection' : isGoods ? `Marketplace · ${item.role}` : isServiceActivity ? item.kind === 'taxi' ? 'Taxi' : item.kind === 'shuttle' ? 'Shuttle' : item.kind === 'moving' ? 'Moving delivery' : 'Roadside help' : item.resourceType}
             </span>
           </div>
           <p className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-gray-400">{item.date}</p>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-gray-400">
-            {isFood ? (item.items.length ? item.items.map((entry) => `${entry.quantity || entry.qty || 1}× ${entry.name || entry.title || 'Item'}`).join(', ') : `Order #${item.id.slice(-6).toUpperCase()}`) : isGoods ? `With ${item.role === 'seller' ? item.buyerName : item.sellerName}` : `With ${item.provider}`}
+            {isFood ? (item.items.length ? item.items.map((entry) => `${entry.quantity || entry.qty || 1}× ${entry.name || entry.title || 'Item'}`).join(', ') : `Order #${item.id.slice(-6).toUpperCase()}`) : isGoods ? `With ${item.role === 'seller' ? item.buyerName : item.sellerName}` : isServiceActivity ? item.summary : `With ${item.provider}`}
           </p>
         </div>
-        {item.price != null && <span className="max-w-[38%] shrink-0 truncate text-right text-xs font-black text-slate-800 dark:text-gray-200">R{Number(item.price).toLocaleString('en-ZA', { maximumFractionDigits: 2 })}</span>}
+        {item.price != null && <span className="max-w-[38%] shrink-0 truncate text-right text-xs font-black text-slate-800 dark:text-gray-200">{item.pricePrefix || 'R'}{Number(item.price).toLocaleString('en-ZA', { maximumFractionDigits: 2 })}</span>}
       </div>
 
       {item.location && <p className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-gray-400"><MapPin className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{item.location}</span></p>}
@@ -211,15 +288,17 @@ function ActivityCard({ item, busy, onComplete, onRate, onOpen, onMessage, onCan
         <div className="mb-3 flex items-center justify-between gap-2">
           <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-gray-400">{item.cancelled ? 'Status' : 'Progress'}</span>
           <span className={`min-w-0 max-w-[58%] truncate rounded-full px-2.5 py-1 text-right text-[9px] font-black uppercase tracking-wide ${item.cancelled ? 'bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-300' : item.needsAction ? 'bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300' : item.completed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-slate-200 text-slate-700 dark:bg-gray-800 dark:text-gray-300'}`}>
-            {item.cancelled ? 'Cancelled' : item.needsAction ? 'Needs your attention' : item.completed ? 'Complete' : item.status}
+            {item.cancelled ? 'Cancelled' : item.needsAction ? 'Needs your attention' : item.completed ? 'Complete' : String(item.status).replaceAll('_', ' ')}
           </span>
         </div>
-        <ProgressSteps labels={isFood ? FOOD_STEPS : isGoods ? GOODS_STEPS : BOOKING_STEPS} current={item.step} cancelled={item.cancelled} tone={isFood ? 'amber' : 'rose'} />
+        <ProgressSteps labels={isFood ? FOOD_STEPS : isGoods ? GOODS_STEPS : item.kind === 'taxi' ? ['Requested', 'Driver found', 'On the way', 'Complete'] : item.kind === 'shuttle' ? ['Requested', 'Approved', 'Boarding', 'Complete'] : item.kind === 'moving' || item.kind === 'roadside' ? ['Requested', 'Accepted', 'In progress', 'Complete'] : BOOKING_STEPS} current={item.step} cancelled={item.cancelled} tone={isFood ? 'amber' : isServiceActivity ? 'blue' : 'rose'} />
       </div>
 
+      {isServiceActivity && item.nextStep && <p className={`mt-3 rounded-xl px-3 py-2.5 text-[11px] font-semibold ${item.needsAction ? 'bg-violet-50 text-violet-800 dark:bg-violet-950/30 dark:text-violet-200' : 'bg-blue-50 text-blue-800 dark:bg-blue-950/30 dark:text-blue-200'}`}>{item.nextStep}</p>}
+
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        {item.needsAction && <p className="flex min-w-0 items-center gap-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300"><Clock3 className="h-3.5 w-3.5 shrink-0" />{isFood && item.fulfillment !== 'delivery' ? 'Please confirm after collection. Ready orders close automatically after 2 hours.' : isFood ? 'Confirm when your delivery has arrived.' : isGoods ? item.role === 'seller' ? 'Review the buyer’s request.' : 'Confirm after you collect the item.' : 'The provider marked the work complete.'}</p>}
-        {isGoods ? <div className="ml-auto flex flex-wrap justify-end gap-2">{item.role === 'seller' && item.status === 'Requested' && <button type="button" disabled={busy} onClick={() => onGoodsStatus(item, 'Accepted')} className="min-h-10 rounded-xl bg-rose-600 px-3 py-2 text-[10px] font-black uppercase text-white">Accept</button>}{item.role === 'seller' && item.status === 'Accepted' && <button type="button" disabled={busy} onClick={() => onGoodsStatus(item, 'Ready for Collection')} className="min-h-10 rounded-xl bg-rose-600 px-3 py-2 text-[10px] font-black uppercase text-white">Mark ready</button>}{item.role === 'buyer' && item.status === 'Ready for Collection' && <button type="button" disabled={busy} onClick={() => onGoodsStatus(item, 'Completed')} className="min-h-10 rounded-xl bg-rose-600 px-3 py-2 text-[10px] font-black uppercase text-white">Confirm collected</button>}{['Requested', 'Accepted'].includes(item.status) && <button type="button" disabled={busy} onClick={() => onCancel(item)} className="min-h-10 rounded-xl border border-slate-200 px-3 py-2 text-[10px] font-black uppercase text-slate-600 dark:border-gray-700 dark:text-gray-300">Cancel</button>}</div> : <button type="button" disabled={busy} onClick={() => needsRating ? onRate(item) : item.needsAction ? onComplete(item) : onOpen(item)} className={`ml-auto inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2 text-[10px] font-black uppercase tracking-wide transition active:scale-95 disabled:opacity-60 ${item.needsAction ? 'bg-rose-600 text-white hover:bg-rose-700' : needsRating ? 'bg-amber-500 text-white hover:bg-amber-600' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800'}`}>
+        {item.needsAction && !isServiceActivity && <p className="flex min-w-0 items-center gap-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300"><Clock3 className="h-3.5 w-3.5 shrink-0" />{isFood && item.fulfillment !== 'delivery' ? 'Please confirm after collection. Ready orders close automatically after 2 hours.' : isFood ? 'Confirm when your delivery has arrived.' : isGoods ? item.role === 'seller' ? 'Review the buyer’s request.' : 'Confirm after you collect the item.' : 'The provider marked the work complete.'}</p>}
+        {isGoods ? <div className="ml-auto flex flex-wrap justify-end gap-2">{item.role === 'seller' && item.status === 'Requested' && <button type="button" disabled={busy} onClick={() => onGoodsStatus(item, 'Accepted')} className="min-h-10 rounded-xl bg-rose-600 px-3 py-2 text-[10px] font-black uppercase text-white">Accept</button>}{item.role === 'seller' && item.status === 'Accepted' && <button type="button" disabled={busy} onClick={() => onGoodsStatus(item, 'Ready for Collection')} className="min-h-10 rounded-xl bg-rose-600 px-3 py-2 text-[10px] font-black uppercase text-white">Mark ready</button>}{item.role === 'buyer' && item.status === 'Ready for Collection' && <button type="button" disabled={busy} onClick={() => onGoodsStatus(item, 'Completed')} className="min-h-10 rounded-xl bg-rose-600 px-3 py-2 text-[10px] font-black uppercase text-white">Confirm collected</button>}{['Requested', 'Accepted'].includes(item.status) && <button type="button" disabled={busy} onClick={() => onCancel(item)} className="min-h-10 rounded-xl border border-slate-200 px-3 py-2 text-[10px] font-black uppercase text-slate-600 dark:border-gray-700 dark:text-gray-300">Cancel</button>}</div> : <button type="button" disabled={busy} onClick={() => isServiceActivity ? onOpen(item) : needsRating ? onRate(item) : item.needsAction ? onComplete(item) : onOpen(item)} className={`ml-auto inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2 text-[10px] font-black uppercase tracking-wide transition active:scale-95 disabled:opacity-60 ${item.needsAction ? 'bg-rose-600 text-white hover:bg-rose-700' : needsRating ? 'bg-amber-500 text-white hover:bg-amber-600' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800'}`}>
           {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : needsRating ? <Star className="h-3.5 w-3.5" /> : item.needsAction ? <CheckCircle2 className="h-3.5 w-3.5" /> : isFood ? <ShoppingBag className="h-3.5 w-3.5" /> : <ArrowRight className="h-3.5 w-3.5" />}
           {actionText}
         </button>}
@@ -245,6 +324,9 @@ export default function MyLoopOut() {
   const [bookings, setBookings] = useState([]);
   const [orders, setOrders] = useState([]);
   const [goodsOrders, setGoodsOrders] = useState([]);
+  const [serviceActivities, setServiceActivities] = useState([]);
+  const [serviceLoading, setServiceLoading] = useState(true);
+  const [serviceError, setServiceError] = useState('');
   const [bookingsLoading, setBookingsLoading] = useState(true);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [bookingError, setBookingError] = useState('');
@@ -352,11 +434,45 @@ export default function MyLoopOut() {
     };
   }, [userId, loadBookings]);
 
-  const items = useMemo(() => [...bookings, ...orders, ...goodsOrders].sort((a, b) => {
+  const loadServiceActivities = useCallback(async (signal) => {
+    if (!userId) return;
+    setServiceLoading(true);
+    const endpoints = [
+      ['/api/taxi/mine', 'rides', 'taxi'],
+      ['/api/shuttle-bookings/my-bookings', 'bookings', 'shuttle'],
+      ['/api/shuttles/moving/requests/mine?role=requester', 'requests', 'moving'],
+      ['/api/work-now', 'jobs', 'roadside'],
+    ];
+    const results = await Promise.allSettled(endpoints.map(async ([url, key, kind]) => {
+      const response = await authenticatedFetch(url, { signal });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || `Could not load ${kind} activity.`);
+      const rows = Array.isArray(payload) ? payload : Array.isArray(payload[key]) ? payload[key] : Array.isArray(payload.data?.[key]) ? payload.data[key] : [];
+      return rows.map((row) => normalizeServiceActivity(row, kind)).filter((item) => item.id);
+    }));
+    if (signal?.aborted) return;
+    const next = results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+    const errors = results.filter((result) => result.status === 'rejected').map((result) => result.reason?.message).filter(Boolean);
+    const changed = next.find((item) => previousStatuses.current?.[`${item.kind}:${item.id}`] && previousStatuses.current[`${item.kind}:${item.id}`] !== String(item.status));
+    if (changed) setNotice(`Update: ${changed.title} is now ${String(changed.status).replaceAll('_', ' ')}.`);
+    setServiceActivities(next);
+    setServiceError(errors.length === endpoints.length ? 'Could not load taxi, shuttle, or service requests.' : errors.length ? 'Some ride and service activity could not be refreshed.' : '');
+    setServiceLoading(false);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) { setServiceLoading(false); return undefined; }
+    const controller = new AbortController();
+    loadServiceActivities(controller.signal);
+    const timer = window.setInterval(() => loadServiceActivities(), 20000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [userId, loadServiceActivities]);
+
+  const items = useMemo(() => [...bookings, ...orders, ...goodsOrders, ...serviceActivities].sort((a, b) => {
     const aDate = new Date(a.raw.createdAt || a.raw.startDate || a.raw.date || 0).getTime();
     const bDate = new Date(b.raw.createdAt || b.raw.startDate || b.raw.date || 0).getTime();
     return bDate - aDate;
-  }), [bookings, orders, goodsOrders]);
+  }), [bookings, orders, goodsOrders, serviceActivities]);
 
   useEffect(() => {
     previousStatuses.current = Object.fromEntries(items.map((item) => [`${item.kind}:${item.id}`, String(item.status)]));
@@ -365,18 +481,18 @@ export default function MyLoopOut() {
   const counts = useMemo(() => ({
     all: items.length,
     needs: items.filter((item) => item.needsAction).length,
-    active: items.filter((item) => !item.completed && !item.cancelled).length,
+    active: items.filter((item) => !item.completed && !item.cancelled && normalizedStatus(item.status) !== 'unmatched').length,
     completed: items.filter((item) => item.completed).length,
   }), [items]);
 
   const unreviewedItems = useMemo(() => items.filter((item) => {
     if (!item.completed || item.cancelled) return false;
-    return item.kind === 'food' ? !item.raw?.isRated : !item.isReviewed;
+    return item.kind === 'food' ? !item.raw?.isRated : item.kind === 'booking' && !item.isReviewed;
   }), [items]);
 
   const visibleItems = useMemo(() => items.filter((item) => {
     if (filter === 'needs') return item.needsAction;
-    if (filter === 'active') return !item.completed && !item.cancelled;
+    if (filter === 'active') return !item.completed && !item.cancelled && normalizedStatus(item.status) !== 'unmatched';
     if (filter === 'completed') return item.completed || item.cancelled;
     return true;
   }), [items, filter]);
@@ -529,6 +645,10 @@ export default function MyLoopOut() {
   };
 
   const openItem = (item) => {
+    if (item.kind === 'taxi') { navigate('/taxi'); return; }
+    if (item.kind === 'shuttle') { navigate('/shuttles?tab=my-tickets'); return; }
+    if (item.kind === 'moving') { navigate('/shuttles?vehicleType=moving&tab=moving-requests'); return; }
+    if (item.kind === 'roadside') { navigate('/work-now?view=requested'); return; }
     if (item.kind === 'food') {
       navigate('/my-orders');
       return;
@@ -544,9 +664,10 @@ export default function MyLoopOut() {
   const refresh = () => {
     const controller = new AbortController();
     loadBookings(controller.signal);
+    loadServiceActivities(controller.signal);
   };
 
-  const loading = bookingsLoading || ordersLoading;
+  const loading = bookingsLoading || ordersLoading || serviceLoading;
   const detailRaw = detailsBooking?.raw || {};
   const detailResource = detailRaw.listing || detailRaw.helper || detailRaw.service || detailRaw.event || {};
   const isBarberBooking = isBarberBookingRecord(detailRaw);
@@ -593,7 +714,7 @@ export default function MyLoopOut() {
             <button type="button" onClick={() => navigate(-1)} aria-label="Go back" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"><ArrowLeft className="h-5 w-5" /></button>
             <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.18em] text-rose-500">Your activity</p><h1 className="truncate text-lg font-black sm:text-xl">My LoopOut</h1></div>
           </div>
-          <button type="button" onClick={refresh} disabled={bookingsLoading} aria-label="Refresh bookings" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"><RefreshCw className={`h-4 w-4 ${bookingsLoading ? 'animate-spin' : ''}`} /></button>
+          <button type="button" onClick={refresh} disabled={loading} aria-label="Refresh activity" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
         </div>
       </header>
 
@@ -602,21 +723,21 @@ export default function MyLoopOut() {
           <section className="mx-auto max-w-lg rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-gray-800 dark:bg-gray-900">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300"><Sparkles className="h-6 w-6" /></div>
             <h2 className="text-xl font-black">Sign in to track your activity</h2>
-            <p className="mt-2 text-sm text-slate-500 dark:text-gray-400">Your bookings, food orders, and collections will appear here.</p>
+            <p className="mt-2 text-sm text-slate-500 dark:text-gray-400">Your bookings, rides, and service requests will appear here.</p>
             <button type="button" onClick={() => navigate('/sign-in')} className="mt-5 rounded-xl bg-rose-600 px-5 py-3 text-xs font-black uppercase tracking-wide text-white hover:bg-rose-700">Sign in</button>
           </section>
         ) : (
           <>
             <section className="mb-6 overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-rose-950 p-5 text-white shadow-lg sm:p-7">
               <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-                <div className="max-w-xl"><p className="text-[10px] font-black uppercase tracking-[0.2em] text-rose-300">One place for every next step</p><h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Your bookings and orders</h2><p className="mt-2 text-sm text-slate-300">Follow service progress, confirm collections, and review completed orders.</p></div>
+                <div className="max-w-xl"><p className="text-[10px] font-black uppercase tracking-[0.2em] text-rose-300">One place for every next step</p><h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Your bookings and requests</h2><p className="mt-2 text-sm text-slate-300">Track stays, rides, shuttle seats, deliveries, and local service requests.</p></div>
                 <div className="grid grid-cols-3 gap-2 sm:min-w-[300px]">
                   {[['Active', counts.active], ['Needs you', counts.needs], ['Complete', counts.completed]].map(([label, count]) => <div key={label} className="rounded-2xl border border-white/10 bg-white/10 p-3 text-center backdrop-blur"><span className="block text-xl font-black">{count}</span><span className="mt-0.5 block text-[9px] font-bold uppercase tracking-wider text-slate-300">{label}</span></div>)}
                 </div>
               </div>
             </section>
 
-            {(bookingError || orderError || notice) && <div role="status" className={`mb-4 flex items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold ${notice && !bookingError && !orderError ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200' : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200'}`}><span>{notice || [bookingError, orderError].filter(Boolean).join(' ')}</span>{(bookingError || orderError) && <button type="button" onClick={refresh} className="shrink-0 underline">Retry</button>}</div>}
+            {(bookingError || orderError || serviceError || notice) && <div role="status" className={`mb-4 flex items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold ${notice && !bookingError && !orderError && !serviceError ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200' : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200'}`}><span>{notice || [bookingError, orderError, serviceError].filter(Boolean).join(' ')}</span>{(bookingError || orderError || serviceError) && <button type="button" onClick={refresh} className="shrink-0 underline">Retry</button>}</div>}
 
             {/* Notification to Review on MyLoopOut */}
             {unreviewedItems.length > 0 && (
@@ -669,8 +790,8 @@ export default function MyLoopOut() {
             ) : visibleItems.length === 0 ? (
               <section className="rounded-3xl border border-slate-200 bg-white px-5 py-14 text-center dark:border-gray-800 dark:bg-gray-900">
                 <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-gray-800 dark:text-gray-300">{filter === 'needs' ? <CheckCircle2 className="h-7 w-7" /> : <PackageCheck className="h-7 w-7" />}</div>
-                <h2 className="text-lg font-black">{filter === 'needs' ? 'You’re all caught up' : filter === 'completed' ? 'No completed activity yet' : 'No bookings or orders yet'}</h2>
-                <p className="mx-auto mt-2 max-w-md text-sm text-slate-500 dark:text-gray-400">{filter === 'needs' ? 'We’ll show anything that needs your attention here.' : 'When you book a service or order from a local shop, you can follow it here.'}</p>
+                <h2 className="text-lg font-black">{filter === 'needs' ? 'You’re all caught up' : filter === 'completed' ? 'No completed activity yet' : 'No bookings or requests yet'}</h2>
+                <p className="mx-auto mt-2 max-w-md text-sm text-slate-500 dark:text-gray-400">{filter === 'needs' ? 'We’ll show anything that needs your attention here.' : 'Your stays, rides, deliveries, and service requests will show here after you place them.'}</p>
                 {filter === 'all' && <div className="mt-5 flex flex-wrap justify-center gap-2"><button onClick={() => navigate('/search')} className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-black text-white">Explore services</button><button onClick={() => navigate('/')} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-black dark:border-gray-700">Browse food</button></div>}
               </section>
             ) : (

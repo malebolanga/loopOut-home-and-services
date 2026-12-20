@@ -420,7 +420,7 @@ const MapView = ({
                      <h4 className="min-w-0 flex-1 line-clamp-2 break-words pr-2 font-bold leading-5 text-gray-900">{selectedItem.name || selectedItem.title}</h4>
                      {Number(selectedItem.rating) > 0 ? (
                        <div className="flex shrink-0 items-center gap-1">
-                         <Star className="w-3.5 h-3.5 fill-gray-900 text-gray-900" />
+                         <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                          <span className="text-sm font-medium">{Number(selectedItem.rating).toFixed(1)}</span>
                        </div>
                      ) : <span className="shrink-0 text-xs font-medium text-gray-500">New</span>}

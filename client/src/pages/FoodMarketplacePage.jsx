@@ -76,6 +76,7 @@ import {
 } from '../utils/aiLunchAssistant';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
 import { loadMarketplaceFoodBasket, saveMarketplaceFoodBasket } from '../utils/foodBasketSync';
+import { isFoodImageUrl } from '../components/home/foodShared';
 
 const formatPrice = (price) => `R${Number(price || 0).toFixed(2)}`;
 const formatCompactPrice = (price) => {
@@ -89,6 +90,8 @@ const getStartingMealPrice = (meal) => {
   return prices.length ? Math.min(...prices) : Number(meal?.price) || 0;
 };
 const formatMealPrice = (meal) => meal?.portions?.length ? `From ${formatPrice(getStartingMealPrice(meal))}` : formatPrice(meal?.price);
+const isUsableMarketplaceImage = (value) => isFoodImageUrl(value)
+  && !/(?:\bOIP\b|placeholder|check(?:er)?board|no[-_]?image|transparent[-_]?background)/i.test(value);
 
 const PortionPriceFields = ({ portions = [], onChange }) => (
   <fieldset className="rounded-xl border border-gray-200 p-3 dark:border-gray-700">
@@ -205,15 +208,9 @@ const FoodImageField = ({ label, value, onChange, emojis = FOOD_EMOJIS }) => {
 export const ShopImage = ({ image, className = '' }) => {
   const [error, setError] = useState(false);
   useEffect(() => setError(false), [image]);
-  const isImage = !error && typeof image === 'string' && (
-    image.startsWith('http://') ||
-    image.startsWith('https://') ||
-    image.startsWith('/uploads/') ||
-    image.startsWith('/') ||
-    image.startsWith('data:image/')
-  );
+  const hasUsableImage = !error && isUsableMarketplaceImage(image);
   const fallbackEmoji = (typeof image === 'string' && image.length <= 4 && !image.startsWith('/') && !image.startsWith('http')) ? image : '🏪';
-  return isImage
+  return hasUsableImage
     ? <img src={image.trim()} alt="Shop" className={`object-cover ${className}`} onError={() => setError(true)} loading="lazy" />
     : <span className={className}>{fallbackEmoji}</span>;
 };
@@ -519,10 +516,10 @@ export const getItemVisual = (it) => {
 
   const fallbackEmoji = resolveFallbackEmoji();
 
-  if (it.image && (typeof it.image === 'string') && (it.image.startsWith('http') || it.image.startsWith('/') || it.image.startsWith('data:'))) {
+  if (isUsableMarketplaceImage(it.image)) {
     return { emoji: fallbackEmoji, isImage: true, src: it.image };
   }
-  if (it.imageUrl && (typeof it.imageUrl === 'string') && (it.imageUrl.startsWith('http') || it.imageUrl.startsWith('/'))) {
+  if (isUsableMarketplaceImage(it.imageUrl)) {
     return { emoji: fallbackEmoji, isImage: true, src: it.imageUrl };
   }
   return { emoji: fallbackEmoji, isImage: false, src: '' };
@@ -2496,7 +2493,7 @@ export default function FoodMarketplacePage() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-start justify-between gap-2">
-                          <span className="truncate text-sm font-bold text-gray-900 dark:text-white">{meal.name}</span>
+                          <span className="line-clamp-2 min-w-0 text-sm font-bold leading-tight text-gray-900 dark:text-white">{meal.name}</span>
                           <span className="shrink-0 text-xs font-bold text-amber-700 dark:text-amber-400">{formatMealPrice(meal)}</span>
                         </span>
                         <span className="mt-1 block truncate text-[11px] font-semibold text-gray-600 dark:text-gray-300">{shop.name} · {shop.cuisine || 'Food shop'}</span>
@@ -2696,13 +2693,12 @@ export default function FoodMarketplacePage() {
                             </p>
 
                             <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-gray-700 dark:text-gray-200">
-                              <span className={shop.deliveryEnabled === true ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-700 dark:text-gray-200'}>
-                                {shop.deliveryEnabled === true
-                                  ? Number(shop.deliveryFee) > 0
-                                    ? `Delivery · R${Number(shop.deliveryFee).toFixed(0)}`
-                                    : 'Free delivery'
-                                  : 'Collection'}
-                              </span>
+                              <span>Collection</span>
+                              {shop.deliveryEnabled === true && (
+                                <span className="text-emerald-700 dark:text-emerald-400">
+                                  {Number(shop.deliveryFee) > 0 ? `Delivery · R${Number(shop.deliveryFee).toFixed(0)}` : 'Delivery available'}
+                                </span>
+                              )}
                               {shop.deliveryEnabled === true && Number(shop.deliveryRadiusKm) > 0 && (
                                 <span className="text-gray-400 dark:text-gray-500">· up to {shop.deliveryRadiusKm} km</span>
                               )}
@@ -3069,7 +3065,7 @@ export default function FoodMarketplacePage() {
                             <div className="min-w-0 flex-1">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
-                                  <h4 className="text-sm font-bold text-gray-900 dark:text-white truncate">{meal.name}</h4>
+                                  <h4 className="line-clamp-2 text-sm font-bold leading-tight text-gray-900 dark:text-white">{meal.name}</h4>
                                   <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                                     <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
                                       <span>{catBadge.icon}</span>

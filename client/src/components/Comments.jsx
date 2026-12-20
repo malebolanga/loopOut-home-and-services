@@ -512,7 +512,7 @@ const Comments = ({ serviceId, listingId, maxComments = 3, onTotalComments, show
         ) : (
           <div className="mb-6 p-5 bg-rose-50 border border-rose-100 rounded-2xl text-center">
              <div className="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <FaStar className="text-rose-500 text-xl" />
+                <FaStar className="text-amber-400 text-xl" />
              </div>
              <h3 className="text-rose-900 font-bold mb-1">Exclusive Review Access</h3>
              <p className="text-gray-600 text-xs px-4 mb-4">Sharing your experience helps the community. Please complete a booking first to unlock reviews for this listing.</p>
@@ -598,7 +598,7 @@ const Comments = ({ serviceId, listingId, maxComments = 3, onTotalComments, show
         ) : (
           <div className="mb-6 p-5 bg-rose-50 border border-rose-100 rounded-2xl text-center col-span-full">
              <div className="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <FaStar className="text-rose-500 text-xl" />
+                <FaStar className="text-amber-400 text-xl" />
              </div>
              <h3 className="text-rose-900 font-bold mb-1">Exclusive Review Access</h3>
              <p className="text-gray-600 text-xs px-4 mb-4">Sharing your experience helps the community. Please complete a booking first to unlock reviews for this listing.</p>

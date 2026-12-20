@@ -1852,7 +1852,7 @@ const ServicePage = () => {
                               <div className="flex items-center gap-2">
                               <h4 className="font-bold text-slate-900">{performer.name}</h4>
                               {perfRatingsCount > 0 && perfRating > 0 && <div className="flex items-center gap-0.5 bg-rose-50 px-2 py-0.5 rounded-full text-rose-600">
-                                <StarIconSolid className="w-3.5 h-3.5 text-rose-500" />
+                                <StarIconSolid className="w-3.5 h-3.5 text-amber-400" />
                                 <span className="text-[11px] font-black">{Number(perfRating).toFixed(1)}</span>
                               </div>}
                             </div>
@@ -3636,7 +3636,7 @@ const ServicePage = () => {
                             {isFilled ? (
                               <StarIconSolid className="w-9 h-9 text-yellow-400 fill-yellow-400 drop-shadow-sm" />
                             ) : (
-                              <StarIcon className="w-9 h-9 text-slate-300 hover:text-yellow-400 transition-colors" />
+                              <StarIcon className="w-9 h-9 text-amber-300 hover:text-amber-500 transition-colors" />
                             )}
                           </button>
                         );

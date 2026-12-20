@@ -931,7 +931,7 @@ export default function UpcomingBookings() {
                         onClick={() => setRatingBooking(selectedBooking)}
                         className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
                       >
-                        <StarIcon className="w-3.5 h-3.5" />
+                        <StarIcon className="w-3.5 h-3.5 text-amber-400" />
                         <span>Rate Pro</span>
                       </button>}
                     </div>

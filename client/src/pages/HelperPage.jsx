@@ -6,7 +6,7 @@ import ListingPhotoGallery from '../components/ListingPhotoGallery';
 import ListingDetailShell from '../components/ListingDetailShell';
 import ServiceDetailsModal from '../components/ServiceDetailsModal';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { getDownloadURL, getStorage, ref, uploadBytesResumable } from "firebase/storage";
 import { app } from "../firebase";
@@ -73,6 +73,8 @@ import {
 import { FiShare2, FiMessageSquare, FiMapPin, FiHeart, FiClock, FiStar, FiChevronRight, FiChevronLeft } from 'react-icons/fi';
 import { MdCleanHands, MdOutlineGppGood, MdLogin, MdChat, MdLocationOn, MdAttachMoney, MdVerified } from 'react-icons/md';
 import { hasProfanity } from '../utils/profanityFilter';
+import useLocationCoords from '../hooks/useGeolocation';
+import { calculateDistance } from '../utils/locationUtils';
 
 // Some icons might be double defined in Fi or Md, so I adjusted the list.
 // FaBroomClean doesn't exist in standard Fa, likely was a typo or specialized set. Using FaBroom.
@@ -107,6 +109,8 @@ export default function HelperPage() {
   const [loading, setLoading] = useState(true);
 
   const params = useParams();
+  const pageLocation = useLocation();
+  const { coords: viewerCoords, city: viewerCity } = useLocationCoords();
   const isPhaleaddiListing = String(params.id || params.helperId || '') === '6a889887ad769bb5a3e6c341';
   const providerDisplayName = isPhaleaddiListing ? 'Phaleaddi' : helper?.name;
   const helperMapItems = useMemo(() => helper ? [{ ...helper, name: providerDisplayName || helper.name }] : [], [helper, providerDisplayName]);
@@ -157,12 +161,12 @@ export default function HelperPage() {
   const [userBookings, setUserBookings] = useState([]);
   const [showPerformerRatingModal, setShowPerformerRatingModal] = useState(false);
   const [selectedPerformerToRate, setSelectedPerformerToRate] = useState(null);
+  const [selectedPerformerDetails, setSelectedPerformerDetails] = useState(null);
   const [performerRating, setPerformerRating] = useState(5);
   const [hoveredPerformerRating, setHoveredPerformerRating] = useState(0);
   const [ratingError, setRatingError] = useState('');
   const [ratingSuccess, setRatingSuccess] = useState(false);
   const [submittingRating, setSubmittingRating] = useState(false);
-  const [ratingInfoMessage, setRatingInfoMessage] = useState(null);
 
   const RECENTLY_VIEWED_KEY = 'recentlyViewed';
 
@@ -173,6 +177,10 @@ export default function HelperPage() {
       saveToHistory(helper);
     }
   }, [helper]);
+
+  useEffect(() => {
+    if (helper) fetchSimilarHelpers();
+  }, [helper, pageLocation.search, viewerCoords, viewerCity]);
 
   const fetchBookingSummary = async () => {
     try {
@@ -191,7 +199,21 @@ export default function HelperPage() {
       const res = await fetch(`/api/helper/similar/${helper._id}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const data = await res.json();
-      setSimilarHelpers(data);
+      const requestedArea = new URLSearchParams(pageLocation.search).get('location')?.trim();
+      const targetArea = requestedArea || viewerCity || '';
+      const normalizedArea = targetArea.toLocaleLowerCase();
+      const matchesArea = (item) => {
+        const areaText = [item.address, item.location, item.city, item.suburb, item.near]
+          .filter(Boolean).join(' ').toLocaleLowerCase();
+        if (normalizedArea && areaText.includes(normalizedArea)) return true;
+        const itemLat = Number(item.latitude ?? item.coordinates?.latitude ?? item.coordinates?.lat);
+        const itemLng = Number(item.longitude ?? item.coordinates?.longitude ?? item.coordinates?.lng);
+        if (viewerCoords && Number.isFinite(itemLat) && Number.isFinite(itemLng)) {
+          return calculateDistance(viewerCoords.latitude, viewerCoords.longitude, itemLat, itemLng) <= 50;
+        }
+        return false;
+      };
+      setSimilarHelpers((Array.isArray(data) ? data : []).filter(matchesArea));
     } catch (error) {
       console.error('Error fetching similar helpers:', error);
     }
@@ -2191,7 +2213,7 @@ export default function HelperPage() {
   };
 
   return (
-    <div className="min-h-screen app-safe-content-bottom pb-36 lg:pb-0 bg-white text-slate-900">
+    <div className="helper-profile-page min-h-screen app-safe-content-bottom pb-36 lg:pb-0 bg-white text-slate-900">
       {/* Navigation - Transparent on top of image */}
       <nav className={`app-safe-top fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${isScrolled ? 'bg-white/95 dark:bg-gray-900/95 backdrop-blur-md shadow-sm border-b border-slate-200/50 dark:border-gray-800' : 'bg-transparent'}`}>
         <div className="max-w-7xl mx-auto px-4 md:px-8">
@@ -2470,14 +2492,12 @@ export default function HelperPage() {
 
             {/* Service Providers Section */}
             {helper.performers && helper.performers.length > 0 && (
-              <div className="py-6 border-b border-gray-200 dark:border-gray-800">
-                <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Service Providers</h2>
-                  <span className="text-xs font-bold text-slate-400 uppercase tracking-widest bg-slate-100 dark:bg-gray-800 px-3 py-1 rounded-full">
-                    {helper.performers.length} {helper.performers.length === 1 ? 'Specialist' : 'Specialists'}
-                  </span>
+              <section className="py-6" aria-labelledby="helper-specialists-title">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h2 id="helper-specialists-title" className="text-xl font-semibold tracking-tight text-slate-900">Specialists</h2>
+                  <span className="text-xs text-slate-500">{helper.performers.length} {helper.performers.length === 1 ? 'person' : 'people'}</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="-mx-5 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {helper.performers.map((performer, idx) => {
                     const hasBookedPerformer = userBookings.some(b => b.selectedPerformer === performer.name);
                     const perfRating = Number(performer.rating);
@@ -2485,84 +2505,41 @@ export default function HelperPage() {
                     const hasPerformerRating = perfRating > 0;
 
                     return (
-                      <div key={idx} className="flex items-center justify-between p-4 rounded-2xl bg-white dark:bg-gray-900 border border-slate-100 dark:border-gray-800 shadow-sm hover:shadow-md transition-shadow">
-                        <div className="flex items-center gap-4">
-                          <div 
-                            onClick={() => performer.image && setZoomedImage(performer.image)}
-                            className={`w-16 h-16 rounded-full overflow-hidden bg-slate-100 dark:bg-gray-800 flex-shrink-0 ${performer.image ? 'cursor-pointer hover:ring-2 hover:ring-rose-500 transition-all' : ''}`}
-                          >
+                  <article key={idx} className="w-[112px] shrink-0 snap-start text-center sm:w-[128px]">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPerformerDetails({ performer, hasBookedPerformer, perfRating, hasPerformerRating, perfRatingsCount })}
+                          aria-label={`View ${performer.name}'s specialist details`}
+                          className="relative mx-auto mb-2 block h-20 w-20 overflow-hidden rounded-full bg-slate-100 sm:h-[88px] sm:w-[88px]"
+                        >
                             {performer.image ? (
-                              <img src={performer.image} alt={performer.name} className="w-full h-full object-cover" />
+                              <img src={performer.image} alt={performer.name} className="h-full w-full object-cover" />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center text-slate-400">
+                              <div className="flex h-full w-full items-center justify-center text-slate-400">
                                 <FaUser />
                               </div>
                             )}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className="font-bold text-slate-900 dark:text-white">{performer.name}</h4>
-                              {hasPerformerRating ? (
-                                <div className="flex items-center gap-0.5 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-full text-rose-600 dark:text-rose-400">
-                                  <StarIconSolid className="w-3.5 h-3.5 text-rose-500" />
-                                  <span className="text-[11px] font-black">{perfRating.toFixed(1)}</span>
-                                </div>
-                              ) : (
-                                <span className="text-[11px] font-black text-slate-400">New</span>
-                              )}
-                            </div>
-                            <p className="text-xs text-slate-500 dark:text-gray-400">{performer.experience} experience</p>
-                            {perfRatingsCount > 0 && (
-                              <p className="text-[10px] text-slate-400 font-medium">({perfRatingsCount} {perfRatingsCount === 1 ? 'rating' : 'ratings'})</p>
-                            )}
-                          </div>
+                        </button>
+                        <div className="flex items-start justify-center gap-1.5">
+                          <h3 className="min-w-0 truncate text-sm font-semibold text-slate-900">{performer.name}</h3>
                         </div>
-
-                        {/* Premium Rating Button or Tooltip */}
-                        <div className="relative">
-                          {hasBookedPerformer ? (
-                            <button
-                              onClick={() => {
-                                setSelectedPerformerToRate(performer);
-                                setPerformerRating(hasPerformerRating ? perfRating : 0);
-                                setShowPerformerRatingModal(true);
-                              }}
-                              className="px-3.5 py-1.5 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all hover:scale-105 active:scale-95 shadow-md shadow-rose-200"
-                            >
-                              Rate
-                            </button>
-                          ) : (
-                            <div className="relative">
-                              <button
-                                onClick={() => {
-                                  setRatingInfoMessage(performer.name);
-                                  setTimeout(() => setRatingInfoMessage(null), 3000);
-                                }}
-                                className="px-3.5 py-1.5 bg-slate-100 dark:bg-gray-800 hover:bg-slate-200 dark:hover:bg-gray-700 text-slate-400 dark:text-slate-300 rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
-                              >
-                                Rate
-                              </button>
-                              {ratingInfoMessage === performer.name && (
-                                <div className="absolute right-0 bottom-full mb-2 w-48 bg-slate-900 text-white text-[10px] p-2 rounded-xl shadow-xl z-10 animate-fade-in font-medium">
-                                  You can rate {performer.name} after booking their service!
-                                  <div className="absolute top-full right-4 border-4 border-transparent border-t-slate-900" />
-                                </div>
-                              )}
-                            </div>
-                          )}
+                        <div className="mt-0.5 flex items-center justify-center gap-1 text-xs text-slate-800">
+                            <StarIconSolid className="h-3.5 w-3.5 text-amber-500" />
+                            {hasPerformerRating ? perfRating.toFixed(1) : 'New'}
                         </div>
-                      </div>
+                        <p className="mt-0.5 line-clamp-2 min-h-8 text-xs leading-4 text-slate-500">{performer.experience ? `${performer.experience} experience` : 'Specialist'}</p>
+                      </article>
                     );
                   })}
                 </div>
-              </div>
+              </section>
             )}
 
             {galleryImages.length > 0 && (
               <section className="border-b border-slate-200 pb-7" aria-labelledby="helper-portfolio-title">
                 <div className="mb-4 flex items-end justify-between gap-4">
                   <div><h2 id="helper-portfolio-title" className="text-xl font-semibold text-slate-900">My portfolio</h2><p className="mt-1 text-sm text-slate-500">A selection of this provider's work</p></div>
-                  <button type="button" onClick={() => openFullScreenGallery(0)} className="shrink-0 text-sm font-semibold text-slate-700 underline underline-offset-4 hover:text-rose-600">View all {galleryImages.length}</button>
+                  <button type="button" onClick={() => openFullScreenGallery(0)} className="shrink-0 text-sm font-semibold text-[#6950F3] transition-colors hover:text-[#403591]">See all {galleryImages.length}</button>
                 </div>
                 <div className="grid aspect-[1.8/1] grid-cols-[1.25fr_1fr] grid-rows-2 gap-1 overflow-hidden rounded-2xl bg-white sm:aspect-[2.15/1]">
                   {galleryImages.slice(0, 3).map((url, index) => (
@@ -2723,7 +2700,7 @@ export default function HelperPage() {
                             </div>
                               <div className="mb-3 flex items-center gap-2">
                                 <div className="flex items-center">
-                                  {[...Array(5)].map((_, i) => <FaStar key={i} className={`text-[10px] ${i < Math.round(rating) ? 'text-[#FFB400]' : 'text-gray-200 dark:text-gray-700'}`} />)}
+                                  {[...Array(5)].map((_, i) => <FaStar key={i} className={`text-[10px] ${i < Math.round(rating) ? 'text-amber-400' : 'text-amber-200'}`} />)}
                                 </div>
                                 <span className="text-xs font-bold text-slate-700 dark:text-gray-200">{rating ? `${rating.toFixed(1)} / 5` : 'Review'}</span>
                               </div>
@@ -2737,7 +2714,7 @@ export default function HelperPage() {
                       })}
                     </Swiper>
                     {commentCount >= 10 && (
-                      <button type="button" onClick={() => setShowAllReviewsPanel(true)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-900 dark:text-white dark:hover:bg-gray-800 sm:w-auto">
+                      <button type="button" onClick={() => setShowAllReviewsPanel(true)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-[#6950F3] transition hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-900 dark:text-[#a89af8] dark:hover:bg-gray-800 sm:w-auto">
                         See all {commentCount} reviews
                       </button>
                     )}
@@ -2766,7 +2743,7 @@ export default function HelperPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 rounded-2xl">
-                    <StarIconSolid className="w-4 h-4 text-rose-500" />
+                    <StarIconSolid className="w-4 h-4 text-amber-400" />
                     <span className="text-xs font-black text-rose-700 dark:text-rose-400">{hasRating ? ratingValue.toFixed(1) : 'New'}</span>
                   </div>
                 </div>
@@ -2902,14 +2879,16 @@ export default function HelperPage() {
 
         {/* Similar Helpers */}
           {similarHelpers.length > 0 && (
-            <div className="mt-12 md:mt-16 border-t border-slate-200/50 pt-10 md:pt-12">
-              <h2 className="text-xl md:text-2xl font-black text-gray-900 mb-6 md:mb-8 flex items-center gap-3 tracking-tighter  uppercase">
-                <MapPinIcon className="text-rose-500 w-6 h-6" />
+          <div className="mt-10 md:mt-14 pt-2 md:pt-4">
+              <h2 className="text-xl md:text-2xl font-bold text-slate-900 mb-4 md:mb-6 flex items-center gap-2 tracking-tight">
+                <MapPinIcon className="text-slate-800 w-5 h-5" />
                 More helpers nearby
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-6 sm:gap-x-5 sm:gap-y-7 items-start">
                 {similarHelpers.map((item) => (
-                  <HelperItem key={item._id} helper={item} />
+                  <div key={item._id} className="min-w-0">
+                    <HelperItem helper={item} reducedSize />
+                  </div>
                 ))}
               </div>
             </div>
@@ -3015,6 +2994,63 @@ export default function HelperPage() {
           presentation="bottom"
         />
       )}
+
+      {/* Zoomed Performer Image Modal */}
+      <AnimatePresence>
+        {selectedPerformerDetails && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedPerformerDetails(null)}
+              className="fixed inset-0 z-[1998] bg-slate-900/50 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 18, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 18, scale: 0.96 }}
+              className="fixed inset-0 z-[1999] flex items-center justify-center p-5"
+            >
+              <section role="dialog" aria-modal="true" aria-labelledby="specialist-details-title" className="relative w-full max-w-sm overflow-hidden rounded-3xl bg-white p-6 text-center shadow-2xl">
+                <button type="button" onClick={() => setSelectedPerformerDetails(null)} aria-label="Close specialist details" className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200">
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+                <div className="mx-auto mb-4 h-24 w-24 overflow-hidden rounded-full bg-slate-100">
+                  {selectedPerformerDetails.performer.image ? (
+                    <img src={selectedPerformerDetails.performer.image} alt={selectedPerformerDetails.performer.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-3xl text-slate-400"><FaUser /></div>
+                  )}
+                </div>
+                <h3 id="specialist-details-title" className="text-xl font-semibold text-slate-900">{selectedPerformerDetails.performer.name}</h3>
+                <p className="mt-1 text-sm text-slate-500">{selectedPerformerDetails.performer.experience ? `${selectedPerformerDetails.performer.experience} experience` : 'Specialist'}</p>
+                <div className="mt-4 flex items-center justify-center gap-2 text-sm text-slate-700">
+                  <StarIconSolid className="h-4 w-4 text-amber-500" />
+                  <span className="font-semibold">{selectedPerformerDetails.hasPerformerRating ? selectedPerformerDetails.perfRating.toFixed(1) : 'No rating yet'}</span>
+                  {selectedPerformerDetails.perfRatingsCount > 0 && <span className="text-slate-500">· {selectedPerformerDetails.perfRatingsCount} {selectedPerformerDetails.perfRatingsCount === 1 ? 'review' : 'reviews'}</span>}
+                </div>
+                {selectedPerformerDetails.hasBookedPerformer ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPerformerToRate(selectedPerformerDetails.performer);
+                      setPerformerRating(selectedPerformerDetails.hasPerformerRating ? selectedPerformerDetails.perfRating : 0);
+                      setShowPerformerRatingModal(true);
+                      setSelectedPerformerDetails(null);
+                    }}
+                    className="mt-5 w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-700"
+                  >
+                    Rate specialist
+                  </button>
+                ) : (
+                  <p className="mt-5 text-xs text-slate-500">You can rate this specialist after booking their service.</p>
+                )}
+              </section>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* Zoomed Performer Image Modal */}
       <AnimatePresence>
@@ -3127,7 +3163,7 @@ export default function HelperPage() {
                             {isFilled ? (
                               <StarIconSolid className="w-9 h-9 text-yellow-400 fill-yellow-400 drop-shadow-sm" />
                             ) : (
-                              <StarIcon className="w-9 h-9 text-slate-300 hover:text-yellow-400 transition-colors" />
+                              <StarIcon className="w-9 h-9 text-amber-300 hover:text-amber-500 transition-colors" />
                             )}
                           </button>
                         );

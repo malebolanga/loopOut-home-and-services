@@ -51,7 +51,7 @@ export default function LoopPointsToast({ earned, label, total, onDismiss }) {
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400 to-rose-500 flex items-center justify-center shadow-lg shadow-amber-500/30">
-                    <Star className="w-4 h-4 text-white fill-white" />
+                    <Star className="w-4 h-4 text-amber-300 fill-amber-300" />
                   </div>
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">

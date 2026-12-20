@@ -560,7 +560,7 @@ const UserProfile = () => {
                   <div className="flex flex-wrap items-center gap-4 md:gap-8 text-gray-600 dark:text-gray-200 font-medium">
                     <div className="flex items-center cursor-default">
                       <div className="w-10 h-10 bg-rose-50 dark:bg-rose-950/40 rounded-xl flex items-center justify-center mr-3">
-                        <StarIconSolid className="w-5 h-5 text-rose-500" />
+                        <StarIconSolid className="w-5 h-5 text-amber-400" />
                       </div>
                       <div className="flex flex-col">
                         <span className="text-gray-900 dark:text-white font-bold leading-tight">
@@ -811,7 +811,7 @@ const UserProfile = () => {
                                 </span>
                                 {ratingText ? (
                                   <div className="flex items-center text-amber-500 text-xs font-bold">
-                                    <StarIconSolid className="w-3.5 h-3.5 mr-1" />
+                                    <StarIconSolid className="w-3.5 h-3.5 mr-1 text-amber-400" />
                                     {ratingText}
                                   </div>
                                 ) : (
@@ -953,7 +953,7 @@ const UserProfile = () => {
                               </h3>
                               {ratingText ? (
                                 <span className="inline-flex shrink-0 items-center text-xs font-bold text-amber-500">
-                                  <StarIconSolid className="w-3.5 h-3.5 mr-0.5" />
+                                  <StarIconSolid className="w-3.5 h-3.5 mr-0.5 text-amber-400" />
                                   {ratingText}
                                 </span>
                               ) : (

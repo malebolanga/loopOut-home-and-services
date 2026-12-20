@@ -85,7 +85,7 @@ export default function Message() {
           reporterEmail: currentUser?.email || 'Not provided',
           reason: reportReason,
           details: reportDetails,
-          to_email: "report@loupeouthome.com"
+          to_email: "support@loopOut.co.za"
         },
         "YOUR_EMAILJS_PUBLIC_KEY"
       );
@@ -471,7 +471,7 @@ export default function Message() {
           <ul className="space-y-3 text-base text-gray-700 dark:text-white">
             <li className="flex items-center">
               <FiMail className="mr-3 text-blue-500" size={20} />
-              <span>Email: <a href="mailto:support@loupeOuthome.com" className="text-blue-600 hover:underline">support@loupeOuthome.com</a></span>
+              <span>Email: <a href="mailto:support@loopOut.co.za" className="text-blue-600 hover:underline">support@loopOut.co.za</a></span>
             </li>
             <li className="flex items-center">
               <FiPhone className="mr-3 text-blue-500" size={20} />

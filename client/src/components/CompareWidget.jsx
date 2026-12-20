@@ -17,7 +17,7 @@ function StarRating({ rating }) {
       {[1, 2, 3, 4, 5].map((star) => (
         star <= Math.round(value)
           ? <StarIconSolid  key={star} className="w-3.5 h-3.5 text-amber-400" />
-          : <StarIconOutline key={star} className="w-3.5 h-3.5 text-gray-300" />
+          : <StarIconOutline key={star} className="w-3.5 h-3.5 text-amber-400" />
       ))}
     </div>
   );

@@ -49,7 +49,7 @@ export default function ContactPage() {
         <div className="flex-1 p-4 bg-gray-100 dark:bg-gray-800 rounded-lg shadow-md">
           <h2 className="text-2xl font-semibold mb-4">Our Contact Details</h2>
           <p className="text-lg mb-2">
-            <strong>Business:</strong> LoupeOut Home
+            <strong>Business:</strong> LoopOut
           </p>
           <p className="text-lg mb-2">
             <strong>Location:</strong> Polokwane
@@ -62,8 +62,8 @@ export default function ContactPage() {
           </p>
           <p className="text-lg">
             <strong>Email:</strong>{' '}
-            <a href="mailto:info@loupeout.com" className="text-blue-600">
-              info@loupeout.com
+            <a href="mailto:support@loopOut.co.za" className="text-blue-600">
+              support@loopOut.co.za
             </a>
           </p>
         </div>

@@ -241,7 +241,7 @@ export default function UserListings() {
   /* ── Loading skeleton ── */
   if (loading) {
     return (
-      <div className="min-h-screen bg-white" style={{ fontFamily: "'Inter','Helvetica Neue',sans-serif" }}>
+      <div className="min-h-screen bg-white">
         <header className="app-safe-top sticky top-0 z-30 bg-white border-b border-gray-200">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-[72px] flex items-center gap-3">
             <div className="w-9 h-9 bg-gray-100 rounded-full" />
@@ -267,7 +267,7 @@ export default function UserListings() {
   }
 
   return (
-    <div className="min-h-screen bg-white app-safe-content-bottom pb-20" style={{ fontFamily: "'Inter','Helvetica Neue',sans-serif" }}>
+    <div className="min-h-screen bg-white app-safe-content-bottom pb-20">
       {/* Sticky header */}
       <header className="app-safe-top sticky top-0 z-30 bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-3 sm:gap-4">

@@ -1654,7 +1654,7 @@ export default function Listing() {
             {isGuestFavourite && <div className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-r from-rose-50 to-orange-50 border border-rose-100 dark:from-rose-950/40 dark:to-orange-950/30 dark:border-rose-900/50">
               <div className="flex-shrink-0">
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-400 to-orange-400 flex items-center justify-center shadow-md">
-                  <StarIconSolid className="w-8 h-8 text-white" />
+                  <StarIconSolid className="w-8 h-8 text-amber-400" />
                 </div>
               </div>
               <div className="flex-1">

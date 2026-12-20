@@ -513,7 +513,7 @@ const Comments = ({ serviceId, listingId, maxComments = 3, onTotalComments, show
         ) : (
           <div className="mb-6 p-5 bg-rose-50 border border-rose-100 rounded-2xl text-center">
              <div className="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <FaStar className="text-rose-500 text-xl" />
+                <FaStar className="text-amber-400 text-xl" />
              </div>
              <h3 className="text-rose-900 font-bold mb-1">Exclusive Review Access</h3>
              <p className="text-gray-600 text-xs px-4 mb-4">Sharing your experience helps the community. Please complete a booking first to unlock reviews for this listing.</p>
@@ -583,7 +583,7 @@ const Comments = ({ serviceId, listingId, maxComments = 3, onTotalComments, show
         ) : (
           <div className="mb-6 p-5 bg-rose-50 border border-rose-100 rounded-2xl text-center col-span-full">
              <div className="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <FaStar className="text-rose-500 text-xl" />
+                <FaStar className="text-amber-400 text-xl" />
              </div>
              <h3 className="text-rose-900 font-bold mb-1">Exclusive Review Access</h3>
              <p className="text-gray-600 text-xs px-4 mb-4">Sharing your experience helps the community. Please complete a booking first to unlock reviews for this listing.</p>
@@ -671,7 +671,7 @@ const Comments = ({ serviceId, listingId, maxComments = 3, onTotalComments, show
                         )}
                       </div>
                       <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-600 dark:text-gray-300" aria-label={`${Number(comment.rating || 0).toFixed(1)} out of 5 stars, ${reviewDateLabel}`}>
-                        <span className="flex gap-0.5 text-[11px] text-slate-900 dark:text-white" aria-hidden="true">{[1, 2, 3, 4, 5].map((star) => <FaStar key={star} className={star <= Math.round(Number(comment.rating || 0)) ? '' : 'text-slate-300 dark:text-gray-700'} />)}</span>
+                        <span className="flex gap-0.5 text-[11px]" aria-hidden="true">{[1, 2, 3, 4, 5].map((star) => <FaStar key={star} className={star <= Math.round(Number(comment.rating || 0)) ? 'text-amber-400' : 'text-amber-200'} />)}</span>
                         <span>·</span><span>{reviewDateLabel}</span>
                       </div>
                       <p className={`${cardStyle ? 'mt-2' : 'mt-1'} text-gray-700 text-sm whitespace-pre-line break-words`}>

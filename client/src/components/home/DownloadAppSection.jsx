@@ -236,7 +236,7 @@ const SCREENS = [
             <span className="text-[9px] font-bold text-gray-500">Sandton, Johannesburg</span>
           </div>
           <div className="flex items-center gap-1 mt-1.5">
-            <StarIcon className="w-3 h-3 text-gray-900" />
+            <StarIcon className="w-3 h-3 text-amber-400" />
             <span className="text-[10px] font-black text-gray-900">4.9</span>
             <span className="text-[9px] text-gray-400 font-semibold">(128 reviews)</span>
           </div>

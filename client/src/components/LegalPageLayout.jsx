@@ -38,7 +38,7 @@ export default function LegalPageLayout({ eyebrow, title, intro, updated, sectio
         </article>
       </div>
 
-      <footer className="border-t border-rose-100 bg-white px-5 py-10 dark:border-white/10 dark:bg-[#10161f] sm:px-8 lg:px-12"><div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 sm:flex-row sm:items-center"><div><BrandLogo className="h-8 w-auto" /><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Questions? <a className="font-bold text-rose-600 hover:underline" href="mailto:malebolanga3@gmail.com">malebolanga3@gmail.com</a></p></div><Link to={relatedTo} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-3 text-sm font-bold text-white transition hover:bg-rose-600 dark:bg-rose-500 dark:hover:bg-rose-400">{relatedLabel} <ChevronRight size={16} /></Link></div></footer>
+      <footer className="border-t border-rose-100 bg-white px-5 py-10 dark:border-white/10 dark:bg-[#10161f] sm:px-8 lg:px-12"><div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 sm:flex-row sm:items-center"><div><BrandLogo className="h-8 w-auto" /><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Questions? <a className="font-bold text-rose-600 hover:underline" href="mailto:support@loopOut.co.za">support@loopOut.co.za</a></p></div><Link to={relatedTo} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-3 text-sm font-bold text-white transition hover:bg-rose-600 dark:bg-rose-500 dark:hover:bg-rose-400">{relatedLabel} <ChevronRight size={16} /></Link></div></footer>
     </main>
   );
 }

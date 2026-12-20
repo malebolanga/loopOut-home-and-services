@@ -175,8 +175,7 @@ export default function SellListing() {
   const meta = CATEGORY_META[listing.category] || { emoji: '🏷️', label: listing.category, gradient: 'from-gray-600 to-gray-800', bg: 'bg-gray-50 dark:bg-gray-800', text: 'text-gray-700 dark:text-white', border: 'border-gray-200 dark:border-gray-800' };
 
   return (
-    <div className="min-h-screen bg-[#f7f7f7] text-slate-900 dark:bg-slate-950 dark:text-white" style={{ fontFamily: "'Inter', sans-serif" }}>
-      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <div className="min-h-screen bg-[#f7f7f7] text-slate-900 dark:bg-slate-950 dark:text-white">
 
       {/* ── TOP NAV ── */}
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/95">

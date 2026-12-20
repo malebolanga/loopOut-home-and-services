@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, HandHeart, House, Search, ShoppingBag, Sparkles, UtensilsCrossed, X } from 'lucide-react';
-import appIcon from '../../apple-touch-icon.png';
+import { BrandIcon } from './BrandLogo';
 
 const introSlides = [
   {
@@ -84,15 +84,7 @@ export default function AuthBrandLogo() {
             animate={{ scale: [1, 1.2], opacity: [0.45, 0] }}
             transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut' }}
           />
-          <img src={appIcon} alt="" className="relative z-[1] h-12 w-12 rounded-2xl object-contain" />
-          <motion.span
-            aria-hidden="true"
-            className="absolute -right-1 -top-1 z-[2] flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-white shadow-md ring-2 ring-white"
-            animate={{ y: [0, -2, 0], scale: [1, 1.08, 1] }}
-            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            <Search className="h-3 w-3" />
-          </motion.span>
+          <BrandIcon className="relative z-[1] h-12 w-12" />
         </span>
         <span className="text-2xl font-black tracking-tight">
           <span className="text-rose-600">loop</span><span className="text-orange-500">Out</span>
@@ -111,15 +103,13 @@ export default function AuthBrandLogo() {
               className="fixed inset-0 z-[10000] flex items-center justify-center overflow-hidden bg-gradient-to-br from-rose-400 via-fuchsia-500 to-indigo-600"
               onClick={() => setIsZooming(false)}
             >
-              <motion.img
-                src={appIcon}
-                alt=""
+              <motion.div
                 initial={{ width: 56, height: 56, rotate: 0, borderRadius: 16, opacity: 1 }}
                 animate={{ width: '160vmax', height: '160vmax', rotate: 360, borderRadius: '50%', opacity: [1, 0.96, 0.96, 0] }}
                 transition={{ duration: 1.15, ease: [0.2, 0.72, 0.2, 1] }}
                 onAnimationComplete={() => { setIsZooming(false); setShowIntro(true); }}
-                className="max-w-none shrink-0 object-contain drop-shadow-[0_0_28px_rgba(255,255,255,0.24)]"
-              />
+                className="flex max-w-none shrink-0 items-center justify-center drop-shadow-[0_0_28px_rgba(255,255,255,0.24)]"
+              ><BrandIcon className="h-full w-full" /></motion.div>
             </motion.div>
           )}
         </AnimatePresence>,
@@ -150,7 +140,7 @@ export default function AuthBrandLogo() {
 
               <div className="relative z-[1] w-full max-w-xl">
                 <div className="mb-7 flex items-center justify-center gap-3">
-                  <img src={appIcon} alt="" className="h-10 w-10 rounded-xl object-contain" />
+                  <BrandIcon className="h-10 w-10" />
                   <span className="text-xl font-black tracking-tight"><span className="text-rose-400">loop</span><span className="text-orange-300">Out</span></span>
                 </div>
 

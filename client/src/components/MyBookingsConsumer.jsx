@@ -498,7 +498,7 @@ const MyBookingsConsumer = ({ isOpen, onClose }) => {
 
               {activeBookings.length > 0 && (
                 <div className="mt-12 p-6 bg-gradient-to-br from-gray-900 to-gray-800 rounded-[2.5rem] text-white overflow-hidden relative shadow-2xl">
-                  <FaStar className="absolute top-4 right-4 text-rose-500 text-4xl opacity-20 rotate-12" />
+                  <FaStar className="absolute top-4 right-4 text-amber-400 text-4xl opacity-20 rotate-12" />
                   <h3 className="text-lg font-bold mb-2 relative z-10">Rate your last service</h3>
                   <p className="text-gray-400 text-sm mb-4 relative z-10">Help the loopOut community find the best professionals.</p>
                   <button 

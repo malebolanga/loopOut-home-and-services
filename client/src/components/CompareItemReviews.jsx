@@ -109,7 +109,7 @@ export default function CompareItemReviews({ item }) {
                     <span className="text-[11px] font-bold text-gray-800 truncate">{name}</span>
                   </div>
                   <div className="flex items-center gap-0.5 text-amber-400 shrink-0">
-                    <StarIconSolid className="w-2.5 h-2.5" />
+                    <StarIconSolid className="w-2.5 h-2.5 text-amber-400" />
                     <span className="text-[9px] font-bold text-gray-700">{rev.rating || 5}</span>
                   </div>
                 </div>

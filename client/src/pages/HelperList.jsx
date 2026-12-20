@@ -158,7 +158,7 @@ export default function HelperDetails() {
               <div className="flex justify-between items-end gap-2">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 mb-1 text-white">
-                    <Star className="w-3.5 h-3.5 text-rose-400 fill-rose-400" />
+                    <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
                     {Number(helper.comments?.length) > 0 && Number(helper.rating) > 0
                       ? <span className="text-xs font-black">{Number(helper.rating).toFixed(1)} ({helper.comments.length})</span>
                       : <span className="text-[10px] font-bold">New · no reviews</span>}

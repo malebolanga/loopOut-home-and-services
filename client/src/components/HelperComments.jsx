@@ -500,7 +500,7 @@ const HelperComments = ({ helperId, helperType = '', maxComments = 3, onTotalCom
               <div className="flex shrink-0 items-center gap-0.5">
                 {[1, 2, 3, 4, 5].map((star) => (
                   <button key={star} type="button" disabled={loading.submitting} onClick={() => setCategoryRatings((previous) => ({ ...previous, [category.field]: star }))} aria-label={`${category.label} ${star} out of 5`} className="p-0.5 disabled:opacity-50">
-                    <FaStar className={`text-base ${star <= score ? 'text-amber-400' : 'text-slate-300 dark:text-gray-700'}`} />
+                    <FaStar className={`text-base ${star <= score ? 'text-amber-400' : 'text-amber-200'}`} />
                   </button>
                 ))}
                 <span className="ml-1 w-8 text-right text-[10px] font-bold tabular-nums text-slate-500">{score ? `${score}/5` : '—/5'}</span>

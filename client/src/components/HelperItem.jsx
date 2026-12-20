@@ -110,6 +110,27 @@ function HelperItem({ helper, className = "", reducedSize = false }) {
 
   if (!helper?._id) return <div className="animate-pulse bg-gray-50 rounded-[2.5rem] h-[400px] w-full" />;
 
+  if (reducedSize) {
+    return (
+      <article onClick={handleCardClick} className="min-w-0 cursor-pointer bg-white text-slate-900">
+        <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100 sm:rounded-2xl">
+          <ImageGallery imageUrls={helper.imageUrls || []} type="helper" alt={helper.name} className="h-full w-full object-cover" />
+          <button type="button" aria-label={isFavorite ? 'Remove from saved helpers' : 'Save helper'} onClick={(event) => { event.stopPropagation(); toggleFavorite(); }} className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-slate-700 shadow-sm">
+            <Heart className={`h-4 w-4 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+          </button>
+        </div>
+        <div className="min-w-0 pt-2">
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            <h3 className="min-w-0 truncate text-[13px] font-semibold leading-5 text-slate-900 sm:text-sm">{helper.name || 'Local professional'}</h3>
+            {ratingAverage > 0 && <span className="shrink-0 text-[11px] font-medium text-slate-700">★ {ratingAverage.toFixed(1)}</span>}
+          </div>
+          <p className="mt-0.5 truncate text-[11px] text-slate-500">{helper.address || helper.near || 'Area not listed'}</p>
+          <p className="mt-1 text-[12px] text-slate-700"><span className="font-semibold text-slate-900">{lowestServicePrice !== null ? `R${formatPriceValue(lowestServicePrice)}` : helper.regularPrice != null ? `R${formatPriceValue(helper.regularPrice)}` : 'Price on request'}</span>{lowestServicePrice !== null || helper.regularPrice != null ? <span className="text-slate-500">{helper.type === 'tutor' ? ' / hour' : helper.type === 'chef' ? ' / guest' : ' / service'}</span> : null}</p>
+        </div>
+      </article>
+    );
+  }
+
   return (
     <div
       onClick={handleCardClick}
@@ -175,7 +196,7 @@ function HelperItem({ helper, className = "", reducedSize = false }) {
 
           <div className="flex flex-col items-end gap-2 shrink-0">
             {ratingCount > 0 && ratingAverage > 0 ? <div className="flex items-center gap-1 mt-0.5" aria-label={`${ratingAverage.toFixed(1)} from ${ratingCount} reviews`}>
-              <StarIconSolid className="w-3.5 h-3.5 text-black" />
+              <StarIconSolid className="w-3.5 h-3.5 text-amber-400" />
               <span className="font-medium text-gray-900 text-[13px]">{ratingAverage.toFixed(1)} <span className="text-gray-500">({ratingCount})</span></span>
             </div> : ratingCount > 0 ? <span className="text-[10px] font-semibold text-gray-500">{ratingCount} review{ratingCount === 1 ? '' : 's'}</span> : <span className="text-[10px] font-semibold text-gray-500">New · no reviews</span>}
             {owner && owner.avatar && (

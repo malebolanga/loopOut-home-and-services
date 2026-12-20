@@ -330,7 +330,7 @@ function ListingItem({ listing, onClick, className = "", compactMode = false }) 
             {listing.name}
           </h3>
           <div className="flex items-center gap-0.5 shrink-0">
-            <Star className="w-3 h-3 text-rose-400 fill-rose-400" />
+            <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
             <span className="text-xs font-black text-gray-900 dark:text-white">{(ratingData.average || 0).toFixed(1)}</span>
             <span className="text-[9px] text-gray-400 ml-0.5">({ratingData.count})</span>
           </div>

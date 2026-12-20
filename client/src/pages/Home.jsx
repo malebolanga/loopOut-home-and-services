@@ -258,11 +258,11 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
           <div className="lg:col-span-6">
             <h1
               id="welcome-choices-title"
-              className="text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-5xl sm:leading-[1.08]"
+              className="text-3xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-5xl sm:leading-[1.08]"
             >
               Go anywhere with LoopOut
             </h1>
-            <p className="mt-3 max-w-lg text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
+            <p className="mt-3 max-w-lg text-[15px] leading-6 text-slate-600 dark:text-slate-300 sm:text-base">
               {LAUNCH_FOCUS.heroDescription}
             </p>
 
@@ -346,7 +346,7 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
         {/* 2. Uber "Suggestions" Cards (side-scrolling on mobile, clean grid on desktop) */}
         <div className="mt-6">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="text-lg font-black tracking-tight text-slate-950 dark:text-white sm:text-xl">
+            <h2 className="text-xl font-semibold tracking-tight text-slate-950 dark:text-white sm:text-2xl">
               Choose a category
             </h2>
             {!isRecentTab && (
@@ -381,7 +381,7 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
               >
                 <div className="flex min-w-0 flex-1 flex-col items-start">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-950 dark:text-white">
+                    <h3 className="text-[15px] font-semibold leading-5 text-slate-950 dark:text-white">
                       {item.title}
                     </h3>
                     {item.badge && (
@@ -390,11 +390,11 @@ const WelcomeChoices = ({ activeTab, onChoose, navigate }) => {
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-600 dark:text-slate-300">
+                  <p className="mt-0.5 line-clamp-2 text-[13px] leading-[1.4] text-slate-600 dark:text-slate-300">
                     {item.description}
                   </p>
                   <span
-                    className={`mt-2 inline-flex min-h-[28px] items-center rounded-full px-3 py-1 text-[11px] font-bold shadow-sm transition ${
+                    className={`mt-2 inline-flex min-h-[28px] items-center rounded-full px-3 py-1 text-xs font-semibold shadow-sm transition ${
                       item.isActive
                         ? 'bg-slate-950 text-white dark:bg-white dark:text-slate-950'
                         : 'bg-white text-slate-950 group-hover:bg-slate-950 group-hover:text-white dark:bg-slate-800 dark:text-white dark:group-hover:bg-white dark:group-hover:text-slate-950'
@@ -711,7 +711,7 @@ const EliteHelperCard = ({ helper, onClick }) => {
             </h3>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <StarIconSolid className="w-3.5 h-3.5 text-gray-950" />
+            <StarIconSolid className="w-3.5 h-3.5 text-amber-400" />
             <span className="text-[14px] font-medium text-gray-950 flex items-center gap-1">
               <span>{(helper.rating || 0).toFixed(1)}</span>
               <span className="text-gray-500 font-normal text-[12px]">({helper.comments?.length || 0})</span>
@@ -2463,7 +2463,7 @@ function MobileAppHomepage({
 
   // Mobile View
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 pb-32 relative w-full">
+    <div className="home-page-typography min-h-screen bg-white dark:bg-gray-950 pb-32 relative w-full">
       <Helmet>
         <title>loopOut | Find Homes, Services &amp; Helpers Near You</title>
         <meta name="description" content="Discover verified helpers, book top services, and explore properties in your area with loopOut." />
@@ -2479,6 +2479,10 @@ function MobileAppHomepage({
         onChoose={(choice) => {
           if (choice === 'Shuttle') {
             navigate('/shuttles');
+            return;
+          }
+          if (choice === 'Lunch') {
+            navigate('/food');
             return;
           }
           setActiveTab(choice);
@@ -2940,7 +2944,7 @@ function DesktopHomepage({
   }, [visibleCount, filteredDesktopItems.length, isLoadingMoreDesktop]);
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950">
+    <div className="home-page-typography min-h-screen bg-white dark:bg-gray-950">
       <Helmet>
         <title>loopOut | Premium Marketplace for Properties, Services &amp; Helpers</title>
         <meta name="description" content="Discover verified helpers, book top services, and explore exclusive properties in your area with loopOut." />
@@ -2956,6 +2960,10 @@ function DesktopHomepage({
         onChoose={(choice) => {
           if (choice === 'Shuttle') {
             navigate('/shuttles');
+            return;
+          }
+          if (choice === 'Lunch') {
+            navigate('/food');
             return;
           }
           setActiveTab(choice);

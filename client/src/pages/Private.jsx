@@ -103,7 +103,7 @@ export default function Private() {
     <h3 className='uppercase text-1xl font-bold mb-4 text-slate-700 dark:text-white'>How can you request that we remove your personal information?</h3>
     
     <p className='sm:text-sm text-gray-400 text-sm'>
-    Send an email to admin@loupeOut.com requesting that we remove your information from our system, we will action the request and notify you once it is complete.
+    Send an email to support@loopOut.co.za requesting that we remove your information from our system, we will action the request and notify you once it is complete.
       </p>
 
     

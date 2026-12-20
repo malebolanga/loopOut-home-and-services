@@ -361,10 +361,7 @@ const WishList = () => {
 
   /* ─── Render ─── */
   return (
-    <div
-      className="min-h-screen bg-white app-safe-content-bottom pb-20 md:pb-10"
-      style={{ fontFamily: "'Circular', 'Inter', 'Helvetica Neue', sans-serif" }}
-    >
+    <div className="min-h-screen bg-white app-safe-content-bottom pb-20 md:pb-10">
       {/* ── Sticky header ── */}
       <header className="app-safe-top sticky top-0 z-30 bg-white border-b border-gray-200">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 md:px-10 xl:px-20 h-16 sm:h-[72px] flex items-center justify-between gap-4">
