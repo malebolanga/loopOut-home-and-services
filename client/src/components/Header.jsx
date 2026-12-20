@@ -926,38 +926,31 @@ export default function Header() {
               </Link>
             </div>
 
-            {/* Mobile Search Pill — sits beside the brand rather than replacing it. */}
-            <div className={`min-w-0 flex-1 mx-3 md:hidden transition-all duration-500 ${showSearch ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'}`}>
+            {/* Compact mobile search button: tap to open the full search panel. */}
+            <div className={`mx-3 md:hidden transition-all duration-300 ${showSearch ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'}`}>
               <button
+                type="button"
                 onClick={() => setShowSearch(true)}
                 aria-label="Open search"
-                className="search-trigger w-full flex items-center gap-2.5 rounded-full border border-slate-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-all duration-300 cursor-pointer bg-white dark:bg-gray-900 py-2 px-2.5"
+                title="Search"
+                className="relative grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-rose-600 to-rose-700 text-white shadow-md shadow-rose-200 transition hover:scale-105 hover:from-rose-700 hover:to-rose-800 active:scale-95"
               >
-                <div className="w-8 h-8 flex-shrink-0 bg-gradient-to-br from-rose-600 to-rose-700 rounded-full flex items-center justify-center text-white shadow-md shadow-rose-200">
-                  <BrandIcon className="h-6 w-6" color="white" />
-                </div>
-                <span className="text-[13px] font-black text-slate-900 dark:text-white leading-tight truncate">Where to?</span>
+                <BrandIcon className="h-7 w-7" color="white" />
               </button>
             </div>
 
-            {/* Center: Search Pill (Airbnb Style) */}
-            <div className={`flex-1 hidden md:flex justify-center transition-all duration-500 ${showSearch ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'}`}>
+            {/* Desktop search launcher. */}
+            <div className={`hidden flex-1 justify-center transition-all duration-300 md:flex ${showSearch ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'}`}>
               <button
+                type="button"
                 onClick={() => setShowSearch(true)}
                 aria-label="Open search"
-                className="search-trigger flex items-center gap-0 border border-slate-200 dark:border-gray-700 rounded-full shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer bg-white dark:bg-gray-900 overflow-hidden"
+                title="Search"
+                className="relative grid h-12 w-12 place-items-center rounded-full bg-gradient-to-br from-rose-600 to-rose-700 text-white shadow-md shadow-rose-200 transition hover:scale-105 hover:from-rose-700 hover:to-rose-800 active:scale-95"
               >
-                <span className="text-[11px] font-black text-slate-900 dark:text-white px-5 py-2.5 hover:bg-slate-50 dark:hover:bg-gray-800 transition-colors">Anywhere</span>
-                <div className="w-[1px] h-5 bg-slate-200 dark:bg-gray-700" />
-                <span className="text-[11px] font-black text-slate-900 dark:text-white px-5 py-2.5 hover:bg-slate-50 dark:hover:bg-gray-800 transition-colors">Any type</span>
-                <div className="w-[1px] h-5 bg-slate-200 dark:bg-gray-700" />
-                <span className="text-[11px] font-medium text-slate-400 dark:text-gray-500 px-4 py-2.5">Search</span>
-                <div className="w-9 h-9 bg-gradient-to-br from-rose-500 to-rose-600 rounded-full flex items-center justify-center text-white mr-1.5 group-hover:from-rose-600 group-hover:to-rose-700 transition-all shadow-md shadow-rose-200">
-                  <MagnifyingGlassIcon className="w-4 h-4 stroke-[2.5px]" />
-                </div>
+                <BrandIcon className="h-8 w-8" color="white" />
               </button>
             </div>
-
             {/* Right: alerts on every device, account menu on desktop. */}
             <div className="relative">
               <div className="flex flex-row items-center gap-1.5 md:gap-3">
