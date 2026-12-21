@@ -22,6 +22,7 @@ const movingRequestSchema = new mongoose.Schema({
   requestedAt: { type: Date, required: true },
   status: { type: String, enum: ['pending', 'accepted', 'in_progress', 'declined', 'service_completed', 'payment_reported', 'paid', 'completed', 'cancelled'], default: 'pending', index: true },
   quoteAmount: { type: Number, min: 0, default: null },
+  quoteDetails: { type: String, trim: true, maxlength: 500, default: '' },
   quoteStatus: { type: String, enum: ['not_proposed', 'pending', 'accepted', 'declined'], default: 'not_proposed', index: true },
   quoteProposedAt: { type: Date, default: null },
   quoteRespondedAt: { type: Date, default: null },

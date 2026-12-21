@@ -511,7 +511,10 @@ export const updateMovingRequest = async (req, res, next) => {
       if (request.quoteStatus === 'pending' || request.quoteStatus === 'accepted') return next(errorHandler(409, 'Wait for the customer to respond before changing this quote.'));
       const quoteAmount = Number(req.body.quoteAmount);
       if (!Number.isFinite(quoteAmount) || quoteAmount <= 0 || quoteAmount > 10000000) return next(errorHandler(400, 'Enter a valid moving quote amount.'));
+      const quoteDetails = String(req.body.quoteDetails || '').trim();
+      if (quoteDetails.length < 10) return next(errorHandler(400, 'Explain what the quote includes (for example: truck, loading help, and any extra fees).'));
       request.quoteAmount = Math.round(quoteAmount * 100) / 100;
+      request.quoteDetails = quoteDetails;
       request.quoteStatus = 'pending';
       request.quoteProposedAt = new Date();
       request.quoteRespondedAt = null;
@@ -562,7 +565,7 @@ export const updateMovingRequest = async (req, res, next) => {
     } else if (status === 'in_progress') {
       await Notification.create({ userId: request.requesterRef, type: 'shuttle', title: 'Your move has started', message: 'The driver marked the moving service as in progress.', data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
     } else if (status === 'quote_proposed') {
-      await Notification.create({ userId: request.requesterRef, type: 'shuttle', title: 'Moving price quote needs your approval', message: `The driver quoted R${request.quoteAmount.toFixed(2)} for your move. Review and approve the price before the service starts. Payment is still due only after the move is complete.`, data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
+      await Notification.create({ userId: request.requesterRef, type: 'shuttle', title: 'Moving price quote needs your approval', message: `The driver quoted R${request.quoteAmount.toFixed(2)} for your move and listed: ${request.quoteDetails}. Review and approve the price before the service starts. Payment is still due only after the move is complete.`, data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
     } else if (status === 'quote_accepted') {
       await Notification.create({ userId: request.driverRef, type: 'shuttle', title: 'Customer approved your moving quote', message: `The customer approved the R${request.quoteAmount.toFixed(2)} moving quote. Payment is due only after the move is complete.`, data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
     } else if (status === 'quote_declined') {
