@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { resolveApiUrl } from '../../utils/apiBaseUrl';
+import { calculateShuttleArrival } from '../../utils/shuttleArrivalEstimate';
 import { uploadFiles } from '../../services/upload.service';
 import ShuttleDestinationPicker from './ShuttleDestinationPicker';
 
@@ -300,6 +301,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
 
     try {
       const vehicleTypeFinal = (customCarType.trim() || carType).trim();
+      const estimatedArrival = await calculateShuttleArrival({ departureDate, departureTime, originCoordinates, destinationCoordinates });
 
       const payload = {
         carType: vehicleTypeFinal,
@@ -324,6 +326,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
         departureRule: leavesWhenFull ? 'when_full' : 'scheduled',
         departureDate,
         departureTime: departureTime.trim(),
+        estimatedArrival,
         isQuickTrip,
         pricePerSeat: deriveRoutePricePerSeat(routeStops, destinationCity, pricePerSeat),
         freeBagsPerPassenger: 1,
@@ -1077,6 +1080,7 @@ const DriverShuttleUploadModal = ({ isOpen, onClose, onSuccess, currentUser }) =
                     className="w-full px-3 py-1.5 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800"
                   />
                 </div>
+                <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">LoopOut calculates an estimated arrival from the route map pins and planned departure time.</p>
                 <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-white/70 p-2.5 text-xs font-semibold text-amber-950 dark:border-amber-900 dark:bg-gray-900 dark:text-amber-100"><input type="checkbox" checked={isQuickTrip} onChange={(event) => { setIsQuickTrip(event.target.checked); if (event.target.checked) setLeavesWhenFull(false); }} className="mt-0.5 h-4 w-4 accent-amber-600" /><span><strong className="block">Quick trip · departs within 5 hours</strong><span className="mt-0.5 block font-normal">Appears in shuttle search and as a homepage alert for this session.</span></span></label>
               </div>
             </div>

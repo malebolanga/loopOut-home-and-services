@@ -26,6 +26,7 @@ import {
   CalendarDays
 } from 'lucide-react';
 import { formatDurationMinutes } from '../../utils/roadRouting';
+import { formatShuttleArrival } from '../../utils/shuttleArrivalEstimate';
 import { getFirstPricedStop, normalizeRouteStopsList, toPositiveFare } from '../../utils/shuttleRouteUtils';
 import SafetyModal from './SafetyModal';
 
@@ -57,6 +58,7 @@ const UberDriverCard = ({
   currentUser,
   userLocation,
   onOpenDriverWorkspace,
+  onOpenPassengerList,
   onClose
 }) => {
   const [showSafetyModal, setShowSafetyModal] = useState(false);
@@ -145,6 +147,8 @@ const UberDriverCard = ({
   const bookedSeats = Math.max(0, totalSeats - availableSeats);
   const occupancyPercent = totalSeats > 0 ? Math.round((bookedSeats / totalSeats) * 100) : 0;
   const isSoldOut = availableSeats <= 0;
+  const canRequestSeat = ['scheduled', 'boarding'].includes(currentStatus);
+  const isUnavailable = isSoldOut || !canRequestSeat;
 
   // Live Distance to Passenger (for 2km Proximity alert)
   let distanceToUserKm = null;
@@ -397,6 +401,12 @@ const UberDriverCard = ({
                     </span>
                   </span>
 
+                  {!canRequestSeat && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                      <span>{currentStatus === 'arrived' ? 'Arrived' : 'Departed'}</span>
+                    </span>
+                  )}
+
                   {isDriverLiveGprs && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
                       <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-ping" />
@@ -448,16 +458,16 @@ const UberDriverCard = ({
               <button
                 type="button"
                 onClick={() => (isCurrentDriver ? onOpenDriverWorkspace?.() : onRequestPickup?.(shuttle))}
-                disabled={!isCurrentDriver && isSoldOut}
+                disabled={!isCurrentDriver && isUnavailable}
                 className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold shadow-md transition active:scale-95 sm:px-5 sm:text-sm ${
-                  !isCurrentDriver && isSoldOut
+                  !isCurrentDriver && isUnavailable
                     ? 'cursor-not-allowed bg-slate-200 text-slate-400 shadow-none dark:bg-gray-800 dark:text-gray-500'
                     : 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-teal-600/20 hover:brightness-105'
                 }`}
               >
                 {isCurrentDriver ? <ShieldCheck className="h-4 w-4" /> : <Bus className="h-4 w-4" />}
-                <span>{isCurrentDriver ? 'Manage' : isSoldOut ? 'Sold Out' : 'Request seat'}</span>
-                {!isCurrentDriver && !isSoldOut && <ArrowRight className="h-4 w-4" />}
+                <span>{isCurrentDriver ? 'Manage' : isSoldOut ? 'Sold Out' : !canRequestSeat ? (currentStatus === 'arrived' ? 'Arrived' : 'Departed') : 'Request seat'}</span>
+                {!isCurrentDriver && !isUnavailable && <ArrowRight className="h-4 w-4" />}
               </button>
             </div>
           </div>
@@ -485,6 +495,12 @@ const UberDriverCard = ({
                     <span title="Driver identity documents verified" aria-label="Driver identity documents verified" className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-300"><ShieldCheck className="h-3.5 w-3.5" /></span>
                   ) : <span title="Driver documents pending" aria-label="Driver documents pending" className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"><Clock className="h-3.5 w-3.5" /></span>}
                   {/* Live GPRS badge */}
+                  {!canRequestSeat && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                      <span>{currentStatus === 'arrived' ? 'Arrived' : 'Departed'}</span>
+                    </span>
+                  )}
+
                   {isDriverLiveGprs && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 animate-pulse">
                       <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping inline-block" />
@@ -544,11 +560,11 @@ const UberDriverCard = ({
           </div>
 
           {/* Safety & Share My Trip Actions Bar */}
-          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-gray-100 dark:border-gray-800">
+          <div className={`grid ${isCurrentDriver ? 'grid-cols-3' : 'grid-cols-2'} gap-2 pt-1 border-t border-gray-100 dark:border-gray-800`}>
             <button
               type="button"
               onClick={handleShareTrip}
-              className="py-2 px-3 rounded-xl text-xs font-bold bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 flex items-center justify-center gap-1.5 transition active:scale-95"
+              className="py-2 px-2 rounded-xl text-[10px] sm:text-xs font-bold bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 flex items-center justify-center gap-1 transition active:scale-95"
             >
               <Share2 className="w-3.5 h-3.5 text-blue-500" />
               <span>{copiedShare ? '✓ Link Copied!' : 'Share My Trip'}</span>
@@ -557,11 +573,22 @@ const UberDriverCard = ({
             <button
               type="button"
               onClick={() => setShowSafetyModal(true)}
-              className="py-2 px-3 rounded-xl text-xs font-bold bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/40 dark:hover:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center justify-center gap-1.5 transition active:scale-95"
+              className="py-2 px-2 rounded-xl text-[10px] sm:text-xs font-bold bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/40 dark:hover:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center justify-center gap-1 transition active:scale-95"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
               <span>Safety & Emergency</span>
             </button>
+            {isCurrentDriver && (
+              <button
+                type="button"
+                onClick={onOpenPassengerList}
+                aria-label="Open passenger list in Driver Workspace"
+                className="py-2 px-2 rounded-xl text-[10px] sm:text-xs font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center gap-1 transition active:scale-95"
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>Passenger list</span>
+              </button>
+            )}
           </div>
 
           {/* Car Name & Visual Strip */}
@@ -631,7 +658,7 @@ const UberDriverCard = ({
                   Road ETA: {activeMetrics.routeEstimated ? '~' : ''}{formatDurationMinutes(activeMetrics.routeMinutes)} ({activeMetrics.routeDistanceKm} km)
                 </span>
               )}
-              {estimatedArrival && !activeMetrics?.routeMinutes && <span className="font-semibold text-slate-600 dark:text-slate-300">Planned arrival: {estimatedArrival}</span>}
+              {estimatedArrival && !activeMetrics?.routeMinutes && <span className="font-semibold text-slate-600 dark:text-slate-300">Planned arrival: {formatShuttleArrival(estimatedArrival)}</span>}
 
               {currentCoordinates?.address && (
                 <span className={`flex items-center gap-1 text-[11px] truncate max-w-[180px] ${isDriverLiveGprs ? 'text-blue-600 dark:text-blue-400 font-bold' : ''}`} title={currentCoordinates.address}>
@@ -687,9 +714,9 @@ const UberDriverCard = ({
           <button
             type="button"
             onClick={() => isCurrentDriver ? onOpenDriverWorkspace?.() : onRequestPickup?.(shuttle)}
-            disabled={!isCurrentDriver && isSoldOut}
+            disabled={!isCurrentDriver && isUnavailable}
             className={`w-full py-4 px-6 rounded-2xl font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-xl active:scale-[0.98] transition-all duration-200 ${
-              !isCurrentDriver && isSoldOut
+              !isCurrentDriver && isUnavailable
                 ? 'bg-gray-200 dark:bg-gray-800 text-gray-400 cursor-not-allowed shadow-none'
                 : 'bg-gradient-to-r from-teal-600 via-emerald-600 to-teal-700 text-white shadow-teal-600/30 hover:brightness-105'
             }`}
@@ -700,9 +727,13 @@ const UberDriverCard = ({
                 ? 'Open Driver Workspace'
                 : isSoldOut
                 ? 'This shuttle is fully booked'
+                : !canRequestSeat
+                ? currentStatus === 'arrived'
+                  ? 'This shuttle has arrived'
+                  : 'This shuttle has already departed'
                 : 'Choose destination & request seat'}
             </span>
-            {(isCurrentDriver || !isSoldOut) && <ArrowRight className="w-5 h-5 ml-1" />}
+            {(isCurrentDriver || !isUnavailable) && <ArrowRight className="w-5 h-5 ml-1" />}
           </button>
         </div>
       )}

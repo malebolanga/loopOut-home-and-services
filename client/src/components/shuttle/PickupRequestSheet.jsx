@@ -23,7 +23,7 @@ import { fetchRoadRoute, formatDurationMinutes, isValidRoutePoint } from '../../
 import { openShuttleRequestWhatsApp, openWhatsAppWindowForRequest } from '../../utils/shuttleWhatsApp';
 import { getFirstPricedStop, getSelectableDestinationStops, normalizeCityKey } from '../../utils/shuttleRouteUtils';
 
-const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }) => {
+const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, onUnavailable, currentUser }) => {
   const {
     _id,
     carType = 'Vehicle details not provided',
@@ -48,6 +48,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
 
   // Form State
   const [passengerName, setPassengerName] = useState(currentUser?.name || currentUser?.username || '');
+  const [additionalPassengerNames, setAdditionalPassengerNames] = useState([]);
   const [passengerPhone, setPassengerPhone] = useState(currentUser?.phone || '');
   const [pickupAddress, setPickupAddress] = useState(isHouseToHouse ? '' : (pickupStation || originCity));
   const [pickupCoords, setPickupCoords] = useState(null);
@@ -157,6 +158,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
   const handleSeatsChange = (newCount) => {
     const valid = Math.max(1, Math.min(newCount, availableSeats || 15));
     setSeatsCount(valid);
+    setAdditionalPassengerNames((current) => Array.from({ length: Math.max(0, valid - 1) }, (_, index) => current[index] || ''));
   };
 
   // Submit Pickup Request
@@ -166,6 +168,11 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
 
     if (!passengerName.trim()) {
       setError('Please provide your full name.');
+      return;
+    }
+
+    if (additionalPassengerNames.some((name) => !name.trim())) {
+      setError('Please enter the full name of every passenger travelling with you.');
       return;
     }
 
@@ -187,6 +194,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
         shuttleId: _id,
         destinationStop: selectedDestinationOption.city,
         passengerName: passengerName.trim(),
+        passengerNames: [passengerName.trim(), ...additionalPassengerNames.map((name) => name.trim())],
         passengerPhone: passengerPhone.trim(),
         seatsBooked: seatsCount,
         extraBagsCount,
@@ -220,6 +228,7 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
     } catch (err) {
       whatsappWindow?.close();
       console.error('Pickup request error:', err, err.response?.data);
+      if ([404, 409].includes(err.response?.status)) onUnavailable?.();
       setError(
         err.response?.data?.message ||
         'Unable to submit request. Please check your network and try again.'
@@ -339,6 +348,11 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
                 <span className="text-[10px] text-gray-400 block">per seat</span>
               </div>
             </div>
+            {shuttle.delayNotice?.updatedAt && shuttle.currentStatus !== 'cancelled' && (
+              <div className="-mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                Driver update: delayed by {shuttle.delayNotice.minutes} min{shuttle.delayNotice.message ? ` · ${shuttle.delayNotice.message}` : ''}
+              </div>
+            )}
 
             {/* Section 1: Pickup Location with GPS Auto-fill */}
             <div className="space-y-1.5">
@@ -367,7 +381,18 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
                 required
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-teal-500"
               />
-              {isHouseToHouse && <p className="text-[11px] text-gray-500">Enter your exact street address. The driver will confirm it is inside their pickup coverage area.</p>}
+              {pickupCoords ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-[11px] dark:border-teal-900 dark:bg-teal-950/30">
+                  <div>
+                    <p className="font-bold text-teal-800 dark:text-teal-200">Pickup pin ready · {Number(pickupCoords.lat).toFixed(5)}, {Number(pickupCoords.lng).toFixed(5)}</p>
+                    <p className="mt-0.5 text-teal-700 dark:text-teal-300">The driver sees this pin after you send the request.</p>
+                  </div>
+                  <a href={`https://www.google.com/maps/search/?api=1&query=${pickupCoords.lat},${pickupCoords.lng}`} target="_blank" rel="noreferrer" className="font-bold text-teal-800 underline dark:text-teal-200">Check pin</a>
+                  <button type="button" onClick={() => setPickupCoords(null)} className="rounded-lg border border-teal-300 px-2 py-1 font-bold text-teal-800 dark:border-teal-700 dark:text-teal-200">Use address only</button>
+                </div>
+              ) : (
+                <p className="text-[11px] text-gray-500">{isHouseToHouse ? 'Enter the exact pickup address. Add a GPS pin for a more precise pickup point; you can update it before sending.' : 'Enter the pickup station or add a GPS pin. You can update it before sending.'}</p>
+              )}
             </div>
 
             {/* Section 2: Pitstop / destination selection and dropoff location */}
@@ -472,6 +497,17 @@ const PickupRequestSheet = ({ shuttle, isOpen, onClose, onSuccess, currentUser }
                 </div>
               </div>
             </div>
+            {seatsCount > 1 && (
+              <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800/40">
+                <p className="text-xs font-bold text-gray-900 dark:text-gray-100">Other passenger full names</p>
+                {additionalPassengerNames.map((name, index) => (
+                  <label key={`other-passenger-${index}`} className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+                    Passenger {index + 2}
+                    <input type="text" value={name} onChange={(event) => setAdditionalPassengerNames((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder="Enter full name" required className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:ring-2 focus:ring-teal-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100" />
+                  </label>
+                ))}
+              </div>
+            )}
 
             {/* Section 4: Seats & Luggage */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700">

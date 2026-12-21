@@ -22,6 +22,10 @@ const shuttleBookingSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    passengerNames: {
+      type: [{ type: String, trim: true }],
+      default: [],
+    },
     passengerPhone: {
       type: String,
       required: true,
@@ -143,6 +147,8 @@ const shuttleBookingSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
     },
+    checkedInAt: { type: Date, default: null },
+    checkedInBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     declineReason: {
       type: String,
       default: '',

@@ -153,21 +153,6 @@ iframe {
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
 }
 
-header {
-  position: fixed;
-  /* Makes the header fixed */
-  top: 0;
-  /* Positions it at the top */
-  left: 0;
-  /* Positions it at the left */
-  right: 0;
-  /* Positions it at the right */
-  z-index: 50;
-  /* Keeps the header above other content */
-   background-color: var(--background-color);
-  /* Optional: slightly transparent */
-}
-
 img {
   max-width: 100%;
   height: auto;

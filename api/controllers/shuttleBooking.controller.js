@@ -29,6 +29,7 @@ export const createBookingRequest = async (req, res, next) => {
     const {
       shuttleId,
       passengerName,
+      passengerNames,
       passengerPhone,
       passengerEmail,
       seatsBooked,
@@ -46,12 +47,17 @@ export const createBookingRequest = async (req, res, next) => {
     }
 
     let shuttle = await Shuttle.findById(shuttleId);
+    if (!shuttle) return next(errorHandler(404, 'This shuttle route could not be found. Refresh the shuttle list and choose another trip.'));
+
     shuttle = await advanceShuttleDeparture(shuttle);
-    if (!shuttle || !hasExplicitShuttleSchedule(shuttle) || !shuttle.active || shuttle.driverLicenceScan === SEEDED_SAMPLE_SCAN_URL || shuttle.driverVerificationStatus === 'rejected' || !['scheduled', 'boarding'].includes(shuttle.currentStatus)) {
-      return next(errorHandler(404, 'Shuttle route not found or is no longer active.'));
+    if (!shuttle || !shuttle.active || shuttle.driverLicenceScan === SEEDED_SAMPLE_SCAN_URL || shuttle.driverVerificationStatus === 'rejected') {
+      return next(errorHandler(409, 'This shuttle is no longer accepting bookings. Refresh the shuttle list and choose another trip.'));
     }
-    if (shuttle.driverVerificationStatus === 'rejected') {
-      return next(errorHandler(404, 'Shuttle route not found or is no longer active.'));
+    if (!hasExplicitShuttleSchedule(shuttle)) {
+      return next(errorHandler(409, 'This shuttle does not have a valid departure time for booking. Please choose another trip.'));
+    }
+    if (!['scheduled', 'boarding'].includes(shuttle.currentStatus)) {
+      return next(errorHandler(409, 'This shuttle has already departed or is no longer accepting bookings. Refresh the list and choose an upcoming trip.'));
     }
 
     // Normalize seat numbers (e.g. 'Seat 1' -> '1', 1 -> '1')
@@ -66,6 +72,12 @@ export const createBookingRequest = async (req, res, next) => {
     const requestedSeatsCount = Number(seatsBooked) || (Array.isArray(effectiveSeatNumbers) ? effectiveSeatNumbers.length : 1);
     if (!Number.isInteger(requestedSeatsCount) || requestedSeatsCount <= 0 || requestedSeatsCount > shuttle.totalSeats) {
       return next(errorHandler(400, 'Please select at least 1 seat.'));
+    }
+    const cleanPassengerNames = Array.isArray(passengerNames)
+      ? passengerNames.map((name) => String(name || '').trim()).filter(Boolean)
+      : [];
+    if ((requestedSeatsCount > 1 && cleanPassengerNames.length !== requestedSeatsCount) || (cleanPassengerNames.length && cleanPassengerNames.length !== requestedSeatsCount)) {
+      return next(errorHandler(400, 'Enter the full name for each passenger.'));
     }
     if (Array.isArray(effectiveSeatNumbers) && (effectiveSeatNumbers.length !== requestedSeatsCount || new Set(effectiveSeatNumbers.map(String)).size !== effectiveSeatNumbers.length || effectiveSeatNumbers.some((seat) => !/^[1-9]\d*$/.test(String(seat)) || Number(seat) > shuttle.totalSeats))) {
       return next(errorHandler(400, 'Select a valid, unique seat for each passenger.'));
@@ -138,6 +150,7 @@ export const createBookingRequest = async (req, res, next) => {
       passengerRef: passengerId,
       driverRef: shuttle.driverRef,
       passengerName: passengerName || user?.name || user?.username || 'Passenger',
+      passengerNames: cleanPassengerNames.length ? cleanPassengerNames : [String(passengerName || user?.name || user?.username || 'Passenger').trim()],
       passengerPhone: passengerPhone || user?.phone || '',
       passengerEmail: passengerEmail || user?.email || '',
       seatsBooked: requestedSeatsCount,
@@ -717,7 +730,8 @@ export const getPassengerBookings = async (req, res, next) => {
       delete shuttle.driverFaceScan;
       delete shuttle.driverLicenceNumber;
       if (!['approved', 'payment_reported', 'paid'].includes(booking.status)) {
-        delete shuttle.driverPhone;
+        const keepDriverContactForPaidCancellation = booking.status === 'cancelled' && booking.paymentStatus === 'paid';
+        if (!keepDriverContactForPaidCancellation) delete shuttle.driverPhone;
         delete shuttle.bankAccountHolder;
         delete shuttle.bankName;
         delete shuttle.bankAccountNumber;
@@ -731,6 +745,97 @@ export const getPassengerBookings = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       bookings,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Authenticated ticket detail view opened by the boarding-pass QR code.
+export const getShuttleTicket = async (req, res, next) => {
+  try {
+    const bookingId = String(req.params.bookingId || '');
+    if (!/^[a-f\d]{24}$/i.test(bookingId)) return next(errorHandler(404, 'Ticket not found.'));
+    const booking = await ShuttleBooking.findById(bookingId).populate('shuttleRef').lean();
+    if (!booking || !booking.shuttleRef) return next(errorHandler(404, 'Ticket not found.'));
+    const isPassenger = String(booking.passengerRef) === String(req.user.id);
+    const isDriver = String(booking.driverRef) === String(req.user.id);
+    if (!isPassenger && !isDriver && !req.user.isAdmin) return next(errorHandler(403, 'Sign in as the passenger or shuttle driver to view this ticket.'));
+    if (!['paid', 'completed'].includes(booking.status) || booking.shuttleRef.currentStatus === 'cancelled') {
+      return next(errorHandler(410, 'This ticket is not active. Check the booking status in LoopOut.'));
+    }
+    const shuttle = booking.shuttleRef;
+    return res.status(200).json({
+      success: true,
+      ticket: {
+        _id: String(booking._id),
+        ticketCode: booking.ticketCode,
+        passengerName: booking.passengerName,
+        passengerNames: booking.passengerNames?.length ? booking.passengerNames : [booking.passengerName],
+        seatsBooked: booking.seatsBooked,
+        seatNumbers: booking.seatNumbers || [],
+        extraBagsCount: Number(booking.extraBagsCount) || 0,
+        luggageCharge: Number(booking.luggageCharge) || 0,
+        destinationStop: booking.destinationStop || '',
+        totalPrice: booking.totalPrice,
+        paymentStatus: booking.paymentStatus,
+        paymentMethod: booking.paymentMethod,
+        status: booking.status,
+        pickupLocation: booking.pickupLocation || shuttle.pickupStation || '',
+        dropoffLocation: booking.dropoffLocation || shuttle.dropoffStation || '',
+        route: { originCity: shuttle.originCity, destinationCity: booking.destinationStop || shuttle.destinationCity },
+        departureDate: shuttle.departureDate,
+        departureTime: shuttle.departureTime,
+        estimatedArrival: shuttle.estimatedArrival || '',
+        vehicle: { carType: shuttle.carType, plateNumber: shuttle.plateNumber, carColor: shuttle.carColor },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Drivers verify the visible ticket code against bookings assigned to their account.
+export const verifyShuttleTicket = async (req, res, next) => {
+  try {
+    const bookingId = String(req.body?.bookingId || '').trim();
+    const ticketCode = String(req.body?.ticketCode || '').trim().toUpperCase();
+    const hasValidBookingId = /^[a-f\d]{24}$/i.test(bookingId);
+    if (!hasValidBookingId && !/^SHTL-[A-Z0-9]{6,12}$/.test(ticketCode)) return next(errorHandler(400, 'Scan a LoopOut shuttle QR or enter its ticket code.'));
+    const query = { driverRef: req.user.id };
+    if (hasValidBookingId) query._id = bookingId;
+    if (ticketCode) query.ticketCode = ticketCode;
+    const booking = await ShuttleBooking.findOne(query).populate('shuttleRef');
+    if (!booking || !booking.shuttleRef) return next(errorHandler(404, 'This ticket does not match one of your shuttle bookings.'));
+    if (!['paid', 'completed'].includes(booking.status)) return next(errorHandler(409, 'This ticket is not paid and cannot be boarded.'));
+    if (booking.checkedInAt) {
+      return res.status(200).json({
+        success: true,
+        valid: true,
+        alreadyCheckedIn: true,
+        checkedInAt: booking.checkedInAt,
+        ticket: { ticketCode: booking.ticketCode, passengerName: booking.passengerName, passengerNames: booking.passengerNames?.length ? booking.passengerNames : [booking.passengerName], seatsBooked: booking.seatsBooked },
+      });
+    }
+    if (booking.shuttleRef.currentStatus !== 'boarding') return next(errorHandler(409, 'Set this shuttle to Boarding Now before checking passenger tickets.'));
+    booking.checkedInAt = new Date();
+    booking.checkedInBy = req.user.id;
+    await booking.save();
+    return res.status(200).json({
+      success: true,
+      valid: true,
+      alreadyCheckedIn: false,
+      checkedInAt: booking.checkedInAt,
+      ticket: {
+        ticketCode: booking.ticketCode,
+        passengerName: booking.passengerName,
+        passengerNames: booking.passengerNames?.length ? booking.passengerNames : [booking.passengerName],
+        seatsBooked: booking.seatsBooked,
+        seatNumbers: booking.seatNumbers || [],
+        pickupLocation: booking.pickupLocation,
+        dropoffLocation: booking.dropoffLocation,
+        route: `${booking.shuttleRef.originCity} to ${booking.destinationStop || booking.shuttleRef.destinationCity}`,
+      },
     });
   } catch (error) {
     next(error);

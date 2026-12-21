@@ -9,6 +9,8 @@ import {
   payBooking,
   cancelBooking,
   getPassengerBookings,
+  getShuttleTicket,
+  verifyShuttleTicket,
   getDriverBookings,
   rateTrip,
   initShuttlePayfastCheckout,
@@ -21,6 +23,8 @@ const router = express.Router();
 router.get('/stream', verifyToken, subscribeUserShuttleStream);
 router.post('/request', verifyToken, createBookingRequest);
 router.get('/my-bookings', verifyToken, getPassengerBookings);
+router.get('/ticket/:bookingId', verifyToken, getShuttleTicket);
+router.post('/verify-ticket', verifyToken, verifyShuttleTicket);
 router.get('/driver-bookings', verifyToken, getDriverBookings);
 router.put('/approve/:id', verifyToken, approveBooking);
 router.put('/decline/:id', verifyToken, declineBooking);

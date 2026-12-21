@@ -1151,7 +1151,7 @@ const ShuttlePage = () => {
             onRequestPickup={(shuttle) => {
               setHighlightedShuttle(shuttle);
               setIsCardOpen(true);
-              if (!shuttle?.vehicleCategory) setSelectedShuttleForBooking(shuttle);
+              if (!shuttle?.vehicleCategory && ['scheduled', 'boarding'].includes(shuttle?.currentStatus)) setSelectedShuttleForBooking(shuttle);
             }}
             onLiveRefresh={handleLiveRefresh}
             onRouteMetrics={setRouteMetrics}
@@ -1219,6 +1219,12 @@ const ShuttlePage = () => {
                 currentUser={currentUser}
                 userLocation={userLocation}
                 onOpenDriverWorkspace={() => {
+                  setIsCardOpen(false);
+                  setHighlightedShuttle(null);
+                  setShowDriverDeskModal(true);
+                }}
+                onOpenPassengerList={() => {
+                  setDriverDeskTab('pickups');
                   setIsCardOpen(false);
                   setHighlightedShuttle(null);
                   setShowDriverDeskModal(true);
@@ -1407,7 +1413,7 @@ const ShuttlePage = () => {
 
       {/* ── Driver Request Desk Drawer / Modal ────────────────────────── */}
       {showDriverDeskModal && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/60 p-3 pt-20 backdrop-blur-sm animate-in fade-in duration-200 sm:items-center sm:p-5">
           <div 
             className="relative w-full max-w-3xl bg-white dark:bg-gray-900 rounded-3xl shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden flex flex-col max-h-[90vh]"
             onClick={(e) => e.stopPropagation()}
@@ -1442,7 +1448,7 @@ const ShuttlePage = () => {
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-5">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-3 sm:p-5">
               {driverDeskTab === 'requests' ? <>
               <ShuttleBookingsList role="driver" currentUser={currentUser} focusBookingId={searchParams.get('bookingId')} />
               </> : <DriverPickupList />}
@@ -1463,6 +1469,7 @@ const ShuttlePage = () => {
           shuttle={selectedShuttleForBooking}
           isOpen={!!selectedShuttleForBooking}
           onClose={() => setSelectedShuttleForBooking(null)}
+          onUnavailable={() => fetchShuttles()}
           currentUser={currentUser}
           onSuccess={() => {
             fetchShuttles();

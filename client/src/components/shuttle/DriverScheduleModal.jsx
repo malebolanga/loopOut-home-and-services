@@ -26,12 +26,13 @@ import {
 import axios from 'axios';
 import { resolveApiUrl } from '../../utils/apiBaseUrl';
 import { reverseGeocode } from '../../utils/geocoding';
+import { calculateShuttleArrival } from '../../utils/shuttleArrivalEstimate';
 import ShuttleDestinationPicker from './ShuttleDestinationPicker';
 
 const STATUS_OPTIONS = [
   { value: 'scheduled', label: 'Scheduled / Filling Up', color: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200' },
   { value: 'boarding', label: '🔔 Boarding Now', color: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' },
-  { value: 'en_route', label: '🟢 En Route / On The Road', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200' },
+  { value: 'en_route', label: '🟢 Departed · On the road', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200' },
 ];
 
 const SA_PROVINCES = [
@@ -386,6 +387,8 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
     setSuccessMsg(null);
 
     try {
+      const effectiveDepartureDate = departureDate || (shuttle.departureDate ? new Date(shuttle.departureDate).toISOString().slice(0, 10) : '');
+      const estimatedArrival = await calculateShuttleArrival({ departureDate: effectiveDepartureDate, departureTime, originCoordinates, destinationCoordinates });
       const payload = {
         // Route updates
         originCity: originCity.trim() || shuttle.originCity,
@@ -403,6 +406,7 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
         // Schedule & Leave time updates
         departureDate: departureDate ? new Date(departureDate) : shuttle.departureDate,
         departureTime: departureTime.trim(),
+        estimatedArrival,
         leavesWhenFull,
         departureRule: leavesWhenFull ? 'when_full' : 'scheduled',
         // Live status & GPRS
@@ -683,6 +687,7 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
                 </div>
               </div>
             </div>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">LoopOut calculates the arrival estimate from the route map pins and planned departure time.</p>
           </div>
 
           {/* Section 3: House-to-House Dropoff Option */}

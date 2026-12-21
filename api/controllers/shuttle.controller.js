@@ -434,14 +434,27 @@ export const getShuttles = async (req, res, next) => {
       isQuickTrip,
     } = req.query;
 
+    const recentActiveCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const query = {
       active: true,
       driverOnline: { $ne: false },
       currentStatus: { $in: ['scheduled', 'boarding', 'en_route', 'arrived'] },
-      $and: [{ $or: [
-        { currentStatus: { $in: ['scheduled', 'boarding'] } },
-        { currentStatus: { $in: ['en_route', 'arrived'] } },
-      ] }],
+      ...(!driverRef && (!status || status === 'all')
+        ? {
+            $and: [{
+              $or: [
+                { currentStatus: { $in: ['scheduled', 'boarding'] } },
+                {
+                  currentStatus: { $in: ['en_route', 'arrived'] },
+                  $or: [
+                    { departedAt: { $gte: recentActiveCutoff } },
+                    { departureDate: { $gte: recentActiveCutoff } },
+                  ],
+                },
+              ],
+            }],
+          }
+        : {}),
       departureDate: { $type: 'date' },
       departureTime: { $regex: /(\d{1,2}:\d{2}|\d{1,2}\s*(AM|PM|A\.?M\.?|P\.?M\.?))/i },
       driverVerificationStatus: { $ne: 'rejected' },
@@ -641,7 +654,7 @@ export const getShuttleById = async (req, res, next) => {
 // Update shuttle live location and status (e.g. driver driving with phone GPRS)
 export const updateShuttleLocation = async (req, res, next) => {
   try {
-    const { lat, lng, address, currentStatus, accuracy, isLive } = req.body;
+    const { lat, lng, address, currentStatus, accuracy, isLive, delayMinutes, delayMessage, cancellationReason } = req.body;
     const shuttle = await Shuttle.findById(req.params.id);
     if (!shuttle) return next(errorHandler(404, 'Shuttle not found.'));
 
@@ -659,6 +672,25 @@ export const updateShuttleLocation = async (req, res, next) => {
     }
     if (currentStatus && !['scheduled', 'boarding', 'en_route', 'arrived', 'completed', 'cancelled'].includes(currentStatus)) {
       return next(errorHandler(400, 'Invalid shuttle status.'));
+    }
+    const hasDelayUpdate = delayMinutes !== undefined || delayMessage !== undefined;
+    if (hasDelayUpdate && (!Number.isInteger(Number(delayMinutes)) || Number(delayMinutes) < 1 || Number(delayMinutes) > 1440)) {
+      return next(errorHandler(400, 'Enter a delay between 1 minute and 24 hours.'));
+    }
+    if (String(delayMessage || '').trim().length > 240 || String(cancellationReason || '').trim().length > 240) {
+      return next(errorHandler(400, 'Trip update details must be 240 characters or fewer.'));
+    }
+    if (hasDelayUpdate && ['arrived', 'completed', 'cancelled'].includes(shuttle.currentStatus)) {
+      return next(errorHandler(409, 'A delay cannot be reported for a trip that has already ended.'));
+    }
+    if (currentStatus === 'cancelled' && ['arrived', 'completed', 'cancelled'].includes(shuttle.currentStatus)) {
+      return next(errorHandler(409, 'This trip has already arrived, completed, or been cancelled.'));
+    }
+    if (currentStatus === 'cancelled' && String(cancellationReason || '').trim().length < 5) {
+      return next(errorHandler(400, 'Add a cancellation reason of at least five characters.'));
+    }
+    if (['completed', 'cancelled'].includes(shuttle.currentStatus) && (lat !== undefined || lng !== undefined || isLive === true)) {
+      return next(errorHandler(409, 'Live location updates have stopped because this trip has ended.'));
     }
 
     const previousStatus = shuttle.currentStatus;
@@ -693,10 +725,71 @@ export const updateShuttleLocation = async (req, res, next) => {
     if (effectiveStatus === 'en_route' && gpsPosition && !validRouteCoordinates(shuttle.originCoordinates)) {
       shuttle.originCoordinates = gpsPosition;
     }
+    if (effectiveStatus === 'en_route' && gpsPosition) {
+      const trail = Array.isArray(shuttle.locationTrail) ? [...shuttle.locationTrail] : [];
+      const lastPoint = trail[trail.length - 1];
+      const elapsedSinceLastPoint = lastPoint?.updatedAt ? Date.now() - new Date(lastPoint.updatedAt).getTime() : Infinity;
+      const movedKm = validRouteCoordinates(lastPoint) ? distanceBetweenCoordinatesKm(lastPoint, gpsPosition) : Infinity;
+      if (!lastPoint || movedKm >= 0.03 || elapsedSinceLastPoint >= 30000) {
+        trail.push({ ...gpsPosition, updatedAt: new Date() });
+        shuttle.locationTrail = trail.slice(-600);
+      }
+    }
     if (effectiveStatus === 'en_route' && !shuttle.departedAt) shuttle.departedAt = new Date();
     if (effectiveStatus === 'arrived' && !shuttle.arrivedAt) shuttle.arrivedAt = new Date();
+    if (hasDelayUpdate) {
+      shuttle.delayNotice = {
+        minutes: Number(delayMinutes),
+        message: String(delayMessage || '').trim(),
+        updatedAt: new Date(),
+      };
+    }
+    if (currentStatus === 'cancelled') {
+      shuttle.cancellationReason = String(cancellationReason).trim();
+      shuttle.cancelledAt = new Date();
+    }
 
     let updated = await shuttle.save();
+    if (hasDelayUpdate || currentStatus === 'cancelled') {
+      try {
+        const affectedBookings = await ShuttleBooking.find({
+          shuttleRef: shuttle._id,
+          status: { $in: ['pending_approval', 'approved', 'payment_reported', 'paid'] },
+        }).select('_id passengerRef ticketCode totalPrice paymentStatus').lean();
+        if (currentStatus === 'cancelled' && affectedBookings.length) {
+          await ShuttleBooking.updateMany(
+            { _id: { $in: affectedBookings.map((booking) => booking._id) } },
+            { $set: { status: 'cancelled', declineReason: shuttle.cancellationReason } }
+          );
+        }
+        if (affectedBookings.length) {
+          await Notification.insertMany(affectedBookings.map((booking) => ({
+            userId: booking.passengerRef,
+            type: 'shuttle',
+            title: currentStatus === 'cancelled' ? 'Shuttle trip cancelled' : 'Shuttle departure delayed',
+            message: currentStatus === 'cancelled'
+              ? `${shuttle.originCity} → ${shuttle.destinationCity} was cancelled by the driver. Reason: ${shuttle.cancellationReason}. If you already paid, contact the driver or LoopOut support to arrange the refund.`
+              : `${shuttle.originCity} → ${shuttle.destinationCity} is delayed by ${shuttle.delayNotice.minutes} minutes.${shuttle.delayNotice.message ? ` Driver update: ${shuttle.delayNotice.message}` : ''}`,
+            data: {
+              shuttleId: String(shuttle._id),
+              bookingId: String(booking._id),
+              ticketCode: booking.ticketCode,
+              currentStatus: updated.currentStatus,
+              delayMinutes: shuttle.delayNotice?.minutes,
+              cancellationReason: shuttle.cancellationReason,
+              route: `/shuttles?shuttleId=${shuttle._id}`,
+            },
+          })));
+          emitUserShuttleEvent(
+            affectedBookings.map((booking) => booking.passengerRef),
+            currentStatus === 'cancelled' ? 'shuttle:cancelled' : 'shuttle:delayed',
+            { shuttleId: String(shuttle._id), currentStatus: updated.currentStatus, delayNotice: updated.delayNotice, cancellationReason: updated.cancellationReason }
+          );
+        }
+      } catch (tripNoticeError) {
+        console.warn('Shuttle trip update notification error:', tripNoticeError.message);
+      }
+    }
     if (effectiveStatus === 'arrived' && previousStatus !== 'arrived') {
       try {
         const activePassengerBookings = await ShuttleBooking.find({
@@ -802,6 +895,8 @@ export const updateShuttleLocation = async (req, res, next) => {
       shuttleId: String(updated._id),
       currentStatus: updated.currentStatus,
       currentCoordinates: updated.currentCoordinates,
+      delayNotice: updated.delayNotice,
+      cancellationReason: updated.cancellationReason,
     });
     return res.status(200).json({
       success: true,
@@ -870,6 +965,9 @@ export const updateShuttle = async (req, res, next) => {
       && (requestedDateChanged || requestedTimeChanged)
       && !['completed', 'arrived', 'cancelled'].includes(safeUpdates.currentStatus)) {
       safeUpdates.currentStatus = 'scheduled';
+      safeUpdates.delayNotice = { minutes: null, message: '', updatedAt: null };
+      safeUpdates.cancellationReason = '';
+      safeUpdates.cancelledAt = null;
     }
     const completingTrip = safeUpdates.currentStatus === 'completed' && shuttle.currentStatus !== 'completed';
     if (safeUpdates.currentStatus === 'en_route' && !shuttle.departedAt) safeUpdates.departedAt = new Date();

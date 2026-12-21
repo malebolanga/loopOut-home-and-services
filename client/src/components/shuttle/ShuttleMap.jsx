@@ -241,6 +241,9 @@ const ShuttleMap = ({
   const movingPickupMarkerRef = useRef(null);
   const shuttleTrailsRef = useRef({});
   const trailLayersRef = useRef({});
+  const trailOutlineLayersRef = useRef({});
+  const markerPositionsRef = useRef({});
+  const markerAnimationFramesRef = useRef({});
 
   // Stable callback refs — updated every render but never in dep arrays.
   // This prevents infinite loops caused by callback identity changes.
@@ -344,6 +347,8 @@ const ShuttleMap = ({
     return () => {
       mounted = false;
       window.removeEventListener('resize', () => {});
+      Object.values(markerAnimationFramesRef.current).forEach((frame) => window.cancelAnimationFrame(frame));
+      markerAnimationFramesRef.current = {};
       if (leafletMapRef.current) {
         try {
           leafletMapRef.current.remove();
@@ -557,6 +562,9 @@ const ShuttleMap = ({
       const isEnRoute = shuttle.currentStatus === 'en_route';
       const isBoarding = shuttle.currentStatus === 'boarding';
       const isLiveGprs = coords.source === 'live' && (shuttle.vehicleCategory !== 'moving' || isTrackedMovingVehicle);
+      const previousGpsPosition = markerPositionsRef.current[String(shuttle._id)];
+      const isMovingLiveGprs = isEnRoute && isLiveGprs && previousGpsPosition
+        && calculateDistanceKm(previousGpsPosition.lat, previousGpsPosition.lng, coords.lat, coords.lng) >= 0.02;
       const isRouteOriginPin = coords.source === 'route-origin';
       const isSavedPin = coords.source === 'saved';
       const isMovingVehicle = shuttle.vehicleCategory === 'moving';
@@ -592,29 +600,52 @@ const ShuttleMap = ({
         ? isTrackedMovingVehicle && coords.source === 'live' ? 'Driver approaching pickup' : movingArea || 'GPS street area unavailable'
         : routeCities.map(abbreviateRouteCity).map(escapeHtml).join(' → ');
 
-      // Movement breadcrumb trail for live moving vehicles
-      if (isLiveGprs) {
-        if (!shuttleTrailsRef.current[shuttle._id]) {
-          shuttleTrailsRef.current[shuttle._id] = [];
-        }
-        const trail = shuttleTrailsRef.current[shuttle._id];
+      // Draw the persisted breadcrumb trail so riders can see where a live shuttle has passed.
+      if (isMovingLiveGprs) {
+        const shuttleKey = String(shuttle._id);
+        const storedTrail = Array.isArray(shuttle.locationTrail)
+          ? shuttle.locationTrail
+            .filter((point) => isValidCoord(point?.lat, point?.lng))
+            .map((point) => [Number(point.lat), Number(point.lng)])
+          : [];
+        const previousTrail = shuttleTrailsRef.current[shuttleKey] || [];
+        const trail = storedTrail.length >= previousTrail.length ? storedTrail : [...previousTrail];
         const lastPoint = trail[trail.length - 1];
-        if (!lastPoint || Math.abs(lastPoint[0] - markerLat) > 0.0001 || Math.abs(lastPoint[1] - markerLng) > 0.0001) {
-          trail.push([markerLat, markerLng]);
-          if (trail.length > 20) trail.shift();
+        if (!lastPoint || calculateDistanceKm(lastPoint[0], lastPoint[1], coords.lat, coords.lng) >= 0.02) {
+          trail.push([coords.lat, coords.lng]);
         }
+        if (trail.length > 600) trail.splice(0, trail.length - 600);
+        shuttleTrailsRef.current[shuttleKey] = trail;
 
         if (trail.length > 1) {
-          if (trailLayersRef.current[shuttle._id]) {
-            trailLayersRef.current[shuttle._id].setLatLngs(trail);
+          const outline = trailOutlineLayersRef.current[shuttleKey];
+          if (outline) {
+            outline.setLatLngs(trail);
           } else {
-            const poly = L.polyline(trail, {
-              color: '#0d9488',
-              weight: 3.5,
-              opacity: 0.75,
-              dashArray: '6, 6',
+            trailOutlineLayersRef.current[shuttleKey] = L.polyline(trail, {
+              color: '#ffffff',
+              weight: 10,
+              opacity: 0.9,
+              lineCap: 'round',
+              lineJoin: 'round',
+              interactive: false,
             }).addTo(leafletMapRef.current);
-            trailLayersRef.current[shuttle._id] = poly;
+          }
+
+          const poly = trailLayersRef.current[shuttleKey];
+          if (poly) {
+            poly.setLatLngs(trail);
+          } else {
+            const routeTrail = L.polyline(trail, {
+              color: '#2563eb',
+              weight: 6,
+              opacity: 0.9,
+              lineCap: 'round',
+              lineJoin: 'round',
+              interactive: true,
+            }).addTo(leafletMapRef.current);
+            routeTrail.bindTooltip('Route travelled so far', { sticky: true, direction: 'top', opacity: 0.95 });
+            trailLayersRef.current[shuttleKey] = routeTrail;
           }
         }
       }
@@ -628,8 +659,8 @@ const ShuttleMap = ({
             isSelected ? 'scale-110 z-[1000]' : 'hover:scale-105 z-[100]'
           }">
             <!-- Spotted with yellow badge on top -->
-            <div class="mb-1 rounded-full bg-yellow-400 border border-yellow-500 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-black shadow-lg flex items-center gap-1.5 whitespace-nowrap animate-bounce">
-              <span class="w-1.5 h-1.5 rounded-full bg-black animate-ping inline-block"></span>
+            <div class="mb-1 rounded-full bg-yellow-400 border border-yellow-500 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-black shadow-lg flex items-center gap-1.5 whitespace-nowrap ${isMovingLiveGprs ? 'animate-bounce' : ''}">
+              <span class="w-1.5 h-1.5 rounded-full bg-black ${isMovingLiveGprs ? 'animate-ping' : ''} inline-block"></span>
               <span>Spotted with yellow</span>
             </div>
 
@@ -652,8 +683,8 @@ const ShuttleMap = ({
             </div>` : ''}
 
             <!-- Vehicle Pin Pointer (spotted yellow) -->
-            <div class="shuttle-vehicle-pin relative w-12 h-12 -mt-1 rounded-full bg-yellow-400 shadow-xl border-2 border-yellow-500 ring-4 ring-yellow-300/80 flex items-center justify-center text-black">
-              <div class="absolute -inset-2 rounded-full bg-yellow-400/40 animate-ping pointer-events-none"></div>
+            <div class="shuttle-vehicle-pin ${isMovingLiveGprs ? 'shuttle-vehicle-moving' : ''} relative w-12 h-12 -mt-1 rounded-full bg-yellow-400 shadow-xl border-2 border-yellow-500 ring-4 ring-yellow-300/80 flex items-center justify-center text-black">
+              <div class="absolute -inset-2 rounded-full bg-yellow-400/40 ${isMovingLiveGprs ? 'animate-ping' : ''} pointer-events-none"></div>
               <span role="img" aria-label="${markerDescription}" class="relative z-[1] text-[32px] leading-none drop-shadow-sm">${markerEmoji}</span>
             </div>
             
@@ -670,9 +701,9 @@ const ShuttleMap = ({
             ` : ''}
 
             <!-- Live GPS Satellite badge (only when driver GPRS beacon is ON) -->
-            ${isLiveGprs ? `
-              <div class="absolute -top-3.5 right-0 z-10 bg-blue-600 text-white text-[8px] font-black px-1.5 py-0.5 rounded-full shadow-md flex items-center gap-1 whitespace-nowrap border border-blue-300 animate-pulse">
-                <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping inline-block"></span>
+            ${isMovingLiveGprs ? `
+              <div class="absolute -top-3.5 right-0 z-10 bg-blue-600 text-white text-[8px] font-black px-1.5 py-0.5 rounded-full shadow-md flex items-center gap-1 whitespace-nowrap border border-blue-300 ${isMovingLiveGprs ? 'animate-pulse' : ''}">
+                <span class="w-1.5 h-1.5 rounded-full bg-white ${isMovingLiveGprs ? 'animate-ping' : ''} inline-block"></span>
                 <span>LIVE GPS</span>
               </div>
             ` : ''}
@@ -701,7 +732,7 @@ const ShuttleMap = ({
                 ? 'bg-emerald-600 text-white border-emerald-400'
                 : 'bg-teal-700 text-white border-teal-500'
             }">
-              <span class="w-2 h-2 rounded-full ${isUnavailable ? 'bg-white' : isEnRoute || isLiveGprs ? 'bg-white animate-ping' : 'bg-amber-300'}"></span>
+              <span class="w-2 h-2 rounded-full ${isUnavailable ? 'bg-white' : isMovingLiveGprs ? 'bg-white animate-ping' : 'bg-amber-300'}"></span>
               ${isMovingVehicle
                 ? isMovingBooked ? '<span>Booked</span>' : `<span>R${shuttle.hourlyRate}/hr</span><span class="text-[10px] opacity-90 font-normal">${movingVehicleSize === 'mini' ? 'MINI TRUCK' : movingVehicleSize === 'large' ? 'LARGE TRUCK' : 'TRUCK'}</span>`
                 : isTripInProgress
@@ -712,10 +743,10 @@ const ShuttleMap = ({
             </div>` : ''}
 
             <!-- Vehicle Pin Pointer -->
-            <div class="shuttle-vehicle-pin relative w-11 h-11 -mt-1 rounded-full ${isBookedMarker ? 'bg-red-600' : isTripInProgress ? 'bg-blue-700' : 'bg-white dark:bg-gray-900'} shadow-md border-2 ${
+            <div class="shuttle-vehicle-pin ${isMovingLiveGprs ? 'shuttle-vehicle-moving' : ''} relative w-11 h-11 -mt-1 rounded-full ${isBookedMarker ? 'bg-red-600' : isTripInProgress ? 'bg-blue-700' : 'bg-white dark:bg-gray-900'} shadow-md border-2 ${
               isBookedMarker ? 'border-gray-500 ring-2 ring-gray-300' : isTripInProgress ? 'border-blue-400' : isSelected ? 'border-amber-500' : isLiveGprs ? 'border-blue-500' : 'border-teal-600'
             } flex items-center justify-center ${isUnavailable ? 'text-white' : 'text-teal-700 dark:text-teal-300'}">
-              ${isLiveGprs ? `<div class="absolute -inset-2 rounded-full ${isBookedMarker ? 'bg-red-500/30' : isTripInProgress ? 'bg-blue-500/30' : 'bg-blue-500/20'} animate-ping pointer-events-none"></div>` : ''}
+              ${isMovingLiveGprs ? `<div class="absolute -inset-2 rounded-full ${isBookedMarker ? 'bg-red-500/30' : isTripInProgress ? 'bg-blue-500/30' : 'bg-blue-500/20'} animate-ping pointer-events-none"></div>` : ''}
               <span role="img" aria-label="${markerDescription}" class="relative z-[1] text-[30px] leading-none drop-shadow-sm">${markerEmoji}</span>
             </div>
             
@@ -726,7 +757,20 @@ const ShuttleMap = ({
         iconAnchor: isSpottedMatch ? [135, 112] : [135, 104],
       });
 
-      const marker = L.marker([markerLat, markerLng], { icon: customIcon });
+      const shuttleKey = String(shuttle._id);
+      const targetPosition = { lat: markerLat, lng: markerLng };
+      const previousPosition = markerPositionsRef.current[shuttleKey];
+      const previousFrame = markerAnimationFramesRef.current[shuttleKey];
+      if (previousFrame) {
+        window.cancelAnimationFrame(previousFrame);
+        delete markerAnimationFramesRef.current[shuttleKey];
+      }
+      const animateLiveMove = isMovingLiveGprs && previousPosition
+        && calculateDistanceKm(previousPosition.lat, previousPosition.lng, targetPosition.lat, targetPosition.lng) >= 0.02;
+      const marker = L.marker(
+        animateLiveMove ? [previousPosition.lat, previousPosition.lng] : [markerLat, markerLng],
+        { icon: customIcon }
+      );
 
       // Selected or spotted marker pops on top
       marker.setZIndexOffset(isSelected ? 2000 : isSpottedMatch ? 1200 + clusterIndex : 100 + clusterIndex);
@@ -743,6 +787,28 @@ const ShuttleMap = ({
 
       marker.addTo(leafletMapRef.current);
       markersRef.current.push(marker);
+      if (animateLiveMove) {
+        const startPosition = { ...previousPosition };
+        const startedAt = performance.now();
+        const durationMs = 1800;
+        const animateMarker = (now) => {
+          const progress = Math.min(1, (now - startedAt) / durationMs);
+          const eased = 1 - ((1 - progress) ** 3);
+          const lat = startPosition.lat + ((targetPosition.lat - startPosition.lat) * eased);
+          const lng = startPosition.lng + ((targetPosition.lng - startPosition.lng) * eased);
+          marker.setLatLng([lat, lng]);
+          markerPositionsRef.current[shuttleKey] = { lat, lng };
+          if (progress < 1) {
+            markerAnimationFramesRef.current[shuttleKey] = window.requestAnimationFrame(animateMarker);
+          } else {
+            markerPositionsRef.current[shuttleKey] = targetPosition;
+            delete markerAnimationFramesRef.current[shuttleKey];
+          }
+        };
+        markerAnimationFramesRef.current[shuttleKey] = window.requestAnimationFrame(animateMarker);
+      } else {
+        markerPositionsRef.current[shuttleKey] = targetPosition;
+      }
       bounds.push([coords.lat, coords.lng]);
       if (isSpottedMatch) {
         matchedBounds.push([coords.lat, coords.lng]);
@@ -1243,7 +1309,7 @@ const ShuttleMap = ({
           border: 0 !important;
         }
 
-        .shuttle-vehicle-pin {
+        .shuttle-vehicle-pin.shuttle-vehicle-moving {
           animation: shuttle-vehicle-bob 900ms ease-in-out infinite;
         }
 
@@ -1253,7 +1319,7 @@ const ShuttleMap = ({
         }
 
         @media (prefers-reduced-motion: reduce) {
-          .shuttle-vehicle-pin { animation: none; }
+          .shuttle-vehicle-pin.shuttle-vehicle-moving { animation: none; }
         }
 
         .leaflet-control-zoom,

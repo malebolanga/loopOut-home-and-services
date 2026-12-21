@@ -273,6 +273,13 @@ const shuttleSchema = new mongoose.Schema(
     },
     departedAt: { type: Date, default: null },
     arrivedAt: { type: Date, default: null },
+    delayNotice: {
+      minutes: { type: Number, min: 1, max: 1440, default: null },
+      message: { type: String, trim: true, maxlength: 240, default: '' },
+      updatedAt: { type: Date, default: null },
+    },
+    cancellationReason: { type: String, trim: true, maxlength: 240, default: '' },
+    cancelledAt: { type: Date, default: null },
     returnRouteFor: { type: mongoose.Schema.Types.ObjectId, ref: 'Shuttle' },
     returnRouteRef: { type: mongoose.Schema.Types.ObjectId, ref: 'Shuttle', default: null },
     currentCoordinates: {
@@ -282,6 +289,15 @@ const shuttleSchema = new mongoose.Schema(
       accuracy: { type: Number, default: null },
       isLive: { type: Boolean, default: false },
       updatedAt: { type: Date, default: Date.now },
+    },
+    // Bounded GPS breadcrumb trail for showing the areas a shuttle has passed.
+    locationTrail: {
+      type: [{
+        lat: { type: Number, required: true },
+        lng: { type: Number, required: true },
+        updatedAt: { type: Date, default: Date.now },
+      }],
+      default: [],
     },
     features: {
       type: [String],

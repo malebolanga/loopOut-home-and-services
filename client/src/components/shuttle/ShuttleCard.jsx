@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 
 import { getFirstPricedStop, getSelectableDestinationStops, normalizeRouteStopsList } from '../../utils/shuttleRouteUtils';
+import { formatShuttleArrival } from '../../utils/shuttleArrivalEstimate';
 
 const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, currentUser }) => {
   if (!shuttle) return null;
@@ -79,6 +80,8 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
   const bookedSeats = Math.max(0, totalSeats - availableSeats);
   const occupancyPercent = totalSeats > 0 ? Math.round((bookedSeats / totalSeats) * 100) : 0;
   const isSoldOut = availableSeats <= 0;
+  const isDeparted = !['scheduled', 'boarding'].includes(currentStatus);
+  const isBookingClosed = isSoldOut || isDeparted;
 
   const formattedDate = departureDate
     ? new Date(departureDate).toLocaleDateString('en-ZA', {
@@ -90,12 +93,22 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
 
   // Status badge styling
   const statusConfig = {
-    scheduled: { label: 'Scheduled', bg: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300' },
-    boarding: { label: 'Boarding Now 🔔', bg: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 animate-pulse' },
-    en_route: { label: 'En Route 🟢', bg: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300' },
-    arrived: { label: 'Arrived', bg: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300' },
-    completed: { label: 'Completed', bg: 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400' },
+    scheduled: { label: 'Scheduled', next: 'Next: boarding', bg: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300' },
+    boarding: { label: 'Boarding', next: 'Next: depart', bg: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300' },
+    en_route: { label: 'Departed · en route', next: 'Next: arrival', bg: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300' },
+    arrived: { label: 'Arrived', next: 'Next: complete trip', bg: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300' },
+    completed: { label: 'Completed', next: 'Trip finished', bg: 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400' },
+    cancelled: { label: 'Cancelled', next: 'Trip cancelled', bg: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:text-rose-300' },
   }[currentStatus] || { label: 'Scheduled', bg: 'bg-blue-50 text-blue-700 border-blue-200' };
+
+  const gpsUpdatedAt = currentCoordinates?.updatedAt ? new Date(currentCoordinates.updatedAt).getTime() : 0;
+  const gpsAgeSeconds = gpsUpdatedAt ? Math.max(0, Math.floor((Date.now() - gpsUpdatedAt) / 1000)) : null;
+  const gpsIsFresh = Boolean(currentCoordinates?.isLive && gpsAgeSeconds !== null && gpsAgeSeconds <= 60);
+  const gpsFreshnessLabel = !currentCoordinates?.isLive || gpsAgeSeconds === null
+    ? 'Live GPS not shared'
+    : gpsIsFresh
+      ? `GPS updated ${gpsAgeSeconds < 60 ? 'just now' : `${Math.floor(gpsAgeSeconds / 60)} min ago`}`
+      : `GPS may be out of date · last update ${Math.floor(gpsAgeSeconds / 60)} min ago`;
 
   return (
     <div className=" relative bg-white dark:bg-gray-900 rounded-2xl border border-gray-200/80 dark:border-gray-800 shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col justify-between">
@@ -150,6 +163,31 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
 
         {/* Route Details Box */}
         <div className="p-4 sm:p-5 space-y-4">
+          <div className="rounded-xl bg-slate-50 px-3 py-2 dark:bg-gray-800/70">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-gray-700 dark:text-gray-200">Trip stage</span>
+              <span className={`font-semibold ${gpsIsFresh && currentStatus === 'en_route' ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500 dark:text-gray-400'}`}>
+                {currentStatus === 'en_route' ? gpsFreshnessLabel : statusConfig.next}
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-4 gap-1" aria-label={`Trip stage: ${statusConfig.label}`}>
+              {['scheduled', 'boarding', 'en_route', 'arrived'].map((stage, index) => {
+                const stageOrder = { scheduled: 0, boarding: 1, en_route: 2, arrived: 3, completed: 4, cancelled: -1 };
+                const isReached = currentStatus !== 'cancelled' && (stageOrder[currentStatus] ?? 0) >= index;
+                return <span key={stage} className={`h-1 rounded-full ${isReached ? 'bg-teal-600' : 'bg-gray-200 dark:bg-gray-700'}`} />;
+              })}
+            </div>
+          </div>
+          {shuttle.delayNotice?.updatedAt && currentStatus !== 'cancelled' && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              Delayed by {shuttle.delayNotice.minutes} min{shuttle.delayNotice.message ? ` · ${shuttle.delayNotice.message}` : ''}
+            </div>
+          )}
+          {currentStatus === 'cancelled' && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+              Trip cancelled{shuttle.cancellationReason ? ` · ${shuttle.cancellationReason}` : ''}
+            </div>
+          )}
           <div className="relative pl-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-gradient-to-b before:from-teal-500 before:to-amber-500">
             {/* Origin */}
             <div className="relative mb-3">
@@ -204,7 +242,7 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
                 </div>
                 {estimatedArrival && (
                   <span className="text-xs text-gray-500 dark:text-gray-400">
-                    ETA: {estimatedArrival}
+                    ETA: {formatShuttleArrival(estimatedArrival)}
                   </span>
                 )}
               </div>
@@ -355,16 +393,16 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
         <button
           type="button"
           onClick={() => onSelectSeat && onSelectSeat(shuttle)}
-          disabled={isSoldOut}
+          disabled={isBookingClosed}
           className={`w-full py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all duration-200 shadow-sm ${
-            isSoldOut
-              ? 'bg-gray-200 dark:bg-gray-800 text-gray-400 cursor-not-allowed'
+            isBookingClosed
+              ? 'bg-gray-200 dark:bg-gray-800 text-gray-500 cursor-not-allowed'
               : 'bg-gradient-to-r from-teal-600 via-teal-500 to-emerald-600 text-white hover:from-teal-700 hover:to-emerald-700 active:scale-[0.98] shadow-teal-500/20'
           }`}
         >
           <Bus className="w-4 h-4" />
-          {isSoldOut ? 'Sold Out' : `Select Seat • R${pricePerSeat}`}
-          {!isSoldOut && <ArrowRight className="w-4 h-4 ml-0.5" />}
+          {currentStatus === 'cancelled' ? 'Trip Cancelled' : isDeparted ? (currentStatus === 'arrived' ? 'Arrived' : 'Departed') : isSoldOut ? 'Sold Out' : `Select Seat • R${pricePerSeat}`}
+          {!isBookingClosed && <ArrowRight className="w-4 h-4 ml-0.5" />}
         </button>
       </div>
     </div>

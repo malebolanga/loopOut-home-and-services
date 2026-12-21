@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, CalendarDays, Loader2, MapPin, Route, X } from 'lucide-react';
 import axios from 'axios';
 import { resolveApiUrl } from '../../utils/apiBaseUrl';
+import { calculateShuttleArrival } from '../../utils/shuttleArrivalEstimate';
 import ShuttleDestinationPicker from './ShuttleDestinationPicker';
 import {
   deriveRoutePricePerSeat,
@@ -78,6 +79,7 @@ const DriverAddRouteModal = ({ shuttle, onClose, onSuccess }) => {
     }
     setLoading(true);
     try {
+      const estimatedArrival = await calculateShuttleArrival({ departureDate, departureTime, originCoordinates, destinationCoordinates });
       const response = await axios.post(resolveApiUrl(`/api/shuttles/add-route/${shuttle._id}`), {
         serviceType,
         departureProvince,
@@ -95,6 +97,7 @@ const DriverAddRouteModal = ({ shuttle, onClose, onSuccess }) => {
         departureRule: leavesWhenFull ? 'when_full' : 'scheduled',
         departureDate,
         departureTime: departureTime.trim(),
+        estimatedArrival,
         isQuickTrip,
         pricePerSeat: derivedSeatFare,
         extraBagPrice: Number(extraBagPrice) || 0,
@@ -167,6 +170,7 @@ const DriverAddRouteModal = ({ shuttle, onClose, onSuccess }) => {
 
           <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200"><input type="checkbox" checked={leavesWhenFull} onChange={(event) => setLeavesWhenFull(event.target.checked)} className="h-4 w-4 accent-teal-700" />Can leave earlier when all seats are booked</label>
           <label className="block text-xs font-semibold text-gray-700 dark:text-gray-200">Planned departure time<input required type="time" value={departureTime} onChange={(event) => setDepartureTime(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-900" /></label>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400">LoopOut calculates an estimated arrival from the route map pins and planned departure time.</p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="text-xs font-semibold text-gray-700 dark:text-gray-200">Extra bag fee (R)<input min="0" step="0.01" type="number" value={extraBagPrice} onChange={(event) => setExtraBagPrice(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-900" /></label>
             <label className="self-end rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-100"><span className="flex items-center gap-2 font-bold"><input type="checkbox" checked={isHouseToHouse} onChange={(event) => setIsHouseToHouse(event.target.checked)} className="h-4 w-4 accent-teal-700" /><MapPin className="h-4 w-4" />House-to-house (on by default)</span><span className="mt-1 block">Pickup and drop-off near each route end. The driver confirms whether exact addresses are in the covered area.</span></label>

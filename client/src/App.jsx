@@ -90,6 +90,7 @@ const CarWashPage = lazy(() => import('./pages/CarWashPage'));
 
 // Shuttle & Transport Page
 const ShuttlePage = lazy(() => import('./pages/ShuttlePage'));
+const ShuttleTicketPage = lazy(() => import('./pages/ShuttleTicketPage'));
 const DriverVehiclesPage = lazy(() => import('./pages/DriverVehiclesPage'));
 
 // Storage Page
@@ -355,6 +356,7 @@ const AnimatedRoutes = () => {
 
         {/* Private Routes */}
         <Route element={<PrivateRoute />}>
+          <Route path="/shuttle-ticket/:bookingId" element={<PageTransition><ShuttleTicketPage /></PageTransition>} />
           <Route path="/sale" element={<PageTransition><Sale /></PageTransition>} />
           <Route path="/profile" element={<PageTransition><Profile /></PageTransition>} />
           <Route path="/wishlist" element={<PageTransition><Wishlist /></PageTransition>} />

@@ -48,6 +48,7 @@ const ShuttleSeatModal = ({ shuttle, isOpen, onClose, onSuccess, currentUser }) 
   const [selectedSeats, setSelectedSeats] = useState([]);
   const [extraBagsCount, setExtraBagsCount] = useState(0);
   const [passengerName, setPassengerName] = useState(currentUser?.name || currentUser?.username || '');
+  const [additionalPassengerNames, setAdditionalPassengerNames] = useState([]);
   const [passengerPhone, setPassengerPhone] = useState(currentUser?.phone || '');
   const [pickupLocation, setPickupLocation] = useState(isHouseToHouse ? '' : pickupStation);
   const [dropoffLocation, setDropoffLocation] = useState(isHouseToHouse ? '' : dropoffStation);
@@ -83,9 +84,13 @@ const ShuttleSeatModal = ({ shuttle, isOpen, onClose, onSuccess, currentUser }) 
     if (normalizedOccupiedSeats.includes(seatId)) return;
 
     if (selectedSeats.includes(seatId)) {
-      setSelectedSeats(selectedSeats.filter((s) => s !== seatId));
+      const nextSeats = selectedSeats.filter((s) => s !== seatId);
+      setSelectedSeats(nextSeats);
+      setAdditionalPassengerNames((current) => Array.from({ length: Math.max(0, nextSeats.length - 1) }, (_, index) => current[index] || ''));
     } else {
-      setSelectedSeats([...selectedSeats, seatId]);
+      const nextSeats = [...selectedSeats, seatId];
+      setSelectedSeats(nextSeats);
+      setAdditionalPassengerNames((current) => Array.from({ length: Math.max(0, nextSeats.length - 1) }, (_, index) => current[index] || ''));
     }
   };
 
@@ -118,6 +123,11 @@ const ShuttleSeatModal = ({ shuttle, isOpen, onClose, onSuccess, currentUser }) 
       return;
     }
 
+    if (additionalPassengerNames.some((name) => !name.trim())) {
+      setError('Please enter the full name of every passenger travelling with you.');
+      return;
+    }
+
     const whatsappWindow = openWhatsAppWindowForRequest(driverPhone);
     setLoading(true);
     try {
@@ -126,6 +136,7 @@ const ShuttleSeatModal = ({ shuttle, isOpen, onClose, onSuccess, currentUser }) 
       const payload = {
         shuttleId: _id,
         passengerName: passengerName.trim(),
+        passengerNames: [passengerName.trim(), ...additionalPassengerNames.map((name) => name.trim())],
         passengerPhone: passengerPhone.trim(),
         seatsBooked: selectedSeats.length,
         seatNumbers: cleanSeats.length === selectedSeats.length ? cleanSeats : selectedSeats,
@@ -326,6 +337,18 @@ const ShuttleSeatModal = ({ shuttle, isOpen, onClose, onSuccess, currentUser }) 
                   />
                 </div>
               </div>
+
+              {selectedSeats.length > 1 && (
+                <div className="sm:col-span-2 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800/40">
+                  <p className="text-xs font-bold text-gray-900 dark:text-gray-100">Other passenger full names</p>
+                  {additionalPassengerNames.map((name, index) => (
+                    <label key={`other-passenger-${index}`} className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+                      Passenger {index + 2}
+                      <input type="text" value={name} onChange={(event) => setAdditionalPassengerNames((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder="Enter full name" required className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:ring-2 focus:ring-teal-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100" />
+                    </label>
+                  ))}
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">

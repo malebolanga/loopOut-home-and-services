@@ -1,5 +1,6 @@
 import { showToast } from '../../utils/toast';
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { 
   Bus, 
   Clock, 
@@ -20,11 +21,27 @@ import {
   Copy,
   Check,
   Building2,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Download
 } from 'lucide-react';
 import axios from 'axios';
+import { QRCodeCanvas } from 'qrcode.react';
 import { resolveApiUrl } from '../../utils/apiBaseUrl';
 import { subscribeAuthenticatedSse } from '../../utils/sseClient';
+import { downloadShuttleTicketPdf } from '../../utils/shuttleTicketPdf';
+
+const downloadTicketPdf = (booking, shuttle) => {
+  try {
+    const qrElement = [...document.querySelectorAll('[data-ticket-qr]')]
+      .find((element) => element.getAttribute('data-ticket-qr') === String(booking._id));
+    const qrDataUrl = qrElement?.querySelector('canvas')?.toDataURL('image/png');
+    downloadShuttleTicketPdf(booking, shuttle, qrDataUrl);
+    showToast('Shuttle ticket PDF downloaded.');
+  } catch (error) {
+    console.error('Could not create shuttle ticket PDF:', error);
+    showToast(error.message || 'Could not create the PDF. Please try again.');
+  }
+};
 
 // Live 24-Hour Countdown Component
 const CountdownTimer = ({ deadline }) => {
@@ -429,6 +446,14 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
             ? new Date(shuttle.departureDate).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
             : 'Date to be confirmed';
           const departureLabel = shuttle.departureTime || (shuttle.leavesWhenFull !== false ? 'Leaves when full' : 'Time to be confirmed');
+          const tripStageLabel = {
+            scheduled: 'Scheduled · waiting to board',
+            boarding: 'Boarding now',
+            en_route: 'Shuttle has departed',
+            arrived: 'Shuttle arrived',
+            completed: 'Trip completed',
+            cancelled: 'Trip cancelled',
+          }[shuttle.currentStatus] || 'Departure stage not updated';
           const isPending = booking.status === 'pending_approval';
           const isApproved = booking.status === 'approved';
           const isPaymentReported = booking.status === 'payment_reported';
@@ -495,6 +520,11 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
                     <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400 border border-red-200">
                       <XCircle className="w-3.5 h-3.5" />
                       Declined
+                    </span>
+                  )}
+                  {isCancelled && (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
+                      <XCircle className="w-3.5 h-3.5" />Trip cancelled
                     </span>
                   )}
                 </div>
@@ -570,18 +600,42 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
                     </span>
                   </div>
 
+                  <div className="flex items-center justify-between gap-3 border-t border-gray-200/60 pt-1.5 dark:border-gray-700/60">
+                    <span className="text-gray-500">Trip stage:</span>
+                    <span className="text-right font-bold text-teal-700 dark:text-teal-300">{tripStageLabel}</span>
+                  </div>
+                  {shuttle.delayNotice?.updatedAt && shuttle.currentStatus !== 'cancelled' && (
+                    <div className="rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                      Delayed by {shuttle.delayNotice.minutes} min{shuttle.delayNotice.message ? ` · ${shuttle.delayNotice.message}` : ''}
+                    </div>
+                  )}
+                  {shuttle.currentStatus === 'cancelled' && (
+                    <div className="rounded-lg bg-rose-50 px-2.5 py-2 text-[11px] text-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+                      {shuttle.cancellationReason || booking.declineReason || 'The driver cancelled this trip.'}
+                      {booking.paymentStatus === 'paid' && <span className="mt-1 block font-semibold">Payment is not refunded automatically. {shuttle.driverPhone ? <>Contact the driver at <a className="underline" href={`tel:${shuttle.driverPhone}`}>{shuttle.driverPhone}</a> or <a className="underline" href="/contact">LoopOut support</a>.</> : <a className="underline" href="/contact">Contact LoopOut support</a>} </span>}
+                    </div>
+                  )}
+
                   {role === 'driver' && (
                     <div className="pt-2 border-t border-gray-200/50 dark:border-gray-700/50 flex items-center justify-between text-xs">
                       <span className="text-gray-500">Passenger:</span>
                       <span className="font-bold">{booking.passengerName} ({booking.passengerPhone})</span>
                     </div>
                   )}
+                  {role === 'driver' && booking.passengerNames?.length > 1 && (
+                    <div className="mt-2 rounded-xl bg-slate-50 p-3 text-xs dark:bg-gray-800/60">
+                      <p className="font-bold text-gray-800 dark:text-gray-100">Passenger names</p>
+                      <ol className="mt-1 list-inside list-decimal space-y-0.5 text-gray-700 dark:text-gray-300">
+                        {booking.passengerNames.map((name, index) => <li key={`${booking._id}-passenger-${index}`}>{name}</li>)}
+                      </ol>
+                    </div>
+                  )}
                 </div>
 
                 {/* Digital Ticket Code for Paid passengers */}
                 {isPaid && (
-                  <div className="p-3 mb-4 rounded-2xl bg-gradient-to-r from-teal-50 to-emerald-50 dark:from-teal-950/40 dark:to-emerald-950/40 border border-teal-200 dark:border-teal-800/60 flex items-center justify-between">
-                    <div>
+                  <div className="p-3 mb-4 rounded-2xl bg-gradient-to-r from-teal-50 to-emerald-50 dark:from-teal-950/40 dark:to-emerald-950/40 border border-teal-200 dark:border-teal-800/60 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                    <div className="min-w-0">
                       <div className="text-[10px] uppercase font-bold text-teal-700 dark:text-teal-300 tracking-wider">
                         Boarding Ticket Code
                       </div>
@@ -589,16 +643,28 @@ const ShuttleBookingsList = ({ role = 'passenger', currentUser, focusBookingId =
                         {booking.ticketCode}
                       </div>
                     </div>
+                    {booking.ticketCode && <div data-ticket-qr={String(booking._id)} className="shrink-0 rounded-xl bg-white p-1.5" aria-label={`Ticket code QR ${booking.ticketCode}`}><QRCodeCanvas value={booking.ticketCode} size={512} style={{ width: 120, height: 120 }} level="M" includeMargin /></div>}
 
                     {shuttle.driverPhone && (
                       <a
                         href={`tel:${shuttle.driverPhone}`}
-                        className="p-2.5 rounded-xl bg-teal-600 text-white hover:bg-teal-700 flex items-center gap-1.5 text-xs font-bold shadow-md shadow-teal-600/20"
+                        className="col-span-2 justify-center p-2.5 rounded-xl bg-teal-600 text-white hover:bg-teal-700 flex items-center gap-1.5 text-xs font-bold shadow-md shadow-teal-600/20"
                       >
                         <Phone className="w-3.5 h-3.5" />
                         Call Driver
                       </a>
                     )}
+                  </div>
+                )}
+
+                {role === 'passenger' && isPaid && booking.ticketCode && (
+                  <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Link to={`/shuttle-ticket/${booking._id}`} className="inline-flex items-center justify-center gap-2 rounded-xl border border-teal-200 bg-white px-3 py-2.5 text-xs font-bold text-teal-800 hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-teal-900 dark:bg-gray-900 dark:text-teal-200 dark:hover:bg-gray-800">
+                      <Ticket className="h-4 w-4" />View full ticket
+                    </Link>
+                    <button type="button" onClick={() => downloadTicketPdf(booking, shuttle)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 py-2.5 text-xs font-bold text-white hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500">
+                      <Download className="h-4 w-4" />Download ticket PDF
+                    </button>
                   </div>
                 )}
 
