@@ -72,7 +72,7 @@ const SectionCard = ({ title, subtitle, children, className = "" }) => (
     initial={{ opacity: 0, y: 16 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: 0.35, ease: "easeOut" }}
-    className={`bg-white dark:bg-gray-900 rounded-2xl sm:rounded-3xl border border-gray-200/90 dark:border-gray-800 p-6 sm:p-10 shadow-sm transition-all duration-300 ${className}`}
+    className={`bg-white dark:bg-gray-900 rounded-2xl sm:rounded-3xl border border-gray-200/90 dark:border-gray-800 p-4 sm:p-8 transition-all duration-300 ${className}`}
   >
     <div className="mb-6 sm:mb-8">
       <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white tracking-tight leading-snug">{title}</h2>
@@ -181,15 +181,17 @@ FormInput.propTypes = {
 const CategoryCard = ({ id, emoji, label, description, selected, onSelect }) => (
   <div
     onClick={() => onSelect(id)}
+    role="button" tabIndex={0} aria-pressed={selected}
+    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(id); } }}
     className={`
-      group relative cursor-pointer p-5 sm:p-6 rounded-2xl border-2 transition-all duration-200 flex flex-col justify-between text-left
+      group relative cursor-pointer p-4 rounded-xl border transition-all duration-200 flex flex-col justify-between text-left focus-visible:outline focus-visible:outline-2
       ${selected 
         ? 'border-gray-900 dark:border-white bg-gray-50/80 dark:bg-gray-800/40 shadow-sm ring-1 ring-gray-900 dark:ring-white' 
         : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-900 dark:hover:border-white hover:shadow-xs'}
     `}
   >
     <div className="flex items-start justify-between">
-      <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-3xl sm:text-4xl transition-transform group-hover:scale-110 duration-200 select-none shadow-xs">
+      <div className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-2xl select-none">
         {emoji}
       </div>
 
@@ -202,7 +204,7 @@ const CategoryCard = ({ id, emoji, label, description, selected, onSelect }) => 
       )}
     </div>
 
-    <div className="mt-5">
+    <div className="mt-3">
       <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white tracking-tight">
         {label}
       </h3>
@@ -418,31 +420,6 @@ const getVisibleSteps = (category, type) => {
   return placePhotosAfterBasics(filteredSteps);
 };
 
-const getCurrentPhase = (step) => {
-  if (step <= 3) return 1;
-  if (step <= 8) return 2;
-  return 3;
-};
-
-const getPhaseMeta = (phase) => {
-  if (phase === 1) {
-    return {
-      phase: 1,
-      label: 'Basics',
-    };
-  }
-  if (phase === 2) {
-    return {
-      phase: 2,
-      label: 'Photos & Details',
-    };
-  }
-  return {
-    phase: 3,
-    label: 'Finish & Publish',
-  };
-};
-
 const StepProgressPropTypes = {
   currentStep: PropTypes.number.isRequired,
   category: PropTypes.string,
@@ -450,75 +427,20 @@ const StepProgressPropTypes = {
 };
 
 const StepProgress = ({ currentStep, category, type }) => {
-  const currentPhase = getCurrentPhase(currentStep);
-  const visibleSteps = getVisibleSteps(category, type);
-  const currIdx = Math.max(0, visibleSteps.findIndex(s => s.id === currentStep));
-  const totalVisible = visibleSteps.length;
-
-  const phases = [1, 2, 3].map(p => ({
-    number: p,
-    ...getPhaseMeta(p)
-  }));
-
+  const steps = getVisibleSteps(category, type);
+  const index = Math.max(0, steps.findIndex((step) => step.id === currentStep));
+  const next = steps[index + 1];
   return (
-    <div className="mb-6 sm:mb-8">
-      {/* 3 Macro Phase Stepper */}
-      <div className="max-w-md mx-auto px-4">
-        <div className="relative flex items-center justify-between">
-          {/* Background Track */}
-          <div className="absolute top-4 sm:top-5 left-6 right-6 h-0.5 bg-gray-200 dark:bg-gray-800 z-0" />
-          
-          {/* Active Colored Track */}
-          <div 
-            className="absolute top-4 sm:top-5 left-6 h-0.5 bg-rose-500 transition-all duration-300 z-0"
-            style={{ 
-              width: currentPhase === 1 ? '0%' : currentPhase === 2 ? '50%' : 'calc(100% - 48px)' 
-            }}
-          />
-
-          {phases.map((phase) => {
-            const isCompleted = currentPhase > phase.number;
-            const isActive = currentPhase === phase.number;
-
-            return (
-              <div key={phase.number} className="relative z-10 flex flex-col items-center">
-                <div
-                  className={`
-                    w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center font-bold text-xs sm:text-sm transition-all duration-200
-                    ${isCompleted 
-                      ? 'bg-rose-500 text-white' 
-                      : isActive 
-                        ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 ring-4 ring-rose-500/20 shadow-sm' 
-                        : 'bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 text-gray-400'}
-                  `}
-                >
-                  {isCompleted ? (
-                    <CheckCircleIcon className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
-                  ) : (
-                    <span>{phase.number}</span>
-                  )}
-                </div>
-
-                <div className="mt-2 text-center">
-                  <div className={`text-xs font-semibold tracking-tight whitespace-nowrap transition-colors ${
-                    isActive ? 'text-gray-900 dark:text-white font-bold' : isCompleted ? 'text-rose-600 dark:text-rose-400' : 'text-gray-400 dark:text-gray-500'
-                  }`}>
-                    {phase.label}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Clean step pill */}
-        <div className="mt-4 flex items-center justify-center">
-          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700 shadow-xs">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-            Phase {currentPhase} of 3 · Step {currIdx + 1} of {totalVisible}
-          </span>
-        </div>
+    <div aria-label="Listing progress">
+      <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+        <span className="font-semibold text-gray-900 dark:text-white">{steps[index]?.label}</span>
+        <span className="text-gray-500 dark:text-gray-400">Step {index + 1} of {steps.length}</span>
       </div>
+      <div role="progressbar" aria-label="Listing progress" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={index + 1}
+        className="h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
+        <div className="h-full rounded-full bg-rose-500 transition-all" style={{ width: ((index + 1) / steps.length * 100) + '%' }} />
+      </div>
+      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{next ? 'Next: ' + next.label : 'Ready for your final review'}</p>
     </div>
   );
 };
@@ -532,6 +454,7 @@ export default function CreateListing() {
   const [searchParams] = useSearchParams();
   const listingDraftKey = currentUser?._id ? `loopout_listing_draft:${currentUser._id}` : null;
   const [hydratedDraftKey, setHydratedDraftKey] = useState(null);
+  const [draftSaveError, setDraftSaveError] = useState(false);
   const navigateToVerification = () => navigate('/verification', {
     state: { returnTo: `${window.location.pathname}${window.location.search}` },
   });
@@ -764,6 +687,7 @@ export default function CreateListing() {
   const [mutualConnections, setMutualConnections] = useState([]);
   const [, setCheckingPhone] = useState(false);
   const stepRef = useRef(null);
+  const errorRef = useRef(null);
 
   // Handle scroll effect for header
   useEffect(() => {
@@ -905,10 +829,20 @@ export default function CreateListing() {
         customWashPackage,
         washPrices,
       }));
+      setDraftSaveError(false);
     } catch (draftError) {
+      setDraftSaveError(true);
       console.warn('Could not save the listing draft on this device:', draftError);
     }
   }, [listingDraftKey, hydratedDraftKey, selectedCategory, selectedType, currentStep, listingForm, newRoom, customVehicleInput, customWashPackage, washPrices]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [currentStep]);
+
+  useEffect(() => {
+    if (error && errorRef.current) errorRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [error]);
 
   // Always refresh identity status from the server so approved hosts are not blocked by stale Redux data.
   useEffect(() => {
@@ -2147,54 +2081,31 @@ export default function CreateListing() {
   }
 
 
-  const currentPhase = getCurrentPhase(currentStep);
   const visibleSteps = getVisibleSteps(selectedCategory, selectedType);
   const currStepIdx = Math.max(0, visibleSteps.findIndex(s => s.id === currentStep));
   const isLastStep = currStepIdx === visibleSteps.length - 1;
   return (
     <div className="min-h-screen relative overflow-x-hidden bg-gray-50/70 dark:bg-gray-950 pb-[70px] md:pb-8">
-      {/* Sleek Modern Header */}
-      <header className="sticky top-0 z-40 bg-white/90 dark:bg-gray-900/90 backdrop-blur-md border-b border-gray-200/80 dark:border-gray-800 shadow-xs">
-        <div className="app-safe-top max-w-5xl mx-auto px-4 sm:px-6">
-          <div className="flex items-center justify-between h-14 sm:h-16">
-            <div className="h-9 w-9" aria-hidden="true" />
-            
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <span className="font-extrabold text-xl tracking-tight text-[#FF5A5F]">
-                loopOut
-              </span>
-              <span className="text-gray-300 dark:text-gray-700 font-light">/</span>
-              <span className="font-semibold text-sm sm:text-base text-gray-900 dark:text-white">
-                Create Listing
-              </span>
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-800/60">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                Phase {currentPhase} of 3
-              </span>
-            </div>
-            
-            <button
-              type="button"
-              onClick={() => navigate('/user-listings')}
-              className="text-xs sm:text-sm font-semibold text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full border border-gray-300 dark:border-gray-700 hover:border-black dark:hover:border-white hover:bg-gray-50 dark:hover:bg-gray-800 transition-all cursor-pointer"
-            >
-              Save & exit
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur dark:bg-gray-900/95">
+        <div className="app-safe-top mx-auto max-w-3xl px-4 sm:px-6">
+          <div className="flex min-h-14 items-center justify-between gap-3">
+            <h1 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">Create listing</h1>
+            <button type="button" disabled={uploading || performerUploading || serviceUploading || roomImageUploading}
+              onClick={() => {
+                if (draftSaveError) { setError('Your draft could not be saved on this device. Keep this page open and try again.'); return; }
+                navigate('/user-listings');
+              }}
+              className="rounded-full px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-200 dark:hover:bg-gray-800">
+              Save &amp; exit
             </button>
           </div>
         </div>
       </header>
-
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-2 sm:pb-4 md:pb-6">
-        <p className="mb-4 text-center text-xs font-medium text-slate-500 dark:text-slate-400">Your listing details save automatically on this device until you publish.</p>
-        {/* Step Progress */}
-        <div className="mt-4 mb-8 sm:mt-6 sm:mb-10">
-          <StepProgress 
-            currentStep={currentStep} 
-            category={selectedCategory} 
-            type={selectedType}
-          />
-        </div>
-
+      <main className="mx-auto max-w-3xl px-4 pt-4 sm:px-6 sm:pt-8 pb-24">
+        <StepProgress currentStep={currentStep} category={selectedCategory} type={selectedType} />
+        <p role="status" className={`mb-5 mt-2 text-xs ${draftSaveError ? 'text-red-600' : 'text-gray-500 dark:text-gray-400'}`}>
+          {draftSaveError ? 'Draft could not be saved on this device.' : listingDraftKey ? 'Draft details and uploaded photo links are saved on this device.' : 'Sign in to save your draft on this device.'}
+        </p>
         {/* Main Form Container */}
         <div className={`transition-opacity duration-500 ${fadeIn ? 'opacity-100' : 'opacity-0'}`}>
           <form onSubmit={handleSubmit} ref={stepRef} className="space-y-8 pb-4">
@@ -2203,125 +2114,22 @@ export default function CreateListing() {
             {currentStep === 1 && (
               <SectionCard title="Choose your listing path" subtitle="Select one option to start. You can review every detail before publishing.">
                 <div className="space-y-5">
-                  {/* Service Provider Verification Alert Banner */}
-                  {(currentUser?.offeringType === 'services' || selectedCategory === 'property' || selectedCategory === 'experiences' || selectedCategory === 'online') && !checkingVerification && !verificationStatus.isCompliant && (
-                    <div className="rounded-[1.75rem] border-2 border-amber-300 bg-gradient-to-br from-amber-50 via-orange-50/50 to-white p-5 sm:p-6 shadow-sm dark:border-amber-700/60 dark:from-amber-950/40 dark:via-gray-900 dark:to-gray-900">
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-amber-200/60 dark:border-amber-800/40">
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-md shadow-amber-500/20 shrink-0">
-                            <ShieldExclamationIcon className="w-7 h-7" />
-                          </div>
-                          <div>
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200 mb-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                              {verificationStatus.kycStatus === 'pending' ? 'Identity Review Pending' : verificationStatus.kycStatus === 'verified' ? 'Identity approved · profile update needed' : verificationStatus.kycStatus === 'rejected' ? 'Identity Review Needs Changes' : 'Verification Required to Post'}
-                            </div>
-                            <h4 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                              {verificationStatus.kycStatus === 'pending' ? 'Your identity documents are under review' : verificationStatus.kycStatus === 'verified' ? 'Your identity is approved; finish the remaining requirements' : selectedCategory === 'property' ? 'Verify your host identity' : 'Complete your Provider Credentials'}
-                            </h4>
-                          </div>
-                        </div>
-                        {verificationStatus.kycStatus === 'pending' ? (
-                          <span className="shrink-0 rounded-xl bg-amber-100 px-4 py-2 text-xs font-bold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Waiting for review</span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={verificationStatus.kycStatus === 'verified' ? () => navigate(verificationStatus.hasProfilePicture ? '/help-center' : '/profile') : navigateToVerification}
-                            className="px-4 py-2 bg-gradient-to-r from-amber-500 to-rose-500 text-white font-bold text-xs rounded-xl shadow-sm hover:opacity-95 transition flex items-center gap-1.5 shrink-0 cursor-pointer"
-                          >
-                            <span>{verificationStatus.kycStatus === 'verified' ? verificationStatus.hasProfilePicture ? 'Get support' : 'Update profile' : verificationStatus.kycStatus === 'rejected' ? 'Resubmit documents' : 'Verify now'}</span>
-                            <ArrowRightIcon className="w-3.5 h-3.5" />
+                  {selectedCategory && !checkingVerification && ['property', 'experiences', 'online'].includes(selectedCategory) && (
+                    <div role="status" className="flex items-start gap-3 rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
+                      <ShieldCheckIcon className="mt-0.5 h-5 w-5 shrink-0 text-gray-600 dark:text-gray-300" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                          {verificationStatus.isCompliant ? 'Ready to publish' : verificationStatus.kycStatus === 'pending' ? 'Verification pending' : verificationStatus.kycStatus === 'verified' ? 'Identity approved' : 'Verification needed before publishing'}
+                        </p>
+                        <p className="mt-1 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
+                          {verificationStatus.isCompliant ? 'Your profile meets the current posting requirements.' : verificationStatus.kycStatus === 'pending' ? 'Your documents are under review. You can continue editing this draft.' : verificationStatus.kycStatus === 'verified' ? 'Complete the remaining profile requirements before publishing.' : 'You can prepare your listing now and complete verification before publishing.'}
+                        </p>
+                        {!verificationStatus.isCompliant && verificationStatus.kycStatus !== 'pending' && (
+                          <button type="button" onClick={verificationStatus.kycStatus === 'verified' ? () => navigate('/profile') : navigateToVerification}
+                            className="mt-2 text-sm font-semibold text-rose-600 dark:text-rose-400">
+                            {verificationStatus.kycStatus === 'verified' ? 'Review profile' : 'Open verification'}
                           </button>
                         )}
-                      </div>
-
-                      <p className="mt-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {verificationStatus.kycStatus === 'pending'
-                          ? 'Your documents are already submitted. Keep editing this listing while an administrator reviews them; the saved draft will be ready to publish after approval.'
-                          : verificationStatus.kycStatus === 'verified'
-                            ? `Your identity is approved. Complete the remaining requirements (${verificationStatus.missing.join(', ')}) before publishing.`
-                            : 'An administrator checks the number on your PDF, confirms it shows a face, and compares that photo with your live selfie before you can publish.'}
-                      </p>
-
-                      <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {/* 1. ID Document */}
-                        <div className={`p-3.5 rounded-2xl border ${verificationStatus.hasIdDocument ? 'bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800' : 'bg-white dark:bg-gray-800 border-amber-200 dark:border-amber-800/60'}`}>
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-xl">📄</span>
-                            {verificationStatus.hasIdDocument ? (
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">{verificationStatus.isIdentityReviewed ? 'Reviewed' : 'Submitted'}</span>
-                            ) : (
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">Required</span>
-                            )}
-                          </div>
-                          <p className="font-bold text-xs text-slate-900 dark:text-white">ID or Passport</p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Government issued document</p>
-                          {!verificationStatus.hasIdDocument && verificationStatus.kycStatus !== 'verified' && (
-                            <button
-                              type="button"
-                              onClick={navigateToVerification}
-                              className="mt-2 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                              <span>Upload Document</span> →
-                            </button>
-                          )}
-                        </div>
-
-                        {/* 2. Face Scan */}
-                        <div className={`p-3.5 rounded-2xl border ${verificationStatus.hasFaceScan ? 'bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800' : 'bg-white dark:bg-gray-800 border-amber-200 dark:border-amber-800/60'}`}>
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-xl">🤳</span>
-                            {verificationStatus.hasFaceScan ? (
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">{verificationStatus.isIdentityReviewed ? 'Reviewed' : 'Submitted'}</span>
-                            ) : (
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">Required</span>
-                            )}
-                          </div>
-                          <p className="font-bold text-xs text-slate-900 dark:text-white">Face Scan</p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Live camera biometric check</p>
-                          {!verificationStatus.hasFaceScan && verificationStatus.kycStatus !== 'verified' && (
-                            <button
-                              type="button"
-                              onClick={navigateToVerification}
-                              className="mt-2 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                              <span>Scan Face</span> →
-                            </button>
-                          )}
-                        </div>
-
-                        {/* 3. Profile Picture */}
-                        <div className={`p-3.5 rounded-2xl border ${verificationStatus.hasProfilePicture ? 'bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800' : 'bg-white dark:bg-gray-800 border-amber-200 dark:border-amber-800/60'}`}>
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-xl">👤</span>
-                            {verificationStatus.hasProfilePicture ? (
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300">Done</span>
-                            ) : (
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">Required</span>
-                            )}
-                          </div>
-                          <p className="font-bold text-xs text-slate-900 dark:text-white">Profile Picture</p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Real profile avatar photo</p>
-                          {!verificationStatus.hasProfilePicture && (
-                            <button
-                              type="button"
-                              onClick={() => navigate('/profile')}
-                              className="mt-2 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                              <span>Upload Photo</span> →
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {currentUser?.offeringType === 'services' && verificationStatus.isCompliant && (
-                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 dark:bg-emerald-950/30 dark:border-emerald-800 p-4 flex items-center gap-3">
-                      <CheckBadgeIcon className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <div>
-                        <p className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Provider Verified</p>
-                        <p className="text-xs text-emerald-700 dark:text-emerald-400">Your documents, face scan, and profile picture are verified. You are clear to post services and helper listings.</p>
                       </div>
                     </div>
                   )}
@@ -2331,10 +2139,10 @@ export default function CreateListing() {
                       type="button"
                       onClick={() => setSelectedCategory('property')}
                       aria-pressed={selectedCategory === 'property'}
-                      className={`group relative min-h-52 sm:min-h-60 overflow-hidden rounded-[1.75rem] border p-6 sm:p-7 text-left transition-all duration-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-500/25 ${
+                      className={`group relative min-h-0 overflow-hidden rounded-2xl border p-4 sm:p-5 text-left transition-all duration-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-500/25 ${
                         selectedCategory === 'property'
-                          ? 'border-rose-500 bg-rose-50 text-gray-950 shadow-lg shadow-rose-500/10 dark:bg-rose-950/25 dark:text-white'
-                          : 'border-gray-200 bg-white text-gray-950 shadow-sm hover:-translate-y-0.5 hover:border-gray-400 hover:shadow-lg dark:border-gray-800 dark:bg-gray-900 dark:text-white dark:hover:border-gray-600'
+                          ? 'border-rose-500 bg-rose-50 text-gray-950  dark:bg-rose-950/25 dark:text-white'
+                          : 'border-gray-200 bg-white text-gray-950 shadow-sm  hover:border-gray-400  dark:border-gray-800 dark:bg-gray-900 dark:text-white dark:hover:border-gray-600'
                       }`}
                     >
                       <div className="flex items-start justify-between">
@@ -2343,22 +2151,22 @@ export default function CreateListing() {
                           {selectedCategory === 'property' && <CheckCircleIcon className="h-4 w-4" />}
                         </div>
                       </div>
-                      <div className="mt-7">
+                      <div className="mt-3">
                         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-rose-600 dark:text-rose-300">Stay</p>
-                        <p className="mt-1 text-xl font-bold tracking-tight">A place to stay</p>
-                        <p className="mt-2 max-w-xs text-sm leading-6 text-gray-500 dark:text-gray-400">Home, room, apartment, guest house, hotel, or self-catering stay.</p>
+                        <p className="mt-1 text-lg font-semibold tracking-tight">A place to stay</p>
+                        <p className="mt-1 max-w-xs text-sm leading-5 text-gray-500 dark:text-gray-400">Home, room, apartment, guest house, hotel, or self-catering stay.</p>
                       </div>
-                      <div className="mt-6 flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white"><span>Start listing a place</span><ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-1" /></div>
+                      <div className="mt-3 flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white"><span>Start listing a place</span><ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-1" /></div>
                     </button>}
 
                     {!currentUser?.offeringType && <button
                       type="button"
                       onClick={() => setSelectedCategory('online')}
                       aria-pressed={selectedCategory === 'online'}
-                      className={`group relative min-h-52 sm:min-h-60 overflow-hidden rounded-[1.75rem] border p-6 sm:p-7 text-left transition-all duration-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-500/25 ${
+                      className={`group relative min-h-0 overflow-hidden rounded-2xl border p-4 sm:p-5 text-left transition-all duration-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-500/25 ${
                         selectedCategory === 'online'
-                          ? 'border-rose-500 bg-rose-50 text-gray-950 shadow-lg shadow-rose-500/10 dark:bg-rose-950/25 dark:text-white'
-                          : 'border-gray-200 bg-white text-gray-950 shadow-sm hover:-translate-y-0.5 hover:border-gray-400 hover:shadow-lg dark:border-gray-800 dark:bg-gray-900 dark:text-white dark:hover:border-gray-600'
+                          ? 'border-rose-500 bg-rose-50 text-gray-950  dark:bg-rose-950/25 dark:text-white'
+                          : 'border-gray-200 bg-white text-gray-950 shadow-sm  hover:border-gray-400  dark:border-gray-800 dark:bg-gray-900 dark:text-white dark:hover:border-gray-600'
                       }`}
                     >
                       <div className="flex items-start justify-between">
@@ -2367,12 +2175,12 @@ export default function CreateListing() {
                           {selectedCategory === 'online' && <CheckCircleIcon className="h-4 w-4" />}
                         </div>
                       </div>
-                      <div className="mt-7">
+                      <div className="mt-3">
                         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-600 dark:text-emerald-400">Helper</p>
-                        <p className="mt-1 text-xl font-bold tracking-tight">Become a Helper</p>
-                        <p className="mt-2 max-w-xs text-sm leading-6 text-gray-500 dark:text-gray-400">Offer your skills, personal support, car wash, and other local services.</p>
+                        <p className="mt-1 text-lg font-semibold tracking-tight">Become a Helper</p>
+                        <p className="mt-1 max-w-xs text-sm leading-5 text-gray-500 dark:text-gray-400">Offer your skills, personal support, car wash, and other local services.</p>
                       </div>
-                      <div className="mt-6 flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white"><span>Start listing as helper</span><ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-1" /></div>
+                      <div className="mt-3 flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white"><span>Start listing as helper</span><ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-1" /></div>
                     </button>}
 
                     {/* For Service Providers, display Helper as a prominent, matching top-level card */}
@@ -2380,10 +2188,10 @@ export default function CreateListing() {
                       type="button"
                       onClick={() => setSelectedCategory('online')}
                       aria-pressed={selectedCategory === 'online'}
-                      className={`group relative min-h-52 sm:min-h-60 overflow-hidden rounded-[1.75rem] border p-6 sm:p-7 text-left transition-all duration-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-500/25 ${
+                      className={`group relative min-h-0 overflow-hidden rounded-2xl border p-4 sm:p-5 text-left transition-all duration-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-500/25 ${
                         selectedCategory === 'online'
-                          ? 'border-rose-500 bg-rose-50 text-gray-950 shadow-lg shadow-rose-500/10 dark:bg-rose-950/25 dark:text-white'
-                          : 'border-gray-200 bg-white text-gray-950 shadow-sm hover:-translate-y-0.5 hover:border-gray-400 hover:shadow-lg dark:border-gray-800 dark:bg-gray-900 dark:text-white dark:hover:border-gray-600'
+                          ? 'border-rose-500 bg-rose-50 text-gray-950  dark:bg-rose-950/25 dark:text-white'
+                          : 'border-gray-200 bg-white text-gray-950 shadow-sm  hover:border-gray-400  dark:border-gray-800 dark:bg-gray-900 dark:text-white dark:hover:border-gray-600'
                       }`}
                     >
                       <div className="flex items-start justify-between">
@@ -2392,12 +2200,12 @@ export default function CreateListing() {
                           {selectedCategory === 'online' && <CheckCircleIcon className="h-4 w-4" />}
                         </div>
                       </div>
-                      <div className="mt-7">
+                      <div className="mt-3">
                         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-600 dark:text-emerald-400">Helper</p>
-                        <p className="mt-1 text-xl font-bold tracking-tight">Become a Helper</p>
-                        <p className="mt-2 max-w-xs text-sm leading-6 text-gray-500 dark:text-gray-400">Barbering, beauty, domestic help, car wash, and more.</p>
+                        <p className="mt-1 text-lg font-semibold tracking-tight">Become a Helper</p>
+                        <p className="mt-1 max-w-xs text-sm leading-5 text-gray-500 dark:text-gray-400">Barbering, beauty, domestic help, car wash, and more.</p>
                       </div>
-                      <div className="mt-6 flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white"><span>Start listing as helper</span><ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-1" /></div>
+                      <div className="mt-3 flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white"><span>Start listing as helper</span><ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-1" /></div>
                     </button>}
                   </div>
 
@@ -4175,7 +3983,7 @@ export default function CreateListing() {
             {/* Step 10: Review & Submit */}
             {currentStep === 10 && (
               <div className="space-y-8">
-                <SectionCard title="Review your listing">
+                <SectionCard title="Preview your listing" subtitle="Check what guests will see before publishing.">
                   <div className="space-y-6">
                     {/* Visual Preview Header Card */}
                     {listingForm.imageUrls.length > 0 && (
@@ -4199,6 +4007,19 @@ export default function CreateListing() {
                         </div>
                       </div>
                     )}
+
+                    {listingForm.imageUrls.length > 1 && (
+                      <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Listing photos">
+                        {listingForm.imageUrls.slice(1).map((url, index) => (
+                          <img key={url + index} src={url} alt={'Listing photo ' + (index + 2)} className="h-16 w-24 shrink-0 rounded-lg object-cover" />
+                        ))}
+                      </div>
+                    )}
+                    {listingForm.description && <div>
+                      <h3 className="mb-2 font-semibold text-gray-900 dark:text-white">About this listing</h3>
+                      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700 dark:text-gray-300">{listingForm.description}</p>
+                      <button type="button" onClick={() => setCurrentStep(3)} className="mt-2 text-sm font-semibold text-rose-600 dark:text-rose-400">Edit details</button>
+                    </div>}
 
                     <div className="bg-gray-50 dark:bg-gray-800/50 rounded-2xl border border-gray-200 dark:border-gray-700/60 p-5 sm:p-6 space-y-4">
                       <div className="flex items-center justify-between pb-3 border-b border-gray-200 dark:border-gray-700">
@@ -4363,7 +4184,7 @@ export default function CreateListing() {
 
             {/* Error Display */}
             {error && (
-              <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl p-4 flex gap-3">
+              <div ref={errorRef} role="alert" className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl p-4 flex gap-3">
                 <ExclamationTriangleIcon className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
                 <div>
                   <p className="text-red-800 dark:text-red-200 text-xs sm:text-sm font-semibold">{error}</p>
@@ -4399,7 +4220,7 @@ export default function CreateListing() {
                 </button>
 
                 {/* Step indicator */}
-                <div className="flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 border border-gray-200/80 dark:border-gray-700/80">
+                <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
                   <span>Step {currStepIdx + 1} of {visibleSteps.length}</span>
                 </div>

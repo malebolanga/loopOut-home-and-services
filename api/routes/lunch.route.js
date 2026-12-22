@@ -1,6 +1,8 @@
 import express from 'express';
 import { verifyToken } from '../utils/verifyUser.js';
 import { requireOfferingType } from '../utils/requireOfferingType.js';
+import { listFoodTableBookings, updateFoodTableBooking } from '../controllers/foodTableBooking.controller.js';
+import { updateFoodOrderJourney } from '../controllers/foodOrderJourney.controller.js';
 import { 
   getShops, 
   getMyShops,
@@ -22,6 +24,8 @@ import {
   assignCourierToOrder,
   updateCourierDeliveryStatus,
   updateCourierLiveLocation,
+  sendCourierMessage,
+  updateCourierEta,
 } from '../controllers/lunch.controller.js';
 
 const router = express.Router();
@@ -40,9 +44,12 @@ router.delete('/shops/:id/meals/:mealId', verifyToken, deleteMealFromShop);
 router.get('/orders', verifyToken, getOrders);
 router.post('/orders', verifyToken, createOrder);
 router.patch('/orders/:id/status', verifyToken, updateOrderStatus);
+router.post('/orders/:id/journey', verifyToken, (req, res, next) => Promise.resolve(updateFoodOrderJourney(req, res)).catch(next));
 router.post('/orders/:id/courier/claim', verifyToken, claimCourierJob);
 router.post('/orders/:id/courier/assign', verifyToken, assignCourierToOrder);
 router.patch('/orders/:id/courier/status', verifyToken, updateCourierDeliveryStatus);
+router.post('/orders/:id/courier/message', verifyToken, sendCourierMessage);
+router.put('/orders/:id/courier/eta', verifyToken, updateCourierEta);
 router.put('/orders/:id/courier/live-location', verifyToken, updateCourierLiveLocation);
 
 router.get('/courier/availability', verifyToken, getCourierAvailability);
@@ -51,5 +58,7 @@ router.get('/couriers/available', verifyToken, getAvailableCouriers);
 router.get('/courier/jobs', verifyToken, getCourierJobs);
 
 router.post('/bookings', verifyToken, createTableBooking);
+router.get('/table-bookings', verifyToken, (req, res, next) => Promise.resolve(listFoodTableBookings(req, res)).catch(next));
+router.post('/table-bookings/:id/action', verifyToken, (req, res, next) => Promise.resolve(updateFoodTableBooking(req, res)).catch(next));
 
 export default router;

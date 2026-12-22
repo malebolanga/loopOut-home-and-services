@@ -25,13 +25,14 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { resolveApiUrl } from '../../utils/apiBaseUrl';
+import { getStoredToken } from '../../utils/authenticatedFetch';
 import { reverseGeocode } from '../../utils/geocoding';
 import { calculateShuttleArrival } from '../../utils/shuttleArrivalEstimate';
 import ShuttleDestinationPicker from './ShuttleDestinationPicker';
 
 const STATUS_OPTIONS = [
   { value: 'scheduled', label: 'Scheduled / Filling Up', color: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200' },
-  { value: 'boarding', label: '🔔 Boarding Now', color: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' },
+  { value: 'boarding', label: '🔔 Boarding · bookings open', color: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' },
   { value: 'en_route', label: '🟢 Departed · On the road', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200' },
 ];
 
@@ -108,7 +109,57 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
   const [liveBeaconActive, setLiveBeaconActive] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
+  const [delayMinutes, setDelayMinutes] = useState('');
+  const [delayMessage, setDelayMessage] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
+  const [showCancel, setShowCancel] = useState(false);
   const watchIdRef = useRef(null);
+
+  const updateTripStage = async (status) => {
+    if (status === 'cancelled' && cancelReason.trim().length < 5) {
+      setError('Enter a cancellation reason of at least five characters.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await axios.put(resolveApiUrl(`/api/shuttles/update-location/${shuttle._id}`), {
+        currentStatus: status, ...(status === 'cancelled' ? { cancellationReason: cancelReason.trim() } : {}),
+      }, { withCredentials: true, headers: { Authorization: `Bearer ${getStoredToken()}` } });
+      setSuccessMsg('Trip status updated.');
+      setShowCancel(false);
+      setCancelReason('');
+      onUpdated?.(res.data.shuttle);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not update the trip.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const reportDelay = async () => {
+    const minutes = Number(delayMinutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+      setError('Enter a delay from 1 to 1,440 minutes.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await axios.put(resolveApiUrl(`/api/shuttles/update-location/${shuttle._id}`), {
+        delayMinutes: minutes, delayMessage: delayMessage.trim(),
+      }, { withCredentials: true, headers: { Authorization: `Bearer ${getStoredToken()}` } });
+      setSuccessMsg('Delay shared with booked passengers.');
+      setDelayMinutes('');
+      setDelayMessage('');
+      onUpdated?.(res.data.shuttle || { ...shuttle, delayNotice: { minutes, message: delayMessage, updatedAt: new Date() } });
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not share the delay.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // Sync state whenever shuttle changes
   useEffect(() => {
@@ -815,8 +866,35 @@ const DriverScheduleModal = ({ shuttle, isOpen, onClose, onUpdated }) => {
                 </button>
               ))}
             </div>
+            <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">For scheduled trips, LoopOut switches the trip to Boarding automatically 1 hour before departure. It changes to Departed at the scheduled time.</p>
           </div>
 
+          {!['completed', 'cancelled'].includes(shuttle.currentStatus) && (
+            <div className="space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-gray-800">
+              <h3 className="text-sm font-bold">Trip controls</h3>
+              {({ scheduled: ['boarding', 'Open boarding'], boarding: ['en_route', 'Mark departed'], en_route: ['arrived', 'Mark arrived'], arrived: ['completed', 'Complete trip'] })[shuttle.currentStatus] && (() => {
+                const [status, label] = ({ scheduled: ['boarding', 'Open boarding'], boarding: ['en_route', 'Mark departed'], en_route: ['arrived', 'Mark arrived'], arrived: ['completed', 'Complete trip'] })[shuttle.currentStatus];
+                return <button type="button" disabled={loading} onClick={() => updateTripStage(status)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{label}</button>;
+              })()}
+              {shuttle.currentStatus !== 'arrived' && <button type="button" onClick={() => setShowCancel(!showCancel)} className="ml-2 text-xs font-bold text-red-700 dark:text-red-300">{showCancel ? 'Dismiss' : 'Cancel trip'}</button>}
+              {showCancel && <div className="space-y-2">
+                <input maxLength={240} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} placeholder="Reason for cancellation" className="w-full rounded-lg border p-2 text-sm dark:bg-gray-900" />
+                <button type="button" disabled={loading} onClick={() => updateTripStage('cancelled')} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white">Confirm cancellation</button>
+              </div>}
+            </div>
+          )}
+          {!['arrived', 'completed', 'cancelled'].includes(shuttle.currentStatus) && (
+            <div className="space-y-2 rounded-xl border border-amber-200 p-3 dark:border-amber-900">
+              <h3 className="text-sm font-bold">Notify passengers of a delay</h3>
+              <label className="block text-xs font-semibold">Delay in minutes
+                <input type="number" min="1" max="1440" value={delayMinutes} onChange={(event) => setDelayMinutes(event.target.value)} className="mt-1 block w-full rounded-lg border p-2 dark:bg-gray-900" />
+              </label>
+              <label className="block text-xs font-semibold">Optional message
+                <input maxLength={240} value={delayMessage} onChange={(event) => setDelayMessage(event.target.value)} placeholder="For example, traffic at the pickup point" className="mt-1 block w-full rounded-lg border p-2 dark:bg-gray-900" />
+              </label>
+              <button type="button" disabled={loading} onClick={reportDelay} className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Send delay update</button>
+            </div>
+          )}
           {/* Feedback messages */}
           {error && (
             <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">

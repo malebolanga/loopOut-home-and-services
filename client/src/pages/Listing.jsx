@@ -758,6 +758,12 @@ export default function Listing() {
   const [specialRequests, setSpecialRequests] = useState('');
   const [listing, setListing] = useState(null);
   const listingMapItems = useMemo(() => listing ? [{ ...listing, name: listing.name || listing.title }] : [], [listing]);
+  const listingMapCenter = useMemo(() => {
+    const lat = listing?.latitude, lng = listing?.longitude;
+    return lat !== null && lat !== undefined && lat !== '' && lng !== null && lng !== undefined && lng !== ''
+      && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))
+      ? { lat: Number(lat), lng: Number(lng) } : undefined;
+  }, [listing?.latitude, listing?.longitude]);
   const [failedHostAvatar, setFailedHostAvatar] = useState('');
   const [thumbsSwiper, setThumbsSwiper] = useState(null);
   const [similarListings, setSimilarListings] = useState([]);
@@ -2222,11 +2228,8 @@ export default function Listing() {
                   items={listingMapItems}
                   searchType="all"
                   location="South Africa"
-                  center={listing.latitude !== null && listing.latitude !== undefined && listing.latitude !== ''
-                    && listing.longitude !== null && listing.longitude !== undefined && listing.longitude !== ''
-                    && Number.isFinite(Number(listing.latitude)) && Number.isFinite(Number(listing.longitude))
-                    ? { lat: Number(listing.latitude), lng: Number(listing.longitude) }
-                    : undefined}
+                  center={listingMapCenter}
+                  shuttleStyle
                   onItemClick={() => {}}
                 />
               </div>
@@ -2446,6 +2449,7 @@ export default function Listing() {
                   {isSaleOrRent ? 'Contact host' : 'Reserve'}
                 </button>
                 <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">{isDirectAccommodation ? 'Payment is arranged directly with the host after you meet and agree on terms.' : 'You won’t be charged yet'}</p>
+                {isDirectAccommodation && <p className="mt-2 text-center text-xs text-gray-600 dark:text-gray-300">Track a request, contact your host or manage dates in <Link to="/upcoming-bookings" className="font-semibold text-blue-600 hover:underline">My bookings</Link>.</p>}
 
                 {!isDirectAccommodation && <button
                   onClick={handleEscrowCheckout}

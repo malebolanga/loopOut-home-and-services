@@ -1,10 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import MovingIssuesReview from '../components/shuttle/MovingIssuesReview';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { storage } from '../firebase';
+
+function DocumentPreview({ src, label = 'Preview document' }) {
+  const dialog = useRef(null);
+  if (!src) return <p className="text-xs text-slate-500">Document unavailable</p>;
+  return <>
+    <button type="button" onClick={() => dialog.current?.showModal()}
+      className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white dark:bg-slate-700">{label}</button>
+    <dialog ref={dialog} className="m-auto max-h-[90vh] w-[min(900px,94vw)] rounded-2xl bg-white p-4 text-slate-900 backdrop:bg-black/60 dark:bg-gray-900 dark:text-white">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="font-semibold">Document preview</h2>
+        <button type="button" onClick={() => dialog.current?.close()} className="rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold dark:bg-gray-800">Close</button>
+      </div>
+      <iframe title="Submitted document" src={src} className="h-[65vh] w-full rounded-lg bg-slate-100" />
+      <a href={src} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-semibold text-teal-700 underline dark:text-teal-300">Open in a new tab</a>
+    </dialog>
+  </>;
+}
 
 function PhotoEvidence({ src, alt, className = 'h-52 w-full' }) {
   const [imageSrc, setImageSrc] = useState(src || '');
@@ -99,6 +116,27 @@ export default function AdminVerificationReview() {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState('');
   const [error, setError] = useState('');
+  const [activePanel, setActivePanel] = useState('pending');
+  const [reviewFilter, setReviewFilter] = useState('all');
+  const [reviewSearch, setReviewSearch] = useState('');
+  const [sessionDecisions, setSessionDecisions] = useState([]);
+  const [historyKeyLoaded, setHistoryKeyLoaded] = useState('');
+  const historyKey = currentUser?._id ? 'loopout_review_history:' + currentUser._id : '';
+  useEffect(() => {
+    if (!historyKey) return;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(historyKey) || '[]');
+      setSessionDecisions(Array.isArray(stored) ? stored : []);
+    } catch { setSessionDecisions([]); }
+    setHistoryKeyLoaded(historyKey);
+  }, [historyKey]);
+  useEffect(() => {
+    if (!historyKey || historyKeyLoaded !== historyKey) return;
+    try { sessionStorage.setItem(historyKey, JSON.stringify(sessionDecisions.slice(0, 100))); } catch { /* Tab storage unavailable */ }
+  }, [historyKey, historyKeyLoaded, sessionDecisions]);
+  const recordDecision = (name, kind, status) => {
+    setSessionDecisions((previous) => [{ name, kind, status, date: new Date().toISOString() }, ...previous]);
+  };
   const [overview, setOverview] = useState(null);
   const [overviewError, setOverviewError] = useState('');
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -276,6 +314,7 @@ export default function AdminVerificationReview() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'Could not save the review.');
       setSubmissions((current) => current.filter((item) => String(item._id) !== userId));
+      recordDecision(submission.username || 'Applicant', 'Identity', status);
       setChecks((current) => { const next = { ...current }; delete next[userId]; return next; });
       setNotes((current) => { const next = { ...current }; delete next[userId]; return next; });
     } catch (reviewError) {
@@ -309,6 +348,7 @@ export default function AdminVerificationReview() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'Could not save the shuttle driver review.');
       setDriverSubmissions((current) => current.filter((item) => String(item._id) !== userId));
+      recordDecision(submission.username || 'Driver', 'Shuttle driver', status);
       setDriverChecks((current) => { const next = { ...current }; delete next[userId]; return next; });
       setDriverNotes((current) => { const next = { ...current }; delete next[userId]; return next; });
     } catch (reviewError) {
@@ -342,6 +382,7 @@ export default function AdminVerificationReview() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'Could not save this vehicle review.');
       setMovingVehicleReviews((current) => current.filter((entry) => String(entry._id) !== vehicleId));
+      recordDecision(vehicle.vehicleDescription || 'Vehicle', 'Moving vehicle', status);
       setMovingVehicleChecks((current) => { const next = { ...current }; delete next[vehicleId]; return next; });
       setMovingVehicleNotes((current) => { const next = { ...current }; delete next[vehicleId]; return next; });
     } catch (reviewError) {
@@ -351,8 +392,35 @@ export default function AdminVerificationReview() {
     }
   };
 
+  const matchesReview = (values) => !reviewSearch.trim() || values.some((value) => String(value || '').toLowerCase().includes(reviewSearch.trim().toLowerCase()));
+  const identityReviews = submissions.filter((item) => {
+    const role = String(item.offeringType || '').toLowerCase();
+    const isHost = ['property', 'host', 'hosting'].includes(role);
+    return (reviewFilter === 'all' || (reviewFilter === 'hosts' && isHost) || (reviewFilter === 'helpers' && ['services', 'service', 'helper', 'helpers'].includes(role))) &&
+      matchesReview([item.username, item.email, item.offeringType]);
+  });
+  const shuttleReviews = driverSubmissions.filter((item) => ['all', 'shuttles'].includes(reviewFilter) && matchesReview([item.username, item.email]));
+  const truckReviews = movingVehicleReviews.filter((item) => ['all', 'moving'].includes(reviewFilter) &&
+    matchesReview([item.vehicleDescription, item.vehicleType, item.driverDisplayName, item.driver?.email, item.plateNumber]));
+  const pendingCount = submissions.length + driverSubmissions.length + movingVehicleReviews.length;
+
   return (
     <main className="admin-operations-dashboard min-h-screen bg-slate-100 px-3 pt-6 pb-12 text-slate-950 dark:bg-gray-950 sm:px-6 sm:pt-8 sm:pb-12 lg:px-8">
+      <style>{`
+        html:has(.admin-operations-dashboard),
+        .admin-operations-dashboard,
+        .admin-operations-dashboard * {
+          scrollbar-width: none;
+          -ms-overflow-style: none;
+        }
+        html:has(.admin-operations-dashboard)::-webkit-scrollbar,
+        .admin-operations-dashboard::-webkit-scrollbar,
+        .admin-operations-dashboard *::-webkit-scrollbar {
+          display: none;
+          width: 0;
+          height: 0;
+        }
+      `}</style>
       <div className="mx-auto max-w-6xl">
         <div className="mb-4 flex items-center justify-between gap-2 sm:mb-5">
             <button type="button" onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate('/profile')} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-transparent px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-white dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-900 sm:px-3.5 sm:py-2 sm:text-sm" aria-label="Go back">
@@ -365,6 +433,16 @@ export default function AdminVerificationReview() {
             </div>
         </div>
 
+        <div className="mb-5">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Admin verification</h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Manage pending submissions and view platform activity.</p>
+        </div>
+        <nav aria-label="Admin sections" className="mb-6 flex gap-2 overflow-x-auto">
+          {[['pending', 'Pending reviews' + (loading ? '' : ' (' + pendingCount + ')')], ['activity', 'Activity dashboard'], ['history', 'Review history']].map(([key, label]) =>
+            <button key={key} type="button" aria-pressed={activePanel === key} onClick={() => setActivePanel(key)}
+              className={'shrink-0 rounded-full px-4 py-2 text-sm font-semibold ' + (activePanel === key ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-white text-slate-700 dark:bg-gray-900 dark:text-slate-300')}>{label}</button>)}
+        </nav>
+        {activePanel === 'activity' && <>
         <section aria-label="Platform activity report" className="mb-8">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
             <div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Usage & activity</h2><p className="text-xs text-slate-500 dark:text-slate-400">New accounts and sign-ins recorded by LoopOut</p></div>
@@ -494,13 +572,35 @@ export default function AdminVerificationReview() {
           {overview.panicAlerts.recent.length ? <div className="mt-4 space-y-2">{overview.panicAlerts.recent.map((alert) => <article key={alert.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-3 dark:border-gray-800"><div><p className="text-xs font-bold text-slate-900 dark:text-white">{alert.code} · {alert.user?.username || 'Service provider'}</p><p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{alert.user?.email || 'Email unavailable'} · {new Date(alert.triggeredAt).toLocaleString()} · {alert.status}</p></div><a href={alert.mapUrl} target="_blank" rel="noreferrer" className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300">Open map pin</a></article>)}</div> : <p className="mt-4 rounded-xl bg-slate-50 p-4 text-xs text-slate-500 dark:bg-gray-800 dark:text-slate-400">No provider panic alerts have been recorded.</p>}
         </section>}
 
-        <section aria-label="Shuttle driver document approvals" className="mb-8">
+        </>}
+        {activePanel === 'history' && <section className="rounded-2xl bg-white p-4 dark:bg-gray-900 sm:p-6">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">Review history</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Decisions completed in this browser tab. Up to 100 recent decisions are shown.</p>
+          {sessionDecisions.length ? <ul className="mt-4 divide-y divide-slate-100 dark:divide-gray-800">
+            {sessionDecisions.map((entry, index) => <li key={entry.date + index} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <div><p className="font-semibold text-slate-900 dark:text-white">{entry.name}</p><p className="text-xs text-slate-500">{entry.kind} · {new Date(entry.date).toLocaleString()}</p></div>
+              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-700 dark:bg-gray-800 dark:text-slate-200">{entry.status}</span>
+            </li>)}
+          </ul> : <p className="mt-4 text-sm text-slate-500">No decisions recorded in this browser tab.</p>}
+        </section>}
+        {activePanel === 'pending' && <>
+          <div className="mb-5 space-y-3">
+            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200" htmlFor="review-search">Find an applicant or vehicle</label>
+            <input id="review-search" value={reviewSearch} onChange={(event) => setReviewSearch(event.target.value)} placeholder="Name, email or vehicle"
+              className="w-full rounded-xl bg-white px-4 py-3 text-base text-slate-900 dark:bg-gray-900 dark:text-white" />
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {[['all', 'All'], ['hosts', 'Hosts'], ['helpers', 'Helpers'], ['shuttles', 'Shuttle drivers'], ['moving', 'Moving vehicles']].map(([key, label]) =>
+                <button key={key} type="button" aria-pressed={reviewFilter === key} onClick={() => setReviewFilter(key)}
+                  className={'shrink-0 rounded-full px-3 py-2 text-sm font-medium ' + (reviewFilter === key ? 'bg-rose-600 text-white' : 'bg-white text-slate-700 dark:bg-gray-900 dark:text-slate-300')}>{label}</button>)}
+            </div>
+          </div>
+        {['all', 'shuttles'].includes(reviewFilter) && <section aria-label="Shuttle driver document approvals" className="mb-8">
           <div className="mb-3"><h2 className="text-lg font-bold text-slate-900 dark:text-white">Shuttle driver document approvals</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Review the ID, compare its face with the driver photo, and check the driving licence. Drivers cannot add a shuttle until all three checks are approved.</p></div>
           {driverReviewError && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">{driverReviewError}</div>}
           {loading ? <p className="rounded-2xl bg-white p-5 text-sm text-slate-600 dark:bg-gray-900 dark:text-slate-300">Loading driver document applications…</p>
-            : driverReviewError && driverSubmissions.length === 0 ? <button type="button" onClick={loadSubmissions} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold dark:border-gray-700">Retry loading applications</button>
-              : driverSubmissions.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 dark:border-gray-800 dark:bg-gray-900 dark:text-slate-300">No shuttle driver applications are waiting for review.</p>
-                : <div className="space-y-5">{driverSubmissions.map((submission) => {
+            : driverReviewError && shuttleReviews.length === 0 ? <button type="button" onClick={loadSubmissions} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold dark:border-gray-700">Retry loading applications</button>
+              : shuttleReviews.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 dark:border-gray-800 dark:bg-gray-900 dark:text-slate-300">{reviewSearch ? 'No matching shuttle drivers.' : 'No shuttle driver applications are waiting for review.'}</p>
+                : <div className="space-y-5">{shuttleReviews.map((submission) => {
                   const userId = String(submission._id);
                   const docs = submission.driverVerification || {};
                   const selected = driverChecks[userId] || {};
@@ -512,25 +612,24 @@ export default function AdminVerificationReview() {
                   return <article key={userId} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
                     <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-bold text-slate-900 dark:text-white">{submission.username || 'Driver applicant'}</h3><p className="text-xs text-slate-500 dark:text-slate-400">{submission.email}</p></div><p className="text-xs text-slate-500 dark:text-slate-400">Submitted {docs.submittedAt ? new Date(docs.submittedAt).toLocaleString() : 'date not recorded'}</p></div>
                     <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                      <div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">ID / passport</p><a href={docs.idDocumentUrl} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" className="text-xs font-semibold text-teal-700 underline dark:text-teal-300">Open submitted document</a></div>
-                      <div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">Driver face photo</p><a href={docs.facePhotoUrl} target="_blank" rel="noreferrer" referrerPolicy="no-referrer"><img src={docs.facePhotoUrl} alt="Submitted driver face photo" referrerPolicy="no-referrer" className="h-32 w-full rounded-lg bg-slate-100 object-contain dark:bg-gray-800" /></a></div>
-                      <div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">Driving licence</p><a href={docs.licenceDocumentUrl} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" className="text-xs font-semibold text-teal-700 underline dark:text-teal-300">Open submitted licence</a></div>
+                      <div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">ID / passport</p><DocumentPreview src={docs.idDocumentUrl} label="Preview ID" /></div>
+                      <div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">Driver face photo</p><a href={docs.facePhotoUrl} target="_blank" rel="noreferrer" referrerPolicy="no-referrer"><img src={docs.facePhotoUrl} alt="Submitted driver face photo" referrerPolicy="no-referrer" className="h-48 w-full rounded-lg bg-slate-100 object-contain dark:bg-gray-800" /></a></div>
+                      <div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">Driving licence</p><DocumentPreview src={docs.licenceDocumentUrl} label="Preview licence" /></div>
                     </div>
                     <fieldset className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-gray-800"><legend className="px-1 text-sm font-semibold text-slate-900 dark:text-white">Manual review checks</legend>{checksList.map(([key, label]) => <label key={key} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200"><input type="checkbox" checked={selected[key] === true} onChange={(event) => setDriverChecks((current) => ({ ...current, [userId]: { ...(current[userId] || {}), [key]: event.target.checked } }))} className="mt-0.5 h-4 w-4 accent-teal-700" /><span>{label}</span></label>)}</fieldset>
                     <label htmlFor={`driver-review-note-${userId}`} className="mt-3 block text-xs font-semibold text-slate-700 dark:text-slate-200">Review note (required when rejecting)</label>
                     <textarea id={`driver-review-note-${userId}`} value={driverNotes[userId] || ''} onChange={(event) => setDriverNotes((current) => ({ ...current, [userId]: event.target.value }))} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm dark:border-gray-700 dark:bg-gray-950 dark:text-white" placeholder="Explain what the driver should correct if rejecting." />
-                    <div className="mt-3 flex justify-end gap-2"><button type="button" disabled={savingId === `driver-${userId}` || !String(driverNotes[userId] || '').trim()} onClick={() => decideDriver(submission, 'rejected')} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Reject and request correction</button><button type="button" disabled={savingId === `driver-${userId}` || !checksList.every(([key]) => selected[key] === true)} onClick={() => decideDriver(submission, 'verified')} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingId === `driver-${userId}` ? 'Saving…' : 'Approve driver documents'}</button></div>
+                    <div className="mt-3 flex flex-wrap justify-end gap-2"><button type="button" disabled={savingId === `driver-${userId}` || !String(driverNotes[userId] || '').trim()} onClick={() => decideDriver(submission, 'rejected')} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Reject and request correction</button><button type="button" disabled={savingId === `driver-${userId}` || !checksList.every(([key]) => selected[key] === true)} onClick={() => decideDriver(submission, 'verified')} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingId === `driver-${userId}` ? 'Saving…' : 'Approve driver documents'}</button></div>
                   </article>;
                 })}</div>}
-        </section>
-
-        <section aria-label="Moving truck and minivan approvals" className="mb-8">
+        </section>}
+        {['all', 'moving'].includes(reviewFilter) && <section aria-label="Moving truck and minivan approvals" className="mb-8">
           <div className="mb-3"><h2 className="text-lg font-bold text-slate-900 dark:text-white">Truck and minivan approvals</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">The driver’s already-approved account is reused. Review each vehicle’s name, registration plate, assigned driver, and licence/registration PDF. Only approved vehicles appear in the 150 km map search.</p></div>
           {movingVehicleReviewError && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">{movingVehicleReviewError}</div>}
           {loading ? <p className="rounded-2xl bg-white p-5 text-sm text-slate-600 dark:bg-gray-900 dark:text-slate-300">Loading truck and minivan submissions…</p>
-            : movingVehicleReviewError && movingVehicleReviews.length === 0 ? <button type="button" onClick={loadSubmissions} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold dark:border-gray-700">Retry loading vehicle reviews</button>
-              : movingVehicleReviews.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 dark:border-gray-800 dark:bg-gray-900 dark:text-slate-300">No truck or minivan submissions are waiting for review.</p>
-                : <div className="space-y-5">{movingVehicleReviews.map((vehicle) => {
+            : movingVehicleReviewError && truckReviews.length === 0 ? <button type="button" onClick={loadSubmissions} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold dark:border-gray-700">Retry loading vehicle reviews</button>
+              : truckReviews.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 dark:border-gray-800 dark:bg-gray-900 dark:text-slate-300">No truck or minivan submissions are waiting for review.</p>
+                : <div className="space-y-5">{truckReviews.map((vehicle) => {
                   const vehicleId = String(vehicle._id);
                   const driver = vehicle.driverRef || {};
                   const selected = movingVehicleChecks[vehicleId] || {};
@@ -542,22 +641,22 @@ export default function AdminVerificationReview() {
                   ];
                   return <article key={vehicleId} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
                     <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-bold text-slate-900 dark:text-white">{vehicle.vehicleDescription} · {vehicle.vehicleType}</h3><p className="text-xs text-slate-500 dark:text-slate-400">Colour: {vehicle.carColor} · Plate: {vehicle.plateNumber}</p></div><p className="text-xs text-slate-500 dark:text-slate-400">Submitted {vehicle.verificationSubmittedAt ? new Date(vehicle.verificationSubmittedAt).toLocaleString() : 'date not recorded'}</p></div>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="text-xs font-bold">Assigned driver</p><p className="mt-1 text-sm">{vehicle.driverDisplayName} · {driver.email || 'email unavailable'}</p><p className="mt-1 text-xs text-gray-500">LoopOut account: {driver.username || 'unknown'}</p><PhotoEvidence src={vehicle.driverPhotoUrl} alt="Submitted driver" className="mt-2 h-28 w-28" /></div><div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold">Truck or minivan photo</p><PhotoEvidence src={vehicle.vehicleImageUrl} alt={`Submitted ${vehicle.vehicleType} · ${vehicle.carColor}`} className="mb-2 h-36 w-full" /><p className="mb-2 text-xs font-bold">Vehicle licence / registration PDF</p><a href={vehicle.vehicleLicenceDocumentUrl} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" className="text-xs font-semibold text-teal-700 underline dark:text-teal-300">Open submitted document</a></div></div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="text-xs font-bold">Assigned driver</p><p className="mt-1 text-sm">{vehicle.driverDisplayName} · {driver.email || 'email unavailable'}</p><p className="mt-1 text-xs text-gray-500">LoopOut account: {driver.username || 'unknown'}</p><PhotoEvidence src={vehicle.driverPhotoUrl} alt="Submitted driver" className="mt-2 h-28 w-28" /></div><div className="rounded-xl border border-slate-200 p-3 dark:border-gray-700"><p className="mb-2 text-xs font-bold">Truck or minivan photo</p><PhotoEvidence src={vehicle.vehicleImageUrl} alt={`Submitted ${vehicle.vehicleType} · ${vehicle.carColor}`} className="mb-2 h-36 w-full" /><p className="mb-2 text-xs font-bold">Vehicle licence / registration PDF</p><DocumentPreview src={vehicle.vehicleLicenceDocumentUrl} label="Preview registration" /></div></div>
                     <fieldset className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-gray-800"><legend className="px-1 text-sm font-semibold">Manual vehicle review</legend>{checksList.map(([key, label]) => <label key={key} className="flex items-start gap-2 text-xs"><input type="checkbox" checked={selected[key] === true} onChange={(event) => setMovingVehicleChecks((current) => ({ ...current, [vehicleId]: { ...(current[vehicleId] || {}), [key]: event.target.checked } }))} className="mt-0.5 h-4 w-4 accent-teal-700" /><span>{label}</span></label>)}</fieldset>
                     <label htmlFor={`moving-review-note-${vehicleId}`} className="mt-3 block text-xs font-semibold">Review note (required when rejecting)</label><textarea id={`moving-review-note-${vehicleId}`} value={movingVehicleNotes[vehicleId] || ''} onChange={(event) => setMovingVehicleNotes((current) => ({ ...current, [vehicleId]: event.target.value }))} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm dark:border-gray-700 dark:bg-gray-950" placeholder="Explain what the owner should correct if rejecting." />
-                    <div className="mt-3 flex justify-end gap-2"><button type="button" disabled={savingId === `moving-${vehicleId}` || !String(movingVehicleNotes[vehicleId] || '').trim()} onClick={() => decideMovingVehicle(vehicle, 'rejected')} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Reject and request correction</button><button type="button" disabled={savingId === `moving-${vehicleId}` || !checksList.every(([key]) => selected[key] === true)} onClick={() => decideMovingVehicle(vehicle, 'approved')} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingId === `moving-${vehicleId}` ? 'Saving…' : 'Approve vehicle'}</button></div>
+                    <div className="mt-3 flex flex-wrap justify-end gap-2"><button type="button" disabled={savingId === `moving-${vehicleId}` || !String(movingVehicleNotes[vehicleId] || '').trim()} onClick={() => decideMovingVehicle(vehicle, 'rejected')} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Reject and request correction</button><button type="button" disabled={savingId === `moving-${vehicleId}` || !checksList.every(([key]) => selected[key] === true)} onClick={() => decideMovingVehicle(vehicle, 'approved')} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingId === `moving-${vehicleId}` ? 'Saving…' : 'Approve vehicle'}</button></div>
                   </article>;
                 })}</div>}
-        </section>
-
-        <MovingIssuesReview />
+        </section>}
+        {['all', 'moving'].includes(reviewFilter) && <MovingIssuesReview />}
+        {['all', 'hosts', 'helpers'].includes(reviewFilter) && <>
 
         <div className="mb-3"><h2 className="text-lg font-bold text-slate-900 dark:text-white">Identity reviews</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Open each PDF and compare its number and portrait with the live selfie. Approve only when all three checks are clear.</p></div>
 
         {error && <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
         {loading ? <p className="rounded-2xl bg-white p-6 text-sm text-slate-600 dark:bg-gray-900 dark:text-slate-300">Loading pending reviews…</p>
-          : submissions.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 dark:border-gray-800 dark:bg-gray-900 dark:text-slate-300">No identity submissions are waiting for review.</div>
-            : <div className="space-y-6">{submissions.map((submission) => {
+          : identityReviews.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 dark:border-gray-800 dark:bg-gray-900 dark:text-slate-300">{reviewSearch || reviewFilter !== 'all' ? 'No matching identity submissions.' : 'No identity submissions are waiting for review.'}</div>
+            : <div className="space-y-6">{identityReviews.map((submission) => {
               const userId = String(submission._id);
               const submissionChecks = checks[userId] || {};
               return (
@@ -574,11 +673,11 @@ export default function AdminVerificationReview() {
                     <div className="rounded-xl border border-slate-200 p-4 dark:border-gray-700">
                       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">ID / passport PDF</p>
                       <p className="mb-3 break-all text-sm font-semibold text-slate-900 dark:text-white">Entered number: {submission.idDocumentNumber || 'Not provided'}</p>
-                      <a href={submission.idDocumentUrl} target="_blank" rel="noreferrer" className="inline-flex rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700 dark:bg-slate-700">Open PDF</a>
+                      <DocumentPreview src={submission.idDocumentUrl} label="Preview PDF" />
                     </div>
                     <div className="rounded-xl border border-slate-200 p-4 dark:border-gray-700">
                       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Live selfie</p>
-                      <PhotoEvidence src={submission.liveSelfieUrl} alt="Applicant live selfie" className="h-48 w-full" />
+                      <PhotoEvidence src={submission.liveSelfieUrl} alt="Applicant live selfie" className="h-64 w-full" />
                     </div>
                   </div>
 
@@ -597,13 +696,15 @@ export default function AdminVerificationReview() {
                   <label className="mt-4 block text-sm font-medium text-slate-700 dark:text-slate-200" htmlFor={`review-note-${userId}`}>Reviewer note {`(required when rejecting)`}</label>
                   <textarea id={`review-note-${userId}`} value={notes[userId] || ''} onChange={(event) => setNotes((current) => ({ ...current, [userId]: event.target.value }))} maxLength={500} rows={2} placeholder="If something does not match, explain what the applicant should correct." className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-900 dark:border-gray-700 dark:bg-gray-950 dark:text-white" />
 
-                  <div className="mt-4 flex flex-wrap justify-end gap-3">
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
                     <button type="button" disabled={savingId === userId || !String(notes[userId] || '').trim()} onClick={() => decide(submission, 'rejected')} className="rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Reject and request correction</button>
                     <button type="button" disabled={savingId === userId || !submission.idDocumentNumber || !CHECKS.every(([key]) => submissionChecks[key] === true)} onClick={() => decide(submission, 'verified')} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingId === userId ? 'Saving…' : 'Approve identity'}</button>
                   </div>
                 </section>
               );
             })}</div>}
+        </>}
+        </>}
       </div>
     </main>
   );

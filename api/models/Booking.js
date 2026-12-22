@@ -59,8 +59,43 @@ const bookingSchema = new mongoose.Schema({
   requestLocation: { type: String },
   locationOption: { type: String, enum: ['comeToYou', 'goToThem'] },
   remindersSent: { type: [String], default: [] },
+  customerRemindersEnabled: { type: Boolean, default: true },
   // Legacy flag retained for old records; new reminders use remindersSent per stage.
   reminderSent: { type: Boolean, default: false },
+  stayMilestones: {
+    onTheWayAt: { type: Date, default: null },
+    arrivedAt: { type: Date, default: null },
+  },
+  serviceMilestones: {
+    acceptedAt: { type: Date, default: null },
+    enrouteAt: { type: Date, default: null },
+    arrivedAt: { type: Date, default: null },
+    arrivalConfirmedAt: { type: Date, default: null },
+    workFinishedAt: { type: Date, default: null },
+    completionConfirmedAt: { type: Date, default: null },
+    completionReminderSentAt: { type: Date, default: null },
+    followUpSentAt: { type: Date, default: null },
+  },
+  arrivalUpdate: {
+    estimatedArrivalAt: { type: Date, default: null },
+    message: { type: String, trim: true, maxlength: 240, default: '' },
+    sentAt: { type: Date, default: null },
+  },
+  rescheduleRequest: {
+    proposedStart: { type: Date, default: null },
+    proposedEnd: { type: Date, default: null },
+    status: { type: String, enum: ['pending', 'accepted', 'declined', ''], default: '' },
+    requestedAt: { type: Date, default: null },
+    respondedAt: { type: Date, default: null },
+  },
+  checkIns: [{
+    requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    prompt: { type: String, enum: ['still_on', 'how_far'], required: true },
+    requestedAt: { type: Date, default: Date.now },
+    response: { type: String, enum: ['still_on', 'on_the_way', 'running_late', 'host_reply', ''], default: '' },
+    responseNote: { type: String, trim: true, maxlength: 240, default: '' },
+    respondedAt: { type: Date, default: null },
+  }],
   createdAt: { type: Date, default: Date.now }
 });
 

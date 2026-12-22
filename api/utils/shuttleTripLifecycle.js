@@ -1,5 +1,6 @@
 import Shuttle from '../models/shuttle.model.js';
 import ShuttleBooking from '../models/shuttleBooking.model.js';
+import { emitPublicShuttleEvent } from './shuttleRealtime.js';
 
 const isValidCoordinates = (coords) => coords?.lat !== null && coords?.lat !== undefined && coords?.lat !== ''
   && coords?.lng !== null && coords?.lng !== undefined && coords?.lng !== ''
@@ -53,18 +54,35 @@ export const advanceShuttleDeparture = async (shuttle, now = new Date()) => {
   const departureAt = getScheduledShuttleDeparture(shuttle);
   const timeReached = departureAt && departureAt <= now;
   const quickDeparture = /leaving now|boarding now/i.test(String(shuttle.departureTime || ''));
-  // Seat capacity controls booking availability, not departure. Keep full trips
-  // scheduled and visible until their actual departure time is reached.
-  if (!timeReached && !quickDeparture) return shuttle;
+  // Open the boarding/booking stage automatically one hour before a scheduled
+  // departure. Scheduled routes remain open for advance bookings; this stage
+  // update tells riders boarding is approaching and removes the driver's need
+  // to manually switch the trip to Boarding Now.
+  if (!timeReached && !quickDeparture) {
+    const bookingWindowStarted = departureAt && departureAt.getTime() - 60 * 60 * 1000 <= now.getTime();
+    if (shuttle.currentStatus !== 'scheduled' || !bookingWindowStarted) return shuttle;
+    const boarding = await Shuttle.findOneAndUpdate(
+      { _id: shuttle._id, active: true, currentStatus: 'scheduled' },
+      { $set: { currentStatus: 'boarding' } },
+      { new: true }
+    ).lean();
+    if (boarding) {
+      emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(boarding._id), currentStatus: 'boarding' });
+      return boarding;
+    }
+    return Shuttle.findById(shuttle._id).lean();
+  }
 
   const originCoordinates = shuttle.currentCoordinates?.isLive === true && isValidCoordinates(shuttle.currentCoordinates)
     ? { lat: Number(shuttle.currentCoordinates.lat), lng: Number(shuttle.currentCoordinates.lng) }
     : shuttle.originCoordinates;
-  return Shuttle.findOneAndUpdate(
+  const departed = await Shuttle.findOneAndUpdate(
     { _id: shuttle._id, active: true, currentStatus: { $in: ['scheduled', 'boarding'] } },
     { $set: { currentStatus: 'en_route', departedAt: now, ...(isValidCoordinates(originCoordinates) ? { originCoordinates } : {}) } },
     { new: true }
   ).lean();
+  if (departed) emitPublicShuttleEvent('shuttle:updated', { shuttleId: String(departed._id), currentStatus: 'en_route' });
+  return departed;
 };
 
 export const finishShuttleTripAndCreateReturn = async (shuttleId, arrivalCoordinates, arrivedAt = new Date()) => {

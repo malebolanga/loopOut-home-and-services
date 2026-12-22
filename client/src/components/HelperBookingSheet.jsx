@@ -969,6 +969,7 @@ export default function HelperBookingSheet({
                   </div>
                 </div>
 
+                {helper.type === 'photography' && <p className="text-xs text-slate-600 dark:text-slate-300">Send your request in LoopOut to track acceptance, follow up, request a new time or cancel from My bookings. Reminders can be managed there.</p>}
                 {/* Action Buttons */}
                 <div className="space-y-2.5">
                   <button
@@ -980,17 +981,16 @@ export default function HelperBookingSheet({
                     {isUploading ? (
                       <>
                         <FaSpinner className="animate-spin" />
-                        Connecting via WhatsApp...
+                        Sending request...
                       </>
                     ) : (
                       <>
-                        <FaWhatsapp className="text-xl" />
-                        Book via WhatsApp
+                        {['photography', 'beauty', 'barber', 'barbar', 'chef', 'cooking'].includes(helper.type) ? 'Send booking request' : <><FaWhatsapp className="text-xl" /> Book via WhatsApp</>}
                       </>
                     )}
                   </button>
 
-                  <button
+                  {!['beauty', 'barber', 'barbar', 'chef', 'cooking'].includes(helper.type) && <button
                     type="button"
                     onClick={handleEscrowCheckout}
                     disabled={isUploading}
@@ -998,11 +998,11 @@ export default function HelperBookingSheet({
                   >
                     <FaShieldAlt className="text-sm text-indigo-500" />
                     Secure Escrow Checkout
-                  </button>
+                  </button>}
                 </div>
 
                 <p className="text-[10px] text-gray-500 font-bold text-center italic bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-xl py-2 px-3">
-                  ⚠️ Never pay cash before completion. Avoid scams with loopOut Escrow!
+                  {['beauty', 'barber', 'barbar', 'chef', 'cooking'].includes(helper.type) ? 'Arrange payment directly with your provider. Confirm the price and terms before paying.' : '⚠️ Never pay cash before completion. Avoid scams with loopOut Escrow!'}
                 </p>
               </div>
             )}
@@ -1042,8 +1042,7 @@ export default function HelperBookingSheet({
                 disabled={isUploading}
                 className="px-6 py-3 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black uppercase tracking-wider rounded-xl shadow-md flex items-center gap-2 active:scale-95 transition-all disabled:opacity-50"
               >
-                <FaWhatsapp className="text-base" />
-                Book via WhatsApp
+                {['photography', 'beauty', 'barber', 'barbar', 'chef', 'cooking'].includes(helper.type) ? 'Send booking request' : <><FaWhatsapp className="text-base" /> Book via WhatsApp</>}
               </button>
             )}
           </div>

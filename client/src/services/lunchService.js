@@ -31,6 +31,9 @@ export const deleteMealFromShop = (shopId, mealId) => request(`/api/lunch/shops/
 export const createLunchOrder = (order) => request('/api/lunch/orders', { method: 'POST', body: JSON.stringify(order) });
 export const updateOrderStatus = (id, status) => request(`/api/lunch/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
 export const createTableBooking = (booking) => request('/api/lunch/bookings', { method: 'POST', body: JSON.stringify(booking) });
+export const getFoodTableBookings = () => request('/api/lunch/table-bookings');
+export const updateFoodTableBooking = (id, action, payload = {}) => request(`/api/lunch/table-bookings/${id}/action`, { method: 'POST', body: JSON.stringify({ action, ...payload }) });
+export const updateFoodOrderJourney = (id, action, payload = {}) => request(`/api/lunch/orders/${id}/journey`, { method: 'POST', body: JSON.stringify({ action, ...payload }) });
 export const rateShop = (shopId, rating) => request(`/api/lunch/shops/${shopId}/rate`, { method: 'POST', body: JSON.stringify(rating) });
 
 export const getCourierAvailability = () => request('/api/lunch/courier/availability');

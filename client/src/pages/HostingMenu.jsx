@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
+import PropTypes from 'prop-types';
 import {
-  ArrowLeft, ArrowRight, BookOpen, CircleHelp, Globe2, Home, ListPlus,
-  Settings2, Share2, UserRoundPlus,
+  ArrowLeft, ArrowRight, BookOpen, CalendarDays, CircleHelp, Globe2, Home, ListPlus,
+  MessageCircle, Settings2, Share2, LayoutGrid,
 } from 'lucide-react';
 
 const MENU_LINKS = [
@@ -24,11 +25,21 @@ function MenuLink({ item }) {
   );
 }
 
+MenuLink.propTypes = {
+  item: PropTypes.shape({
+    title: PropTypes.string.isRequired,
+    description: PropTypes.string.isRequired,
+    to: PropTypes.string.isRequired,
+    icon: PropTypes.elementType.isRequired,
+  }).isRequired,
+};
+
 export default function HostingMenu() {
   const navigate = useNavigate();
   const { currentUser } = useSelector((state) => state.user);
   const [inviteMessage, setInviteMessage] = useState('');
   const listingPath = currentUser?._id ? `/${currentUser._id}/create-listing` : '/sign-in';
+  const listingsPath = currentUser?._id ? `/${currentUser._id}/listings` : '/sign-in';
 
   const shareHostInvite = async () => {
     const invite = { title: 'Join LoopOut', text: 'List your property, services, food business, or items on LoopOut.', url: window.location.origin };
@@ -54,13 +65,26 @@ export default function HostingMenu() {
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
         </button>
 
-        <section className="mb-8 flex flex-col justify-between gap-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:flex-row sm:items-center sm:p-8">
+        <section className="mb-8 flex flex-col justify-between gap-6 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200 dark:bg-gray-900 dark:ring-gray-800 sm:flex-row sm:items-center sm:p-8">
           <div className="max-w-2xl">
             <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">LoopOut hosting</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Your hosting menu</h1>
-            <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">{currentUser?.username ? `Welcome, ${currentUser.username}.` : 'Welcome.'} Manage your account, find guidance, or start a new listing.</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Your host space</h1>
+            <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">{currentUser?.username ? `Welcome, ${currentUser.username}. ` : ''}Manage your listings, bookings, and messages from one place.</p>
           </div>
-          <Link to="/become" className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-rose-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-600">Get started <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+          <div className="flex shrink-0 flex-col gap-2 min-[420px]:flex-row">
+            <Link to="/host-dashboard" className="inline-flex items-center justify-center gap-2 rounded-full bg-rose-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">Open host dashboard <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+            <Link to={listingPath} className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:text-slate-200 dark:ring-gray-700 dark:hover:bg-gray-800">Create listing</Link>
+          </div>
+        </section>
+
+        <section aria-labelledby="host-shortcuts-heading" className="mb-8">
+          <div className="mb-4"><h2 id="host-shortcuts-heading" className="text-lg font-semibold">Your work</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Jump straight to the things you manage most.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <MenuLink item={{ title: 'Host dashboard', description: 'Review requests and manage active work.', to: '/host-dashboard', icon: LayoutGrid }} />
+            <MenuLink item={{ title: 'Your listings', description: 'View and update what you offer.', to: listingsPath, icon: Home }} />
+            <MenuLink item={{ title: 'Calendar', description: 'Check bookings and your schedule.', to: '/calendar', icon: CalendarDays }} />
+            <MenuLink item={{ title: 'Messages', description: 'Reply to guests and customers.', to: '/messages', icon: MessageCircle }} />
+          </div>
         </section>
 
         <section aria-labelledby="hosting-menu-heading" className="mb-8">
@@ -70,10 +94,9 @@ export default function HostingMenu() {
 
         <section aria-labelledby="hosting-actions-heading">
           <div className="mb-4"><h2 id="hosting-actions-heading" className="text-lg font-semibold">Hosting actions</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Tools to grow your presence on LoopOut.</p></div>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Link to={listingPath} className="group flex min-h-32 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-rose-200 hover:shadow-sm dark:border-gray-800 dark:bg-gray-900 dark:hover:border-rose-900"><ListPlus className="h-5 w-5 text-rose-500" aria-hidden="true" /><span><span className="block text-sm font-semibold">Create a new listing</span><span className="mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400">Add a property, service, helper listing, event or item.</span></span></Link>
-            <div className="flex min-h-32 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"><UserRoundPlus className="h-5 w-5 text-slate-500" aria-hidden="true" /><span><span className="block text-sm font-semibold">Find a co-host</span><span className="mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400">Co-host matching is not available yet.</span></span><span className="w-fit rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600 dark:bg-gray-800 dark:text-slate-300">Coming soon</span></div>
-            <button type="button" onClick={shareHostInvite} className="flex min-h-32 flex-col items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-rose-200 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-gray-800 dark:bg-gray-900 dark:hover:border-rose-900"><Share2 className="h-5 w-5 text-slate-500" aria-hidden="true" /><span><span className="block text-sm font-semibold">Refer a host</span><span className="mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400">Share LoopOut with someone who may want to list.</span></span></button>
+            <button type="button" onClick={shareHostInvite} className="flex min-h-32 flex-col items-start justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-rose-200 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-gray-800 dark:bg-gray-900 dark:hover:border-rose-900"><Share2 className="h-5 w-5 text-slate-500" aria-hidden="true" /><span><span className="block text-sm font-semibold">Invite a host or provider</span><span className="mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400">Share LoopOut with someone who may want to offer a service or listing.</span></span></button>
           </div>
           {inviteMessage && <p role="status" className="mt-3 text-sm text-slate-600 dark:text-slate-300">{inviteMessage}</p>}
         </section>

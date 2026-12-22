@@ -474,7 +474,7 @@ export const getMyMovingRequests = async (req, res, next) => {
 export const updateMovingRequest = async (req, res, next) => {
   try {
     const { status } = req.body;
-    if (!['accepted', 'declined', 'cancelled', 'in_progress', 'quote_proposed', 'quote_accepted', 'quote_declined', 'service_completed', 'payment_reported', 'paid'].includes(status)) {
+    if (!['accepted', 'declined', 'cancelled', 'in_progress', 'quote_proposed', 'quote_accepted', 'quote_declined', 'service_completed', 'confirm_arrival', 'confirm_service', 'confirm_collection', 'delivery_eta', 'delivery_message', 'payment_reported', 'paid'].includes(status)) {
       return next(errorHandler(400, 'Choose an available job or payment action.'));
     }
     const request = await MovingRequest.findById(req.params.id);
@@ -522,14 +522,42 @@ export const updateMovingRequest = async (req, res, next) => {
       if (String(request.requesterRef) !== String(req.user.id) || request.status !== 'accepted' || request.quoteStatus !== 'pending') return next(errorHandler(409, 'Only the customer can respond to a pending moving quote.'));
       request.quoteStatus = status === 'quote_accepted' ? 'accepted' : 'declined';
       request.quoteRespondedAt = new Date();
+    } else if (status === 'confirm_collection') {
+      if (String(request.driverRef) !== String(req.user.id) || request.status !== 'in_progress' || request.collectedAt) return next(errorHandler(409, 'Collection cannot be confirmed for this move.'));
+      request.collectedAt = new Date();
+    } else if (status === 'delivery_eta' || status === 'delivery_message') {
+      const driver = String(request.driverRef) === String(req.user.id);
+      const customer = String(request.requesterRef) === String(req.user.id);
+      if ((!driver && !customer) || !['accepted', 'in_progress'].includes(request.status)) return next(errorHandler(409, 'This move is not available for delivery updates.'));
+      if (status === 'delivery_eta') {
+        const minutes = Number(req.body.minutes);
+        const leg = req.body.leg;
+        if (!driver || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440 || !['pickup', 'dropoff'].includes(leg)) return next(errorHandler(400, 'Choose a valid driver ETA and destination.'));
+        request.etaMinutes = minutes;
+        request.etaLeg = leg;
+        request.etaUpdatedAt = new Date();
+      } else {
+        const message = String(req.body.message || '').trim();
+        if (!message || message.length > 240) return next(errorHandler(400, 'Enter a message of up to 240 characters.'));
+        request.deliveryMessages.push({ senderRole: driver ? 'driver' : 'requester', text: message });
+        if (request.deliveryMessages.length > 40) request.deliveryMessages.splice(0, request.deliveryMessages.length - 40);
+      }
+    } else if (status === 'confirm_arrival') {
+      if (String(request.requesterRef) !== String(req.user.id) || !request.driverArrivalNotifiedAt || request.customerArrivalConfirmedAt || !['accepted', 'in_progress', 'service_completed'].includes(request.status)) return next(errorHandler(409, 'Arrival is not available to confirm.'));
+      request.customerArrivalConfirmedAt = new Date();
+    } else if (status === 'confirm_service') {
+      if (String(request.requesterRef) !== String(req.user.id) || request.status !== 'service_completed' || request.customerCompletionConfirmedAt) return next(errorHandler(409, 'Service completion is not available to confirm.'));
+      request.customerCompletionConfirmedAt = new Date();
     } else if (status === 'service_completed') {
       if (String(request.driverRef) !== String(req.user.id) || request.status !== 'in_progress') return next(errorHandler(409, 'Only the assigned driver can mark an in-progress move as provided.'));
+      if (!request.collectedAt) return next(errorHandler(409, 'Confirm collection before marking the delivery complete.'));
       if (request.quoteStatus !== 'accepted' || !Number.isFinite(Number(request.quoteAmount)) || Number(request.quoteAmount) <= 0) return next(errorHandler(409, 'The customer must approve the moving quote before the service can be marked complete.'));
       request.finalPrice = request.quoteAmount;
       request.serviceCompletedAt = new Date();
       request.status = 'service_completed';
     } else if (status === 'payment_reported') {
       if (String(request.requesterRef) !== String(req.user.id) || request.status !== 'service_completed') return next(errorHandler(409, 'Payment can only be reported by the customer after the driver marks the service complete.'));
+      if (!request.customerCompletionConfirmedAt) return next(errorHandler(409, 'Confirm the service was provided before reporting payment.'));
       if (!['cash', 'eft'].includes(req.body.paymentMethod)) return next(errorHandler(400, 'Choose cash or EFT after you have paid the driver.'));
       request.paymentMethod = req.body.paymentMethod;
       request.paymentReportedAt = new Date();
@@ -571,7 +599,19 @@ export const updateMovingRequest = async (req, res, next) => {
     } else if (status === 'quote_declined') {
       await Notification.create({ userId: request.driverRef, type: 'shuttle', title: 'Customer declined your moving quote', message: 'The customer declined the price. You can send a revised quote for approval before starting the move.', data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
     } else if (status === 'service_completed') {
-      await Notification.create({ userId: request.requesterRef, type: 'shuttle', title: 'Moving service provided · payment due', message: `The driver marked the move complete. Pay the agreed R${request.finalPrice.toFixed(2)} directly to the driver now by cash or EFT, then report payment in Moving requests. LoopOut has not collected payment.`, data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
+      await Notification.create({ userId: request.requesterRef, type: 'shuttle', title: 'Moving service marked complete', message: `The driver marked the move complete. Review and confirm the service in Moving requests. Arrange the agreed R${request.finalPrice.toFixed(2)} directly with the driver.`, data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
+    } else if (status === 'delivery_eta' || status === 'delivery_message' || status === 'confirm_collection') {
+      const recipient = String(request.driverRef) === String(req.user.id) ? request.requesterRef : request.driverRef;
+      const message = status === 'delivery_eta' ? `Driver estimate to ${request.etaLeg}: ${request.etaMinutes} minutes.`
+        : status === 'confirm_collection' ? 'The driver confirmed collection of your items.'
+          : request.deliveryMessages[request.deliveryMessages.length - 1].text;
+      await Notification.create({ userId: recipient, type: 'shuttle', title: 'Moving delivery update', message,
+        data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } }).catch(() => {});
+    } else if (status === 'confirm_arrival' || status === 'confirm_service') {
+      await Notification.create({ userId: request.driverRef, type: 'shuttle',
+        title: status === 'confirm_arrival' ? 'Customer confirmed pickup arrival' : 'Customer confirmed moving service',
+        message: status === 'confirm_arrival' ? 'The customer confirmed your arrival at pickup.' : 'The customer confirmed the moving service was provided.',
+        data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
     } else if (status === 'payment_reported') {
       await Notification.create({ userId: request.driverRef, type: 'shuttle', title: 'Customer reports moving payment sent', message: `The customer reports paying R${request.finalPrice.toFixed(2)} by ${request.paymentMethod.toUpperCase()}. Confirm receipt only after you have received it.`, data: { movingRequestId: request._id, route: '/shuttles?tab=moving-requests' } });
     } else {

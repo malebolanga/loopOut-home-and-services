@@ -92,6 +92,9 @@ const formatOrder = (document) => {
           pickedUpAt: rawCourier.pickedUpAt || null,
           arrivedAt: rawCourier.arrivedAt || null,
           deliveredAt: rawCourier.deliveredAt || null,
+          customerConfirmedAt: rawCourier.customerConfirmedAt || null,
+          etaMinutes: rawCourier.etaMinutes || null,
+          etaUpdatedAt: rawCourier.etaUpdatedAt || null,
           liveLocation: hasLiveCoords
             ? {
                 lat: Number(rawCourier.liveLocation.lat),
@@ -357,7 +360,14 @@ export const getOrders = async (req, res, next) => {
         { 'courier.courierId': currentUid },
       ],
     }).sort({ createdAt: -1 });
-    return res.json(orders.map(formatOrder));
+    const missingShopIds = [...new Set(orders.filter((order) => !order.shopAddress && validId(order.shopId)).map((order) => order.shopId))];
+    const shops = await Shop.find({ _id: { $in: missingShopIds } }).select('address coordinates').lean();
+    const shopMap = new Map(shops.map((shop) => [String(shop._id), shop]));
+    return res.json(orders.map((order) => {
+      const formatted = formatOrder(order);
+      const shop = shopMap.get(String(order.shopId));
+      return { ...formatted, shopAddress: formatted.shopAddress || shop?.address || '', shopCoordinates: formatted.shopCoordinates || shop?.coordinates || null };
+    }));
   } catch (error) { return next(error); }
 };
 
@@ -414,6 +424,7 @@ export const createOrder = async (req, res, next) => {
       customerPhone: phone,
       shopId: shop._id.toString(),
       shopName: shop.name,
+      shopAddress: shop.address || '',
       shopImage: shop.image,
       items: normalizedItems,
       total: Math.round(total * 100) / 100,
@@ -455,10 +466,18 @@ export const updateOrderStatus = async (req, res, next) => {
       }
     } else if (status === 'Completed') {
       if (!isCustomer) return res.status(403).json({ success: false, message: 'Only the customer who placed this order can confirm receipt.' });
-      if (order.status === 'Completed') return res.json(format(order));
+      if (order.status === 'Completed') {
+        if (order.fulfilment === 'delivery' && order.courier?.courierId && !order.courier.customerConfirmedAt) {
+          order.courier.customerConfirmedAt = new Date();
+          await order.save();
+          await createNotification(order.courier.courierId, 'Delivery receipt confirmed', `The customer confirmed receipt of order #${order.orderCode}.`, { orderId: order._id, link: '/food' }, 'food_order').catch(() => {});
+        }
+        return res.json(formatOrder(order));
+      }
       if (order.status !== 'Ready for Collection') return res.status(409).json({ success: false, message: 'You can complete this order after the shop marks it ready.' });
       order.completionMethod = 'customer';
       order.completedAt = new Date();
+      if (order.fulfilment === 'delivery' && order.courier?.courierId) order.courier.customerConfirmedAt = new Date();
     } else if (!isShopManager) {
       return res.status(403).json({ success: false, message: 'You do not manage this order.' });
     }
@@ -475,6 +494,9 @@ export const updateOrderStatus = async (req, res, next) => {
       }
     }
     await order.save();
+    if (status === 'Completed' && order.fulfilment === 'delivery' && order.courier?.courierId && order.courier.customerConfirmedAt) {
+      await createNotification(order.courier.courierId, 'Delivery receipt confirmed', `The customer confirmed receipt of order #${order.orderCode}.`, { orderId: order._id, link: '/food' }, 'food_order').catch(() => {});
+    }
     const isReady = status === 'Ready for Collection';
     const hasCourier = Boolean(order.courier?.courierId && order.courier?.assignmentStatus !== 'unassigned');
     const notificationTitle = isReady
@@ -502,8 +524,8 @@ export const createTableBooking = async (req, res, next) => {
     if (!requireDatabase(res)) return;
     const { shopId, date, time, guests, name, phone } = req.body; if (!validId(shopId) || !date || !time) return res.status(400).json({ success: false, message: 'Select a shop, date, and time.' });
     const shop = await Shop.findById(shopId); if (!shop || !shop.isOpen) return res.status(409).json({ success: false, message: 'This shop is not accepting bookings.' });
-    const requestedAt = new Date(`${date}T${time}:00`); if (Number.isNaN(requestedAt.getTime()) || requestedAt <= new Date()) return res.status(400).json({ success: false, message: 'Choose a future booking time.' });
-    const booking = await TableBooking.create({ customerId: userId(req), customerName: cleanText(name, 100), customerPhone: cleanText(phone, 30), shopId: shop._id.toString(), shopName: shop.name, date, time, guests: String(Math.min(Math.max(Number(guests) || 1, 1), 12)), status: 'Requested' });
+    const requestedAt = new Date(`${date}T${time}:00+02:00`); if (Number.isNaN(requestedAt.getTime()) || requestedAt <= new Date()) return res.status(400).json({ success: false, message: 'Choose a future booking time.' });
+    const booking = await TableBooking.create({ customerId: userId(req), customerName: cleanText(name, 100), customerPhone: cleanText(phone, 30), shopId: shop._id.toString(), shopName: shop.name, date, time, scheduledAt: requestedAt, guests: String(Math.min(Math.max(Number(guests) || 1, 1), 12)), status: 'Requested' });
     await createNotification(shop.ownerId, 'New table request', `${booking.customerName} requested a table for ${booking.guests}.`, { bookingId: booking._id }); return res.status(201).json(format(booking));
   } catch (error) { return next(error); }
 };
@@ -876,7 +898,7 @@ export const updateCourierDeliveryStatus = async (req, res, next) => {
     if (!['unassigned', 'assigned', 'picked_up', 'en_route', 'arrived', 'delivered'].includes(nextCourierStatus)) {
       return res.status(400).json({ success: false, message: 'Invalid delivery status.' });
     }
-    if (['Completed', 'Cancelled'].includes(order.status) && nextCourierStatus !== 'delivered') {
+    if (order.status === 'Cancelled' || (order.status === 'Completed' && nextCourierStatus !== 'delivered')) {
       return res.status(409).json({ success: false, message: 'This order is already closed.' });
     }
 
@@ -891,6 +913,12 @@ export const updateCourierDeliveryStatus = async (req, res, next) => {
 
     if (!order.courier?.courierId) {
       return res.status(409).json({ success: false, message: 'Assign a courier before updating delivery progress.' });
+    }
+    const currentStage = order.courier.assignmentStatus;
+    if (nextCourierStatus === currentStage) return res.json(formatOrder(order));
+    const allowedNext = { assigned: 'picked_up', picked_up: 'en_route', en_route: 'arrived', arrived: 'delivered' };
+    if (allowedNext[currentStage] !== nextCourierStatus) {
+      return res.status(409).json({ success: false, message: 'Update delivery stages in order: pickup, on the way, arrival, then delivery.' });
     }
 
     order.courier.assignmentStatus = nextCourierStatus;
@@ -914,7 +942,7 @@ export const updateCourierDeliveryStatus = async (req, res, next) => {
       if (order.courier.liveLocation) order.courier.liveLocation.isLive = false;
       order.status = 'Completed';
       order.completedAt = order.completedAt || new Date();
-      order.completionMethod = order.completionMethod || 'customer';
+      order.completionMethod = order.completionMethod || 'courier';
     }
 
     await order.save();
@@ -933,6 +961,47 @@ export const updateCourierDeliveryStatus = async (req, res, next) => {
         'food_order'
       ).catch(() => {});
     }
+    return res.json(formatOrder(order));
+  } catch (error) { return next(error); }
+};
+
+export const sendCourierMessage = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    const order = validId(req.params.id) ? await FoodOrder.findById(req.params.id) : null;
+    if (!order) return res.status(404).json({ message: 'Order not found.' });
+    const uid = userId(req);
+    const role = uid === order.courier?.courierId ? 'courier' : uid === order.customerId ? 'customer' : '';
+    if (!role || order.fulfilment !== 'delivery' || !['assigned', 'picked_up', 'en_route', 'arrived'].includes(order.courier?.assignmentStatus) || ['Completed', 'Cancelled'].includes(order.status)) {
+      return res.status(409).json({ message: 'Delivery messaging is available to the customer and assigned courier during an active delivery.' });
+    }
+    const message = cleanText(req.body.message, 241);
+    if (!message || message.length > 240) return res.status(400).json({ message: 'Enter a message of up to 240 characters.' });
+    const updated = await FoodOrder.findByIdAndUpdate(order._id, {
+      $push: { deliveryMessages: { $each: [{ senderId: uid, senderRole: role, text: message, createdAt: new Date() }], $slice: -40 } },
+    }, { new: true });
+    const recipient = role === 'courier' ? order.customerId : order.courier.courierId;
+    await createNotification(recipient, 'Delivery message', `Order #${order.orderCode}: ${message}`, {
+      orderId: order._id, link: role === 'courier' ? '/food/orders' : '/food',
+    }, 'food_order').catch(() => {});
+    return res.json(formatOrder(updated));
+  } catch (error) { return next(error); }
+};
+
+export const updateCourierEta = async (req, res, next) => {
+  try {
+    if (!requireDatabase(res)) return;
+    const minutes = Number(req.body.minutes);
+    if (!validId(req.params.id) || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+      return res.status(400).json({ message: 'Enter an ETA from 1 to 1,440 minutes.' });
+    }
+    const order = await FoodOrder.findOneAndUpdate({
+      _id: req.params.id, fulfilment: 'delivery', 'courier.courierId': userId(req),
+      'courier.assignmentStatus': { $in: ['assigned', 'picked_up', 'en_route', 'arrived'] },
+      status: { $nin: ['Completed', 'Cancelled'] },
+    }, { $set: { 'courier.etaMinutes': minutes, 'courier.etaUpdatedAt': new Date() } }, { new: true });
+    if (!order) return res.status(409).json({ message: 'Only the assigned courier can update an active delivery ETA.' });
+    await createNotification(order.customerId, 'Delivery ETA updated', `The driver estimates ${minutes} minutes for order #${order.orderCode}.`, { orderId: order._id, link: '/food/orders' }, 'food_order').catch(() => {});
     return res.json(formatOrder(order));
   } catch (error) { return next(error); }
 };

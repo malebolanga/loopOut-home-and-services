@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { subscribeToOrders, updateOrderStatus, rateShop } from '../services/lunchService';
 import DeliveryRouteTracker from '../components/food/DeliveryRouteTracker';
+import FoodOrderJourney from '../components/food/FoodOrderJourney';
 
 const STATUS_STEPS = [
   { key: 'received', label: 'Order Received', desc: 'Shop acknowledged order', icon: CheckCircle2, color: 'text-blue-500 bg-blue-50 dark:bg-blue-950/40 border-blue-200' },
@@ -133,20 +134,6 @@ export default function MyFoodOrders() {
       }
     } catch (error) {
       setOrderActionError(error.message || 'Could not complete this order. Please try again.');
-    }
-  };
-
-  const cancelCustomerOrder = async (order) => {
-    const orderId = order._id || order.id || order.orderId;
-    if (!window.confirm('Cancel this food order? You can cancel before the shop marks it ready.')) return;
-    try {
-      setOrderActionError('');
-      const savedOrder = await updateOrderStatus(orderId, 'Cancelled');
-      setOrders((current) => current.map((entry) =>
-        (entry._id || entry.id || entry.orderId) === orderId ? { ...entry, ...savedOrder } : entry
-      ));
-    } catch (error) {
-      setOrderActionError(error.message || 'Could not cancel this order. Please try again.');
     }
   };
 
@@ -480,15 +467,6 @@ export default function MyFoodOrders() {
                     </div>
                   )}
 
-                  {isCustomerOrder && ['Pending', 'Preparing'].includes(order.status) && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-gray-800/70">
-                      <p className="text-xs text-gray-600 dark:text-gray-300">Cancel before the shop marks your order ready.</p>
-                      <button type="button" onClick={() => cancelCustomerOrder(order)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-rose-950/30">
-                        Cancel order
-                      </button>
-                    </div>
-                  )}
-
                   {isCustomerOrder && order.status === 'Completed' && !order.isRated && (
                     <button
                       type="button"
@@ -501,45 +479,7 @@ export default function MyFoodOrders() {
                     </button>
                   )}
 
-                  {/* Real-time 4-step progress tracker */}
-                  <div className="px-2 py-3 rounded-2xl bg-gray-50/80 dark:bg-gray-950/50 border border-gray-100 dark:border-gray-800">
-                    <div className="grid grid-cols-4 gap-2 relative">
-                      {/* Connecting progress line */}
-                      <div className="absolute top-4 left-[12%] right-[12%] h-1 bg-gray-200 dark:bg-gray-800 -z-0">
-                        <div
-                          className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-500"
-                          style={{ width: `${(currentStep / 3) * 100}%` }}
-                        />
-                      </div>
-
-                      {STATUS_STEPS.map((step, sIdx) => {
-                        const isReached = sIdx <= currentStep;
-                        const isCurrent = sIdx === currentStep;
-                        const StepIcon = step.icon;
-
-                        return (
-                          <div key={step.key} className="flex flex-col items-center text-center gap-1.5 z-10">
-                            <div
-                              className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black transition-all ${
-                                isCurrent
-                                  ? 'bg-amber-500 text-white ring-4 ring-amber-500/20 shadow-md scale-110'
-                                  : isReached
-                                  ? 'bg-emerald-500 text-white'
-                                  : 'bg-white dark:bg-gray-800 text-gray-400 border border-gray-200 dark:border-gray-700'
-                              }`}
-                            >
-                              <StepIcon className="w-4 h-4" />
-                            </div>
-                            <span className={`text-[10px] font-black leading-tight ${
-                              isCurrent ? 'text-amber-600 dark:text-amber-400' : isReached ? 'text-gray-900 dark:text-white' : 'text-gray-400'
-                            }`}>
-                              {step.label}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  {isCustomerOrder && <FoodOrderJourney key={orderId} order={order} onUpdated={(updated) => setOrders((current) => current.map((entry) => String(entry._id || entry.id || entry.orderId) === String(orderId) ? { ...entry, ...updated } : entry))} />}
 
                   {/* Items List Details */}
                   <div className="flex flex-col gap-2">

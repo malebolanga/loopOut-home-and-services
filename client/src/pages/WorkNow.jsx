@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import ShuttleDestinationPicker from '../components/shuttle/ShuttleDestinationPicker';
+import RoadsideRequestProgress from '../components/RoadsideRequestProgress';
 import { reverseGeocodeArea } from '../utils/geocoding';
 import TyreProviderRegistration from './TyreProviderRegistration';
 import MechanicProviderRegistration from './MechanicProviderRegistration';
@@ -26,6 +27,7 @@ const SERVICES = [
 ];
 
 const CLOSED_STATUSES = new Set(['completed', 'cancelled', 'unmatched']);
+const tyreEmojis = { puncture: '🕳️', 'flat-tyre': '🛞', 'stuck-wheel': '🔩', 'spare-wheel': '🛞', 'multiple-tyres': '🚙', other: '❓' };
 
 const labelFor = (type) => SERVICES.find(([id]) => id === type)?.[1] || type;
 const tyreIssueLabel = (issue) =>
@@ -113,14 +115,15 @@ const requesterProgressLabel = (job) => {
   return String(job.status || 'Request update').replaceAll('_', ' ');
 };
 const requesterNextAction = (job) => {
-  if (job.status === 'searching') return 'Your request has been sent to nearby verified professionals. We will show their response here.';
+  if (job.status === 'searching' && !(job.offeredTo || []).length) return `No professionals were online in the first ${job.radiusKm || 15} km when you sent this. Your request is saved; widen the search or check again later.`;
+  if (job.status === 'searching') return `Request sent to ${job.offeredTo?.length || 'nearby'} professional${job.offeredTo?.length === 1 ? '' : 's'} within ${job.radiusKm || 15} km. Replies refresh automatically. If nobody accepts, widen the search from here.`;
   if (job.status === 'accepted' && job.quoteStatus === 'pending') return 'A professional sent a quote. Review the price below and approve it before they travel.';
   if (job.status === 'accepted' && job.quoteStatus === 'approved') return 'You approved the quote. The professional may travel now; agree payment directly with them.';
   if (job.status === 'accepted') return 'A professional accepted your request. Wait here for their quote; they cannot travel before you approve it.';
   if (job.status === 'enroute') return 'The professional is on the way. Keep your phone available for updates.';
   if (job.status === 'ongoing') return 'Help is in progress. Contact the professional if anything changes.';
   if (job.status === 'work_completed') return 'The professional marked the job complete. Check the work and confirm with them.';
-  if (job.status === 'unmatched') return 'No nearby professional was available. Try again later or adjust the service location.';
+  if (job.status === 'unmatched') return `No one accepted within ${job.radiusKm || 15} km yet. Widen the search to contact new professionals, or check again later.`;
   if (job.status === 'cancelled') return 'This request was cancelled.';
   if (job.status === 'completed') return 'This request is complete.';
   return 'Check the request status below for the latest update.';
@@ -539,8 +542,10 @@ export default function WorkNow() {
         vehicleService(form.serviceType)
           ? Number(data.matchedWorkers) > 0
             ? `Your ${issueLabelFor(form).toLowerCase()} request was sent to ${data.matchedWorkers} nearby verified ${form.serviceType === 'mechanic' ? 'mechanic' : 'tyre professional'}${data.matchedWorkers === 1 ? '' : 's'}. Review and approve a quote here before anyone travels.`
-            : `We received your ${issueLabelFor(form).toLowerCase()} request, but no approved ${form.serviceType === 'mechanic' ? 'mechanics' : 'tyre professionals'} were online nearby. It is saved in Requested; try again when more providers are available.`
-          : `Your request was sent to ${data.matchedWorkers} nearby ${data.matchedWorkers === 1 ? 'worker' : 'workers'}. The first worker to accept gets the job.`,
+            : `We saved your ${issueLabelFor(form).toLowerCase()} request, but no approved ${form.serviceType === 'mechanic' ? 'mechanics' : 'tyre professionals'} were online within 15 km. Open My requests to widen the search or check again later.`
+          : Number(data.matchedWorkers) > 0
+            ? `Your request was sent to ${data.matchedWorkers} nearby ${data.matchedWorkers === 1 ? 'worker' : 'workers'}. The first worker to accept gets the job.`
+            : 'No nearby workers were online in the first 15 km. Your request is saved in My requests, where you can widen the search or check again later.',
       );
       setForm((current) => ({
         ...current,
@@ -556,11 +561,7 @@ export default function WorkNow() {
       await refresh();
       setActiveTab('requested', { keepMessages: true });
     } catch (err) {
-      if (vehicleService(form.serviceType) && err.status === 409) {
-        setNotice(`No approved ${form.serviceType === 'mechanic' ? 'mechanic' : 'tyre professional'} was online within 15 km, so your request was not sent. Your details are still here. Check your map pin or try again when more providers are online.`);
-      } else {
-        setError(err.message);
-      }
+      setError(err.message);
     } finally {
       setBusy(false);
     }
@@ -662,6 +663,27 @@ export default function WorkNow() {
     }
   };
 
+  const followUp = async (job) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const data = await api(`/api/work-now/${job._id}/follow-up`, { method: 'POST' });
+      setNotice(data.message || 'Your follow-up was sent. New replies will appear here.');
+      if (Number(data.matchedWorkers) > 0) setActiveTab('requested', { keepMessages: true });
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Could not send a follow-up. Refresh and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const nextFollowUpRadius = (job) => {
+    const currentRadius = Number(job.radiusKm) || 15;
+    return currentRadius < 50 ? Math.min(50, Math.max(currentRadius + 10, currentRadius * 2)) : 50;
+  };
+
   if (!currentUser) {
     return (
       <main className="mx-auto max-w-xl px-5 py-20 text-center">
@@ -716,6 +738,7 @@ export default function WorkNow() {
               <ArrowLeft className="h-5 w-5" />
             </button>
             <h1 className="min-w-0 flex-1 truncate text-xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-2xl">
+              {activeTab === 'request' && isTyreSelected && <span aria-hidden="true" className="mr-2">🛞</span>}
               {activeTab === 'request' ? (isTyreSelected ? 'Roadside tyre help' : 'Car mechanic') : 'Work Now'}
             </h1>
           </div>
@@ -794,12 +817,12 @@ export default function WorkNow() {
           >
             <nav aria-label="Roadside request progress" className="grid grid-cols-3 gap-2">
               {[
-                { label: 'Describe the problem', complete: requestStep > 1, active: requestStep === 1 },
-                { label: 'Pin the vehicle', complete: false, active: requestStep === 2 },
-                { label: 'Review quote after sending', complete: false, active: false },
+                { label: 'Describe the problem', emoji: '🛞', complete: requestStep > 1, active: requestStep === 1 },
+                { label: 'Pin the vehicle', emoji: '📍', complete: false, active: requestStep === 2 },
+                { label: 'Review quote after sending', emoji: '🧾', complete: false, active: false },
               ].map((step, index) => (
                 <div key={step.label} aria-current={step.active ? 'step' : undefined} className={`rounded-xl border px-2.5 py-2 ${step.active ? 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30' : step.complete ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30' : 'border-slate-200 bg-slate-50 dark:border-gray-700 dark:bg-gray-800'}`}>
-                  <span className={`text-[9px] font-black ${step.complete ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}`}>{step.complete ? '✓' : `0${index + 1}`}</span>
+                  <span className={`text-[9px] font-black ${step.complete ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}`}>{isTyreSelected && <span aria-hidden="true" className="mr-1 text-base">{step.emoji}</span>}{step.complete ? '✓' : `0${index + 1}`}</span>
                   <p className="mt-0.5 text-[10px] font-semibold leading-tight text-slate-800 dark:text-slate-100 sm:text-[11px]">{step.label}</p>
                 </div>
               ))}
@@ -820,7 +843,7 @@ export default function WorkNow() {
                     next.delete('view');
                     setSearchParams(next, { replace: true });
                   }} className={`flex min-h-[72px] items-center gap-3 rounded-2xl border p-3 text-left transition ${selected ? 'border-rose-500 bg-rose-50 ring-2 ring-rose-100 dark:border-rose-500 dark:bg-rose-950/30 dark:ring-rose-900/40' : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-950 dark:hover:bg-gray-900'}`}>
-                    <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${selected ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-gray-300'}`}><ServiceIcon className="h-5 w-5" /></span>
+                    <span aria-hidden="true" className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${selected ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-gray-300'}`}>{id === 'tyre' ? <span className="text-2xl">🛞</span> : <ServiceIcon className="h-5 w-5" />}</span>
                     <span><span className="block text-sm font-black text-slate-900 dark:text-white">{label}</span><span className="mt-0.5 block text-[11px] text-slate-500">{id === 'tyre' ? 'Punctures, flat tyres, stuck wheels' : 'Starting, battery, engine or gearbox'}</span></span>
                   </button>;
                 })}
@@ -851,7 +874,7 @@ export default function WorkNow() {
                       : [['engine-no-start', 'Engine will not start'], ['gearbox', 'Gearbox or gears'], ['battery', 'Battery or jump-start'], ['overheating', 'Engine overheating'], ['brakes', 'Brake problem'], ['clutch', 'Clutch problem'], ['electrical', 'Electrical fault'], ['engine-repair', 'Engine repair'], ['other', 'Other car problem']]
                     ).map(([value, label]) => {
                       const selected = form.issueType === value;
-                      return <button key={value} type="button" aria-pressed={selected} onClick={() => setForm((current) => ({ ...current, issueType: value }))} className={`min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${selected ? 'border-rose-500 bg-rose-50 text-rose-800 dark:border-rose-500 dark:bg-rose-950/30 dark:text-rose-200' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200 dark:hover:bg-gray-900'}`}>{label}</button>;
+                      return <button key={value} type="button" aria-pressed={selected} onClick={() => setForm((current) => ({ ...current, issueType: value }))} className={`min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${selected ? 'border-rose-500 bg-rose-50 text-rose-800 dark:border-rose-500 dark:bg-rose-950/30 dark:text-rose-200' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200 dark:hover:bg-gray-900'}`}>{isTyreSelected && <span aria-hidden="true" className="mr-1.5 text-base">{tyreEmojis[value]}</span>}{label}</button>;
                     })}
                   </div>
                 </fieldset>
@@ -879,7 +902,7 @@ export default function WorkNow() {
 
             {isTyreSelected && (
               <aside className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/70 dark:bg-amber-950/30">
-                <p className="text-xs font-black text-amber-950 dark:text-amber-100">Stay safe while you wait</p>
+                <p className="text-xs font-black text-amber-950 dark:text-amber-100"><span aria-hidden="true">⚠️ </span>Stay safe while you wait</p>
                 <p className="mt-1 text-xs leading-relaxed text-amber-900 dark:text-amber-200">{tyreSafetyCopy(form.issueType)} If you are in immediate danger, contact local emergency services; LoopOut does not dispatch emergency responders.</p>
               </aside>
             )}
@@ -1070,6 +1093,9 @@ export default function WorkNow() {
                       {requesterProgressLabel(job)}
                     </span>
                   </div>
+                  {!CLOSED_STATUSES.has(job.status) && (
+                    <Link to={`/contact?bookingId=${job._id}`} className="inline-flex min-h-11 items-center text-xs font-bold text-blue-700 dark:text-blue-300">Get request help</Link>
+                  )}
                   {vehicleService(job.serviceType) && (
                     <p className="mt-1 text-xs font-bold text-rose-700 dark:text-rose-300">
                       {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
@@ -1081,6 +1107,8 @@ export default function WorkNow() {
                   {job.description && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{job.description}</p>}
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{job.address}</p>
                   <p role="status" className="mt-2 rounded-lg bg-blue-50 px-3 py-2 text-[11px] leading-relaxed text-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{requesterNextAction(job)}</p>
+                  {vehicleService(job.serviceType) && <RoadsideRequestProgress job={job} role="customer" api={api} onUpdated={refresh} />}
+                  {job.status === 'searching' && <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Still waiting? You can ask more nearby professionals. Your request details and map pin stay the same.</p>}
                   <p className="mt-2 flex items-center gap-1 text-[10px] text-slate-500">
                     <Clock3 className="h-3.5 w-3.5" />
                     {vehicleService(job.serviceType)
@@ -1113,14 +1141,24 @@ export default function WorkNow() {
                       </a>
                     )}
                     {job.status === 'searching' && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => cancel(job._id)}
-                        className="min-h-[44px] rounded-lg border border-rose-200 px-3.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300"
-                      >
-                        Cancel request
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => followUp(job)}
+                          className="min-h-[44px] rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          {busy ? 'Sending…' : job.radiusKm >= 50 ? 'Check for new nearby professionals' : `Search wider · ${nextFollowUpRadius(job)} km`}
+                        </button>
+                        {!vehicleService(job.serviceType) && <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => cancel(job._id)}
+                          className="min-h-[44px] rounded-lg border border-rose-200 px-3.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-300"
+                        >
+                          Cancel request
+                        </button>}
+                      </>
                     )}
                   </div>
                 </article>
@@ -1271,6 +1309,9 @@ export default function WorkNow() {
                           {job.status}
                         </span>
                       </div>
+                      {!CLOSED_STATUSES.has(job.status) && (
+                        <Link to={`/contact?bookingId=${job._id}`} className="inline-flex min-h-11 items-center text-xs font-bold text-blue-700 dark:text-blue-300">Get request help</Link>
+                      )}
                       {vehicleService(job.serviceType) && (
                         <p className="mt-1 text-xs font-bold text-rose-700 dark:text-rose-300">
                           {vehicleLabel(job.vehicleType)} · {issueLabelFor(job)}
@@ -1282,6 +1323,7 @@ export default function WorkNow() {
                       <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                         {job.address} · {job.description}
                       </p>
+                      {vehicleService(job.serviceType) && <RoadsideRequestProgress job={job} role="provider" api={api} onUpdated={refresh} />}
                       {vehicleService(job.serviceType) && (
                         <ProviderTyreQuote
                           job={job}
@@ -1411,10 +1453,21 @@ export default function WorkNow() {
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                     {job.address} · {job.description}
                   </p>
+                  {vehicleService(job.serviceType) && job._viewerRole === 'customer' && <RoadsideRequestProgress job={job} role="customer" api={api} onUpdated={refresh} />}
                   <p className="mt-2 flex items-center gap-1 text-[10px] text-slate-500">
                     <Clock3 className="h-3.5 w-3.5" />
                     {new Date(job.updatedAt || job.completedAt || job.scheduledFor).toLocaleString()}
                   </p>
+                  {job.status === 'unmatched' && job._viewerRole === 'customer' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => followUp(job)}
+                      className="mt-3 min-h-[44px] rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      {busy ? 'Searching…' : job.radiusKm >= 50 ? 'Check for new nearby professionals' : `Try a wider search · ${nextFollowUpRadius(job)} km`}
+                    </button>
+                  )}
                   {job._viewerRole === 'customer' && job.status === 'unmatched' && vehicleService(job.serviceType) && (
                     <button
                       type="button"

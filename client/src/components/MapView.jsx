@@ -1,3 +1,5 @@
+import { MAP_PROVIDERS } from './maps/mapProviders';
+import MapLayerControls from './maps/MapLayerControls';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { geocodeAddress } from '../utils/geocoding';
@@ -13,20 +15,12 @@ import {
   ChevronRight,
   Map as MapIcon,
   Satellite,
+  ChevronDown,
+  ChevronUp,
+  Locate,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
-
-const MAP_PROVIDERS = {
-  googleRoad: {
-    url: 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-    maxZoom: 20,
-    subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-  },
-  googleSatellite: {
-    url: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
-    maxZoom: 20,
-    subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-  },
-};
 
 const geocodeCache = new Map();
 const waitForGeocodeSlot = (signal) => new Promise((resolve) => {
@@ -38,10 +32,7 @@ const waitForGeocodeSlot = (signal) => new Promise((resolve) => {
   }, { once: true });
 });
 
-const defaultCenter = {
-  lat: -23.9058, // Polokwane
-  lng: 29.4505
-};
+const defaultCenter = { lat: -23.9058, lng: 29.4505 };
 
 const getFallbackImageType = (item, searchType) => {
   const itemType = String(item?.itemType || item?.type || '').toLowerCase();
@@ -76,11 +67,14 @@ const MapView = ({
   searchType = 'all', 
   location = 'South Africa',
   center,
+  shuttleStyle = false,
+  markerKind = 'property',
   onItemClick 
 }) => {
   const [selectedItem, setSelectedItem] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mapStyle, setMapStyle] = useState('googleRoad');
+  const [utilityExpanded, setUtilityExpanded] = useState(true);
   const [geocodedCoordinates, setGeocodedCoordinates] = useState({});
   const mapContainerRef = useRef(null);
   const leafletMapRef = useRef(null);
@@ -203,6 +197,11 @@ const MapView = ({
 
       // Helper to create custom price icons
       const createPriceIcon = (item, isSelected) => {
+        if (shuttleStyle) return L.divIcon({
+          className: 'listing-location-marker',
+          html: '<div style="width:42px;height:42px;border-radius:50%;background:#0d9488;border:3px solid white;box-shadow:0 3px 10px #0005;display:grid;place-items:center"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (markerKind === 'photography' ? '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>' : markerKind === 'beauty' ? '<path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z"/>' : markerKind === 'barber' ? '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8.2 8.2 12.8 12.8M14 10l7-7M8.2 15.8 12 12"/>' : markerKind === 'chef' ? '<path d="M6 14a5 5 0 1 1 2-9 5 5 0 0 1 8 0 5 5 0 1 1 2 9v7H6zM6 17h12"/>' : '<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>') + '</svg></div>',
+          iconSize: [42, 42], iconAnchor: [21, 21],
+        });
         const price = Number(item.regularPrice ?? item.price);
         const priceLabel = Number.isFinite(price) ? price.toLocaleString() : 'On request';
         
@@ -250,6 +249,7 @@ const MapView = ({
             })
             .addTo(map)
             .on('click', () => {
+              if (shuttleStyle) return;
               setSelectedItem({ ...item, latitude: lat, longitude: lng });
             });
 
@@ -382,13 +382,13 @@ const MapView = ({
       `}</style>
 
       {/* HUD: Search Summary Overlay */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] pointer-events-none">
+      {!shuttleStyle && <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] pointer-events-none">
          <div className="bg-white/95 backdrop-blur-md px-4 py-2 rounded-full shadow-md border border-gray-200 flex items-center gap-2 transition-all dark:bg-gray-900/95 dark:border-gray-700">
             <span className="text-xs font-bold text-gray-900">
               {items.length} {items.length === 1 ? 'place' : 'places'} found
             </span>
          </div>
-      </div>
+      </div>}
 
       {/* Professional Leaflet Map Container */}
       <div ref={mapContainerRef} className="w-full h-full" />
@@ -437,19 +437,27 @@ const MapView = ({
       </AnimatePresence>
 
       {/* Floating HUD Controls */}
-      <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-2xl border border-gray-200/90 bg-white/95 shadow-xl backdrop-blur-md z-[500] dark:border-gray-700/90 dark:bg-gray-900/95">
+      {!shuttleStyle && <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-2xl border border-gray-200/90 bg-white/95 shadow-xl backdrop-blur-md z-[500] dark:border-gray-700/90 dark:bg-gray-900/95">
          <button type="button" aria-label={isFullscreen ? 'Exit full screen map' : 'View full screen map'} onClick={toggleFullscreen} className="flex h-10 w-10 items-center justify-center text-gray-700 hover:bg-gray-100 hover:text-gray-900 active:scale-95 transition-all dark:text-gray-200 dark:hover:bg-gray-800">
            {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
          </button>
          <button type="button" aria-label="Center map on my location" title="My GPS location" onClick={handleLocateMe} className="flex h-10 w-10 items-center justify-center border-t border-gray-100 text-gray-700 hover:bg-gray-100 hover:text-gray-900 active:scale-95 transition-all dark:border-gray-800 dark:text-gray-200 dark:hover:bg-gray-800">
            <Navigation className="w-5 h-5" />
          </button>
-      </div>
+      </div>}
+      {shuttleStyle && <div className="absolute top-3 right-3 z-[1000] flex flex-col items-end gap-2">
+        <button type="button" aria-label={utilityExpanded ? 'Minimize map controls' : 'Expand map controls'} aria-expanded={utilityExpanded} onClick={() => setUtilityExpanded(v => !v)} className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-200/90 bg-white/95 text-gray-700 shadow-lg backdrop-blur-md dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">{utilityExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</button>
+        {utilityExpanded && <div className="flex flex-col overflow-hidden rounded-2xl border border-gray-200/90 bg-white/95 text-gray-700 shadow-xl backdrop-blur-md divide-y divide-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:divide-gray-800">
+          {[
+            ['My GPS location', Locate, handleLocateMe],
+            ['Zoom in', ZoomIn, () => leafletMapRef.current?.zoomIn()],
+            ['Zoom out', ZoomOut, () => leafletMapRef.current?.zoomOut()],
+            [isFullscreen ? 'Exit fullscreen' : 'Expand fullscreen', isFullscreen ? Minimize2 : Maximize2, toggleFullscreen],
+          ].map(([label, Icon, action]) => <button key={label} type="button" title={label} aria-label={label} onClick={action} className="p-2.5 transition hover:bg-gray-100 dark:hover:bg-gray-800"><Icon className="h-4 w-4" /></button>)}
+        </div>}
+      </div>}
 
-      <div aria-label="Map display controls" className="absolute bottom-5 left-3 z-[500] flex flex-col overflow-hidden rounded-2xl border border-gray-200/90 bg-white/95 shadow-xl backdrop-blur-md dark:border-gray-700/90 dark:bg-gray-900/95">
-        <button type="button" aria-label="Road map" aria-pressed={mapStyle === 'googleRoad'} onClick={() => switchMapStyle('googleRoad')} title="Road map" className={`flex h-10 w-10 items-center justify-center transition-all ${mapStyle === 'googleRoad' ? 'bg-teal-600 text-white' : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}><MapIcon className="h-4 w-4" /></button>
-        <button type="button" aria-label="Satellite map" aria-pressed={mapStyle === 'googleSatellite'} onClick={() => switchMapStyle('googleSatellite')} title="Satellite map" className={`flex h-10 w-10 items-center justify-center border-t border-gray-100 transition-all dark:border-gray-800 ${mapStyle === 'googleSatellite' ? 'bg-teal-600 text-white' : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}><Satellite className="h-4 w-4" /></button>
-      </div>
+      <MapLayerControls mapStyle={mapStyle} onChange={switchMapStyle} />
     </div>
   );
 };

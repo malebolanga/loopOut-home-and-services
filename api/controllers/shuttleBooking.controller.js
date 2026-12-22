@@ -800,9 +800,12 @@ export const verifyShuttleTicket = async (req, res, next) => {
   try {
     const bookingId = String(req.body?.bookingId || '').trim();
     const ticketCode = String(req.body?.ticketCode || '').trim().toUpperCase();
+    const shuttleId = String(req.body?.shuttleId || '').trim();
+    if (shuttleId && !/^[a-f\d]{24}$/i.test(shuttleId)) return next(errorHandler(400, 'Invalid shuttle selection.'));
     const hasValidBookingId = /^[a-f\d]{24}$/i.test(bookingId);
     if (!hasValidBookingId && !/^SHTL-[A-Z0-9]{6,12}$/.test(ticketCode)) return next(errorHandler(400, 'Scan a LoopOut shuttle QR or enter its ticket code.'));
     const query = { driverRef: req.user.id };
+    if (shuttleId) query.shuttleRef = shuttleId;
     if (hasValidBookingId) query._id = bookingId;
     if (ticketCode) query.ticketCode = ticketCode;
     const booking = await ShuttleBooking.findOne(query).populate('shuttleRef');

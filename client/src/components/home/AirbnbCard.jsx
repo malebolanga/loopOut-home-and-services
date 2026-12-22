@@ -10,7 +10,7 @@ import { useWishlist } from '../../hooks/useWishlist';
 import useLocationCoords from '../../hooks/useGeolocation';
 import { calculateDistance } from '../../utils/locationUtils';
 
-export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = false, reducedSize = false, showOwner = true, showCategory = true, showAccountOwner = true, singleLineTitle = false }) => {
+export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = false, reducedSize = false, showOwner = true, showCategory = true, showAccountOwner = true, singleLineTitle = false, searchDetails = false }) => {
   const isGuestFavorite = item.rating >= 4.8;
   const wishlistType = type === 'property' ? 'listing' : type;
   const { isFavorite, toggleFavorite } = useWishlist(item, wishlistType);
@@ -159,7 +159,9 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
   };
 
   const formatPrice = () => {
-    const price = item.price || item.regularPrice;
+    const price = item.price ?? item.regularPrice;
+    if (searchDetails && (price === null || price === undefined || price === '')) return 'Price on request';
+    if (searchDetails && !Number.isFinite(Number(price))) return String(price);
     return `R ${price?.toLocaleString()}`;
   };
 
@@ -275,9 +277,9 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
               </p>
             )}
 
-            {(item.address || item.location) && (
+            {(item.address || item.location || searchDetails) && (
               <p className={`mt-0.5 truncate leading-tight text-gray-600 dark:text-gray-300 ${reducedSize ? 'text-xs' : 'text-xs'}`}>
-                {String(item.address || item.location).split(',')[0]}
+                {String(item.address || item.location || item.city || 'Location not provided').split(',')[0]}
               </p>
             )}
             {(showCategory || (!hideDistance && distanceLabel) || responseTime) && (
@@ -308,11 +310,11 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
                 <>
                   <StarIconSolid className="w-3 h-3 text-amber-400 shrink-0" />
                   <span className={`font-semibold text-gray-900 dark:text-white ${reducedSize ? 'text-[10px]' : 'text-[11px]'}`}>
-                    {item.rating.toFixed(1)}
+                    {Number(item.rating).toFixed(1)}
                   </span>
                 </>
               ) : (
-                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">New</span>
+                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">{searchDetails ? 'No rating' : 'New'}</span>
               )}
             </div>
             {showOwner && owner && owner.avatar && (
@@ -333,7 +335,7 @@ export const AirbnbCard = ({ item, onClick, type = 'property', hideDistance = fa
 
         <div className={`flex items-baseline gap-1 ${reducedSize ? 'mt-0.5' : 'mt-1'}`}>
           <span className={`font-semibold text-gray-900 dark:text-white ${reducedSize ? 'text-xs' : 'text-[13px]'}`}>{formatPrice()}</span>
-          <span className={`text-gray-600 dark:text-gray-300 font-normal ${reducedSize ? 'text-[11px]' : 'text-xs'}`}>{getPriceSuffix()}</span>
+          {!(searchDetails && (item.price ?? item.regularPrice) == null) && <span className={`text-gray-600 dark:text-gray-300 font-normal ${reducedSize ? 'text-[11px]' : 'text-xs'}`}>{getPriceSuffix()}</span>}
         </div>
       </div>
     </div>

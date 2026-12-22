@@ -22,6 +22,18 @@ const onDemandJobSchema = new mongoose.Schema({
   quoteStatus: { type: String, enum: ['not_submitted', 'pending', 'approved', 'rejected'], default: 'not_submitted' },
   quoteSubmittedAt: { type: Date },
   quoteReviewedAt: { type: Date },
+  milestones: {
+    acceptedAt: Date, enrouteAt: Date, arrivedAt: Date, completedAt: Date, cancelledAt: Date,
+  },
+  cancellationReason: { type: String, trim: true, maxlength: 240, default: '' },
+  checkIns: [{
+    prompt: { type: String, enum: ['still_on', 'how_far'], required: true },
+    requestedAt: { type: Date, default: Date.now },
+    response: { type: String, enum: ['', 'still_on', 'on_the_way', 'running_late'], default: '' },
+    etaMinutes: { type: Number, min: 1, max: 1440 },
+    note: { type: String, trim: true, maxlength: 240, default: '' },
+    respondedAt: Date,
+  }],
   status: { type: String, enum: ['searching', 'accepted', 'enroute', 'ongoing', 'completed', 'cancelled', 'unmatched'], default: 'searching', index: true },
 }, { timestamps: true });
 

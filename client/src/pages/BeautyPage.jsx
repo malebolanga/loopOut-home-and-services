@@ -1,7 +1,7 @@
 /* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
 import { showToast } from '../utils/toast';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { pushPhoneNotification } from '../components/PhoneNotificationManager';
 import ServiceDetailsModal from '../components/ServiceDetailsModal';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -88,7 +88,7 @@ import 'swiper/css/free-mode';
 // Swiper styles already imported above
 
 import ImageWithFallback from '../components/ImageWithFallback';
-import GoogleMapComponent from '../components/GoogleMapComponent';
+import MapView from '../components/MapView';
 import HelperComments from '../components/HelperComments';
 import CommentsSidePanelHelper from '../components/CommentsSidePanelHelper';
 import HelperBookingSheet from '../components/HelperBookingSheet';
@@ -107,6 +107,13 @@ export default function BeautyPage() {
   const [selectedModalService, setSelectedModalService] = useState(null);
   const { currentUser } = useSelector((state) => state.user);
   const [helper, setHelper] = useState(null);
+  const beautyMapItems = useMemo(() => helper ? [helper] : [], [helper]);
+  const beautyMapCenter = useMemo(() => {
+    const lat = helper?.latitude, lng = helper?.longitude;
+    return lat !== null && lat !== undefined && lat !== '' && lng !== null && lng !== undefined && lng !== ''
+      && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))
+      ? { lat: Number(lat), lng: Number(lng) } : undefined;
+  }, [helper?.latitude, helper?.longitude]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [thumbsSwiper, setThumbsSwiper] = useState(null);
@@ -1470,8 +1477,13 @@ export default function BeautyPage() {
   const handleBookingSubmit =async (e) => {
     e.preventDefault();
 
-    if (!helper?.contact) {
-      showToast(`${getProfessionalTitle(helper?.type)} contact information is missing. Please try another contact method.`);
+    if (isUploading) return;
+    if (!currentUser) {
+      navigate('/sign-in', { state: { from: `/beauty/${helper?._id}` } });
+      return;
+    }
+    if (!bookingData.date || !bookingData.time || !bookingData.durationHours) {
+      showToast('Choose a date, start time and duration.');
       return;
     }
 
@@ -1480,7 +1492,7 @@ export default function BeautyPage() {
       return;
     }
 
-    if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time)) {
+    if (isTimeSlotBooked(bookingData.date, bookingData.time, getSelectedDurationHours() * 60)) {
       showToast("This time slot is already booked and not available. Please choose another time.");
       return;
     }
@@ -1666,9 +1678,9 @@ export default function BeautyPage() {
       userId: currentUser?._id || "guest",
       helperId: helper._id,
       startDate: (bookingData.date || "2000-01-01") + "T" + (bookingData.time || "00:00"),
-      endDate: (bookingData.date || "2000-01-01") + "T" + (bookingData.time || "00:00"),
-      totalPrice: totalPrice,
-      selectedServices: (bookingData.selectedServices || []).map((id) => serviceOptions.find((option) => String(option.id) === String(id))?.name).filter((name) => name && helper?.serviceList?.some((service) => service.name === name)),
+      endDate: new Date(new Date(`${bookingData.date}T${bookingData.time}`).getTime() + getSelectedDurationHours() * 3600000).toISOString(),
+      serviceDuration: getSelectedDurationLabel(),
+      selectedServices: (bookingData.selectedServices || []).filter((id) => helper?.serviceList?.some((service) => service.name === id)),
       phone: bookingData.phone,
       message,
       subtype: bookingSubtype,
@@ -1680,7 +1692,9 @@ export default function BeautyPage() {
     };
 
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser?.token || currentUser?.access_token;
-    fetch('/api/bookings', {
+    setIsUploading(true);
+    try {
+      const res = await fetch('/api/bookings', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1688,27 +1702,23 @@ export default function BeautyPage() {
       },
       credentials: 'include',
       body: JSON.stringify(bookingToSave)
-    }).then(async (res) => {
-      if (res.ok) {
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not send the booking request.');
         pushPhoneNotification({
           title: '🎉 Booking Sent Successfully!',
           message: `Your booking for ${helper?.name || 'Beauty Service'} has been placed. Check notifications for updates!`,
           type: 'success',
-          link: '/notifications'
+          link: '/upcoming-bookings'
         });
-      } else {
-        const err = await res.json().catch(() => ({}));
-        console.error('Booking save failed:', err?.error || res.status);
-      }
-    }).catch(err => console.error('Failed to save booking:', err));
-
-    window.open(whatsappUrl, '_blank');
-
-    // Close the booking form overlay after sending
-    closeBookingFormOverlay();
-
-    // Reset attachments after sending
-    setAttachments([]);
+      closeBookingFormOverlay();
+      setAttachments([]);
+      navigate('/upcoming-bookings');
+    } catch (error) {
+      showToast(error.message || 'Could not send the booking request. Please try again.');
+    } finally {
+      setIsUploading(false);
+    }
   };
   // ==================== END ENHANCED BOOKING SUBMIT FUNCTION ====================
 
@@ -2223,10 +2233,8 @@ export default function BeautyPage() {
               <h2 className="text-lg lg:text-xl font-semibold text-gray-900 mb-4">Where you'll be</h2>
               <p className="text-gray-700 mb-4 text-sm lg:text-base">{helper.address}</p>
               <div className="relative h-[300px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
-                <GoogleMapComponent
-                  address={helper.address || 'Johannesburg, South Africa'}
-                  title={`${helper.name}'s Location`}
-                />
+                {helper.address || beautyMapCenter ? <MapView items={beautyMapItems} searchType="helpers" location="South Africa" center={beautyMapCenter} shuttleStyle markerKind="beauty" />
+                  : <p className="p-4 text-sm text-slate-600">The provider has not shared a location yet.</p>}
               </div>
             </div>
 

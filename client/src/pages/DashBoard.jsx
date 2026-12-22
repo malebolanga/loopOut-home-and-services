@@ -38,6 +38,39 @@ import PropTypes from 'prop-types';
 import ImageWithFallback from '../components/ImageWithFallback';
 import BookingLiveLocation from '../components/BookingLiveLocation';
 import { getPropertyRatePeriod, isDirectPayAccommodation } from '../utils/listingDisplay';
+import { authenticatedFetch } from '../utils/authenticatedFetch';
+
+const getBookingTimeline = (booking) => {
+  if (['cancelled', 'declined'].includes(booking.status)) return null;
+  const stay = booking.type === 'listing';
+  const steps = stay
+    ? ['Requested', 'Confirmed', 'Completed']
+    : ['Requested', 'Accepted', 'On the way', 'In progress', 'Completed'];
+  const position = {
+    pending: 0, confirmed: 1, approved: 1, assigned: 1,
+    enroute: stay ? 1 : 2, ongoing: stay ? 1 : 3,
+    work_completed: steps.length - 2, completed: steps.length - 1,
+  }[booking.status];
+  return position == null ? null : { steps, position };
+};
+
+const isUpcomingBooking = (booking) => {
+  if (!['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(booking.status)) return false;
+  if (['enroute', 'ongoing'].includes(booking.status)) return true;
+  const end = new Date(booking.endDate || booking.date || booking.startDate).getTime();
+  return Number.isFinite(end) && end >= Date.now();
+};
+
+function BookingTimeline({ booking }) {
+  const timeline = getBookingTimeline(booking);
+  if (!timeline) return null;
+  return <div aria-label="Booking progress" className="flex gap-1">
+    {timeline.steps.map((step, index) => <div key={step} className="min-w-0 flex-1">
+      <div className={'h-1 rounded-full ' + (index <= timeline.position ? 'bg-rose-500' : 'bg-gray-200 dark:bg-gray-700')} />
+      <p className={'mt-1 text-[10px] leading-3 ' + (index === timeline.position ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400')}>{booking.status === 'work_completed' && index === timeline.position ? 'Completion submitted' : step}</p>
+    </div>)}
+  </div>;
+}
 
 const statusConfig = {
   pending: { color: 'bg-yellow-100 text-yellow-800 border-yellow-200', label: 'Pending Approval' },
@@ -47,6 +80,7 @@ const statusConfig = {
   enroute: { color: 'bg-indigo-100 text-indigo-800 border-indigo-200', label: 'En-route' },
   ongoing: { color: 'bg-rose-100 text-rose-800 border-rose-200', label: 'Ongoing Service' },
   completed: { color: 'bg-blue-100 text-blue-800 border-blue-200', label: 'Completed' },
+  work_completed: { color: 'bg-blue-100 text-blue-800 border-blue-200', label: 'Completion submitted' },
   cancelled: { color: 'bg-red-100 text-red-800 border-red-200', label: 'Cancelled' },
   declined: { color: 'bg-red-100 text-red-800 border-red-200', label: 'Declined' }
 };
@@ -83,10 +117,12 @@ const cleanMessage = (msg) => {
 
 // Global style for hiding scrollbars while allowing scroll (for whole dashboard)
 const hideScrollbarStyle = `
+  html:has(.dashboard-container)::-webkit-scrollbar,
   .dashboard-container::-webkit-scrollbar,
   .dashboard-container *::-webkit-scrollbar {
     display: none !important;
   }
+  html:has(.dashboard-container),
   .dashboard-container,
   .dashboard-container * {
     scrollbar-width: none !important;
@@ -154,7 +190,9 @@ export default function DashBoard() {
   const [scheduleView, setScheduleView] = useState('list'); // 'list', 'calendar', or 'sliding'
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
-  const [showDashboardControls, setShowDashboardControls] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 640);
+  const [showDashboardControls, setShowDashboardControls] = useState(true);
+  const [actionError, setActionError] = useState('');
+  const [busyAction, setBusyAction] = useState('');
 
   const formatDateTime = (dateStr) => {
     if (!dateStr) return { date: 'N/A', time: 'N/A' };
@@ -220,7 +258,7 @@ export default function DashBoard() {
   useEffect(() => {
     let active = true;
     const fetchBookings = async (showLoading = true) => {
-      if (!currentUser?._id) return;
+      if (!currentUser?._id) { if (active) setLoading(false); return; }
       try {
         if (showLoading) setLoading(true);
         const endpoint = dashboardMode === 'hosting' 
@@ -250,9 +288,9 @@ export default function DashBoard() {
             const reqPhone = b.phone || requesterObj?.phone || b.clientPhone || 'N/A';
             const reqAvatar = requesterObj?.avatar || null;
 
-            const hostName = typeof hostObj === 'object' ? (hostObj.username || hostObj.name) : 'Host Provider';
-            const hostAvatar = typeof hostObj === 'object' ? hostObj.avatar : null;
-            const hostPhone = typeof hostObj === 'object' ? hostObj.phone : null;
+            const hostName = hostObj && typeof hostObj === 'object' ? (hostObj.username || hostObj.name) : 'Host Provider';
+            const hostAvatar = hostObj && typeof hostObj === 'object' ? hostObj.avatar : null;
+            const hostPhone = hostObj && typeof hostObj === 'object' ? hostObj.phone : null;
 
             return {
               ...b,
@@ -270,6 +308,8 @@ export default function DashBoard() {
               ownerName: hostName,
               ownerAvatar: hostAvatar,
               ownerPhone: hostPhone,
+              requesterId: typeof requesterObj === 'object' ? requesterObj?._id : requesterObj,
+              ownerId: typeof hostObj === 'object' ? hostObj?._id : hostObj,
               type: b.listing ? 'listing' : (b.helper ? 'helper' : (b.event ? 'event' : 'service')),
               listingDetails: b.listing,
               helperDetails: b.helper,
@@ -277,6 +317,7 @@ export default function DashBoard() {
               eventDetails: b.event,
               location: itemObj?.address || b.location || b.requestLocation || 'Private Location',
               totalAmount: b.totalPrice || b.totalAmount || 0,
+              hasTotalAmount: b.totalPrice != null || b.totalAmount != null,
               subtype: b.subtype || '',
               selectedPerformer: b.selectedPerformer,
               performerExperience: b.performerExperience,
@@ -306,6 +347,8 @@ export default function DashBoard() {
   const handleStatusUpdate = async (bookingId, newStatus) => {
     const cancellationReason = newStatus === 'cancelled' ? requestCancellationReason() : undefined;
     if (newStatus === 'cancelled' && !cancellationReason) return;
+    setActionError('');
+    setBusyAction(bookingId);
     try {
       const res = await fetch(`/api/bookings/update/${bookingId}`, {
         method: 'POST',
@@ -318,10 +361,25 @@ export default function DashBoard() {
       });
       if (res.ok) {
         setBookings(prev => prev.map(b => b._id === bookingId ? { ...b, status: newStatus } : b));
-      }
+      } else setActionError('Could not update the booking. Please try again.');
     } catch (error) {
       console.error('Failed to update status:', error);
-    }
+      setActionError('Could not update the booking. Please try again.');
+    } finally { setBusyAction(''); }
+  };
+
+  const openConversation = async (userId, bookingId) => {
+    if (!userId) { setActionError('Contact details are unavailable for this booking.'); return; }
+    setActionError('');
+    setBusyAction(bookingId);
+    try {
+      const res = await authenticatedFetch('/api/messages/conversation/' + userId);
+      const data = await res.json();
+      if (!res.ok || !data._id) throw new Error('Conversation unavailable');
+      navigate('/messages/' + data._id);
+    } catch {
+      setActionError('Could not open the conversation. Please try again.');
+    } finally { setBusyAction(''); }
   };
 
   const getServiceType = (booking) => {
@@ -402,12 +460,14 @@ export default function DashBoard() {
     const term = searchTerm.toLowerCase();
     const matchesSearch = !term ||
       booking.requesterName?.toLowerCase().includes(term) ||
+      booking.ownerName?.toLowerCase().includes(term) ||
       booking.requesterPhone?.includes(searchTerm) ||
       booking.itemName?.toLowerCase().includes(term);
     
     const matchesFilter = filter === 'all' ||
       booking.status === filter ||
-      (filter === 'upcoming' && ['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(booking.status)) ||
+      (filter === 'upcoming' && isUpcomingBooking(booking)) ||
+      (filter === 'completed' && booking.status === 'work_completed') ||
       (filter === 'declined' && ['cancelled', 'declined'].includes(booking.status));
     
     const matchesView = 
@@ -416,6 +476,9 @@ export default function DashBoard() {
       (viewType === 'services' && booking.type !== 'listing');
       
     return matchesSearch && matchesFilter && matchesView;
+  }).sort((a, b) => {
+    if (dashboardMode === 'hosting' && (a.status === 'pending') !== (b.status === 'pending')) return a.status === 'pending' ? -1 : 1;
+    return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
   });
 
   const getStayRoomAvailability = (booking) => {
@@ -438,7 +501,7 @@ export default function DashBoard() {
     <div className="app-safe-top min-h-screen app-safe-content-bottom pb-36 md:pb-8 bg-[#f7f7f7] dark:bg-gray-950 dashboard-container">
       <style>{hideScrollbarStyle}</style>
       <div className="max-w-6xl mx-auto px-4 pb-5 pt-0 sm:px-6 sm:py-8 lg:px-8">
-        <header className="mb-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm shadow-slate-900/[0.03] dark:border-gray-800 dark:bg-gray-900 sm:mb-7 sm:p-7">
+        <header className="mb-3 rounded-2xl bg-white p-3 dark:bg-gray-900 sm:mb-5 sm:p-5">
           <div className="flex flex-row items-center justify-between gap-2 sm:items-end sm:gap-5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <button onClick={() => navigate(-1)} aria-label="Go back" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-gray-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
@@ -463,8 +526,8 @@ export default function DashBoard() {
             </div>
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
               <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 sm:p-1 dark:border-gray-800 dark:bg-gray-950">
-                <button onClick={() => setDashboardMode('hosting')} className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold transition sm:px-4 sm:py-2 sm:text-xs ${dashboardMode === 'hosting' ? 'bg-white text-slate-900 shadow-sm dark:bg-gray-800 dark:text-white' : 'text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white'}`}>Hosting</button>
-                <button onClick={() => setDashboardMode('requests')} className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold transition sm:px-4 sm:py-2 sm:text-xs ${dashboardMode === 'requests' ? 'bg-white text-slate-900 shadow-sm dark:bg-gray-800 dark:text-white' : 'text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white'}`}>My trips</button>
+                <button onClick={() => { setDashboardMode('hosting'); setFilter('all'); setViewType('all'); setSearchTerm(''); }} className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold transition sm:px-4 sm:py-2 sm:text-xs ${dashboardMode === 'hosting' ? 'bg-white text-slate-900 shadow-sm dark:bg-gray-800 dark:text-white' : 'text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white'}`}>Hosting</button>
+                <button onClick={() => { setDashboardMode('requests'); setFilter('all'); setViewType('all'); setSearchTerm(''); }} className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold transition sm:px-4 sm:py-2 sm:text-xs ${dashboardMode === 'requests' ? 'bg-white text-slate-900 shadow-sm dark:bg-gray-800 dark:text-white' : 'text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white'}`}>My trips</button>
               </div>
               <ImageWithFallback src={currentUser?.avatar} alt={currentUser?.username || 'Your profile'} type="avatar" className="h-7 w-7 rounded-full border border-gray-200 dark:border-gray-700 sm:h-10 sm:w-10" />
             </div>
@@ -474,21 +537,21 @@ export default function DashBoard() {
             <span className="flex items-center gap-2 text-slate-400"><span>{showDashboardControls ? 'Hide' : 'Show'}</span><span aria-hidden="true" className={`text-base leading-none transition-transform ${showDashboardControls ? 'rotate-180' : ''}`}>⌄</span></span>
           </button>
         </header>
-        <section aria-label="Booking summary" className="mb-5 mt-24 grid grid-cols-2 gap-3 sm:mb-7 sm:mt-24 sm:grid-cols-4 sm:gap-4">
+        <section aria-label="Booking summary" className="mb-4 mt-4 grid grid-cols-2 gap-2 sm:mb-6 sm:grid-cols-4 sm:gap-3">
           {[
-            { label: 'Needs response', shortLabel: 'Pending', value: stats.pending, detail: 'Requests to review' },
-            { label: 'Upcoming', shortLabel: 'Upcoming', value: bookings.filter(b => ['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(b.status)).length, detail: 'Confirmed or active' },
-            { label: 'Finished', shortLabel: 'Finished', value: bookings.filter(b => b.status === 'completed').length, detail: 'Completed bookings' },
+            { label: dashboardMode === 'hosting' ? 'Needs response' : 'Awaiting host', shortLabel: 'Pending', value: stats.pending, detail: dashboardMode === 'hosting' ? 'Requests to review' : 'Waiting for a reply' },
+            { label: 'Upcoming', shortLabel: 'Upcoming', value: bookings.filter(isUpcomingBooking).length, detail: 'Confirmed or active' },
+            { label: 'Finished', shortLabel: 'Finished', value: bookings.filter(b => ['completed', 'work_completed'].includes(b.status)).length, detail: 'Completed bookings' },
             { label: 'Total bookings', shortLabel: 'Total', value: bookings.length, detail: 'All time' }
           ].map((stat, index) => (
-            <div key={stat.label} className={`min-w-0 rounded-2xl border bg-white p-4 shadow-sm shadow-slate-900/[0.03] transition hover:-translate-y-0.5 hover:shadow-md dark:bg-gray-950/60 sm:p-5 ${index === 0 && stats.pending ? 'border-rose-200 dark:border-rose-900/60' : 'border-slate-200 dark:border-gray-800'}`}>
+            <button type="button" key={stat.label} onClick={() => { setFilter(['pending', 'upcoming', 'completed', 'all'][index]); setViewType('all'); setSearchTerm(''); }} className={`min-w-0 rounded-xl bg-white p-3 text-left dark:bg-gray-900 sm:p-4 ${filter === ['pending', 'upcoming', 'completed', 'all'][index] ? 'ring-1 ring-rose-400' : ''}`}>
               <div className="flex min-h-8 items-start justify-between gap-2">
                 <p className="text-[11px] font-semibold leading-4 text-slate-600 dark:text-gray-300 sm:text-xs">{stat.label}</p>
                 <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs font-bold ${index === 0 ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300' : index === 1 ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300' : index === 2 ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-gray-300'}`}>{['!', '↗', '✓', '∑'][index]}</span>
               </div>
               <p className="mt-3 text-2xl font-semibold leading-none tracking-tight text-slate-900 dark:text-white sm:text-3xl">{stat.value}</p>
               <p className="mt-2 text-[10px] leading-4 text-slate-500 dark:text-gray-400 sm:text-[11px]">{stat.detail}</p>
-            </div>
+            </button>
           ))}
           </section>
 
@@ -530,9 +593,10 @@ export default function DashBoard() {
           </section>
         </div>
 
+        {actionError && <div role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{actionError} <button onClick={() => setActionError('')} className="ml-2 font-semibold underline">Dismiss</button></div>}
         {scheduleView === 'calendar' && (
           <div className="mb-6 overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-            <BookingCalendar bookings={bookings} />
+            <BookingCalendar bookings={filteredBookings} />
           </div>
         )}
         {/* Bookings List */}
@@ -551,12 +615,14 @@ export default function DashBoard() {
                   : 'New guest and service requests will appear here.'
                 }
               </p>
+              <button type="button" onClick={() => { setFilter('all'); setViewType('all'); setSearchTerm(''); if (!bookings.length) navigate('/search'); }} className="mt-4 rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white dark:bg-white dark:text-gray-900">{bookings.length ? 'Clear filters' : 'Explore listings'}</button>
             </div>
           ) :            filteredBookings.map((booking, idx) => {
               const isHostView = dashboardMode === 'hosting';
               const contactName = isHostView ? booking.requesterName : booking.ownerName;
               const contactAvatar = isHostView ? booking.requesterAvatar : booking.ownerAvatar;
-              const contactPhone = isHostView ? booking.requesterPhone : booking.ownerPhone;
+              const rawContactPhone = isHostView ? booking.requesterPhone : booking.ownerPhone;
+              const contactPhone = rawContactPhone && rawContactPhone !== 'N/A' ? rawContactPhone : '';
               const contactRole = isHostView ? 'Client' : 'Provider';
               const itemImage = booking.listingDetails?.imageUrls?.[0] || booking.serviceDetails?.imageUrls?.[0] || booking.helperDetails?.imageUrls?.[0] || booking.eventDetails?.imageUrls?.[0];
               const statusDot =
@@ -573,13 +639,13 @@ export default function DashBoard() {
                 initial={{ opacity: 0, y: 24 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(idx * 0.025, 0.15), ease: [0.22, 1, 0.36, 1] }}
-                className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md dark:border-gray-800 dark:bg-gray-900"
+                className="overflow-hidden rounded-2xl bg-white dark:bg-gray-900"
               >
-                <div className="flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-start sm:gap-5 sm:p-5">
-                <div className="h-36 w-full flex-shrink-0 overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800 sm:h-24 sm:w-32">
+                <div className="flex min-w-0 flex-row items-start gap-3 p-3 sm:gap-5 sm:p-5">
+                <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800 sm:h-24 sm:w-32">
                   {itemImage ? <ImageWithFallback src={itemImage} alt={booking.itemName} type="property" className="h-full w-full object-cover" /> : <div className="grid h-full w-full place-items-center text-gray-400">{getServiceIcon(booking)}</div>}
                 </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-4">
+                <div className="flex min-w-0 flex-1 flex-col gap-3">
 
                   {/* ── Header: item + status ── */}
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -591,6 +657,10 @@ export default function DashBoard() {
                         <h4 className="truncate text-lg font-semibold leading-tight text-gray-900 dark:text-white">
                           {booking.itemName}
                         </h4>
+                        <p className="mt-1 text-sm font-semibold text-gray-700 dark:text-gray-300">
+                          {booking.isMonthlyRental ? 'R' + booking.monthlyRent.toLocaleString() + ' / month' : booking.hasTotalAmount ? 'R' + Number(booking.totalAmount).toLocaleString() : 'Price not provided'}
+                          {booking.isDirectPayAccommodation && <span className="ml-1 text-xs font-normal">estimated</span>}
+                        </p>
                       </div>
                     </div>
                     <span className={`flex-shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold ${statusConfig[booking.status]?.color || 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-white border-gray-100 dark:border-gray-800'}`}>
@@ -603,6 +673,8 @@ export default function DashBoard() {
                     </span>
                   </div>
 
+                  <BookingTimeline booking={booking} />
+                  {booking.isDirectPayAccommodation && <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Payment arranged directly with host</p>}
                   {/* ── Primary contact: whoever the viewer needs to reach ── */}
                   <div className="flex items-center gap-3">
                     <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-full border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800">
@@ -631,6 +703,9 @@ export default function DashBoard() {
                     )}
                   </div>
 
+                  <details className="rounded-xl bg-gray-50/70 p-3 dark:bg-gray-800/40">
+                    <summary className="cursor-pointer text-sm font-semibold text-gray-700 dark:text-gray-200">View booking details</summary>
+                    <div className="mt-3 space-y-3">
                   {isHostView && booking.type === 'listing' && (() => {
                     const availability = getStayRoomAvailability(booking);
                     return (
@@ -706,11 +781,14 @@ export default function DashBoard() {
                     <ClientRequestNote message={booking.specialRequirements} />
                   )}
 
+                    </div>
+                  </details>
                   {/* ── Actions Bar ── */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-100 dark:border-gray-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                     
                     {/* Contact buttons — always reach the OTHER party, not yourself */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" disabled={busyAction === booking._id} onClick={() => openConversation(isHostView ? booking.requesterId : booking.ownerId, booking._id)} className="rounded-xl bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-800 disabled:opacity-50 dark:bg-gray-800 dark:text-white">Message</button>
                       <button
                         onClick={() => contactPhone && window.open(`tel:${contactPhone.replace(/\s/g, '')}`, '_self')}
                         disabled={!contactPhone}
@@ -731,19 +809,19 @@ export default function DashBoard() {
                     </div>
 
                     {/* Host / User Action Buttons */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {dashboardMode === 'hosting' ? (
                         <>
                           {booking.status === 'pending' && (
                             <>
                               <button
-                                onClick={() => handleStatusUpdate(booking._id, 'confirmed')}
+                                disabled={busyAction === booking._id} onClick={() => handleStatusUpdate(booking._id, 'confirmed')}
                                 className="rounded-xl bg-gray-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
                               >
                                 Accept booking
                               </button>
                               <button
-                                onClick={() => handleStatusUpdate(booking._id, 'declined')}
+                                disabled={busyAction === booking._id} onClick={() => handleStatusUpdate(booking._id, 'declined')}
                                 className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all border border-rose-100"
                               >
                                 Decline
@@ -752,7 +830,7 @@ export default function DashBoard() {
                           )}
                           {(booking.status === 'confirmed' || booking.status === 'approved') && booking.type !== 'listing' && (
                             <button
-                              onClick={() => handleStatusUpdate(booking._id, 'assigned')}
+                              disabled={busyAction === booking._id} onClick={() => handleStatusUpdate(booking._id, 'assigned')}
                               className="px-4 py-2.5 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-blue-700 transition-all shadow-md"
                             >
                               Assign Pro
@@ -760,7 +838,7 @@ export default function DashBoard() {
                           )}
                           {booking.status === 'assigned' && (
                             <button
-                              onClick={() => handleStatusUpdate(booking._id, 'enroute')}
+                              disabled={busyAction === booking._id} onClick={() => handleStatusUpdate(booking._id, 'enroute')}
                               className="px-4 py-2.5 bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-indigo-700 transition-all shadow-md"
                             >
                               En-Route
@@ -768,7 +846,7 @@ export default function DashBoard() {
                           )}
                           {booking.status === 'enroute' && (
                             <button
-                              onClick={() => handleStatusUpdate(booking._id, 'ongoing')}
+                              disabled={busyAction === booking._id} onClick={() => handleStatusUpdate(booking._id, 'ongoing')}
                               className="px-4 py-2.5 bg-orange-500 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-orange-600 transition-all shadow-md"
                             >
                               Start Service
@@ -776,7 +854,7 @@ export default function DashBoard() {
                           )}
                           {(booking.status === 'confirmed' || booking.status === 'approved' || booking.status === 'ongoing') && (
                             <button
-                              onClick={() => handleStatusUpdate(booking._id, 'work_completed')}
+                              disabled={busyAction === booking._id} onClick={() => handleStatusUpdate(booking._id, 'work_completed')}
                               className="px-4 py-2.5 bg-gray-900 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-rose-500 transition-all shadow-md"
                             >
                               {booking.type === 'listing' ? 'Mark Check-out Complete' : 'Mark Work Complete'}
@@ -787,7 +865,7 @@ export default function DashBoard() {
                         <>
                           {['pending', 'confirmed', 'approved', 'assigned'].includes(booking.status) && (
                             <button
-                              onClick={() => handleStatusUpdate(booking._id, 'cancelled')}
+                              disabled={busyAction === booking._id} onClick={() => handleStatusUpdate(booking._id, 'cancelled')}
                               className="px-4 py-2.5 bg-white dark:bg-gray-900 border border-rose-200 text-rose-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-rose-50 transition-all"
                             >
                               Cancel Request
@@ -888,6 +966,8 @@ const BookingCalendar = ({ bookings }) => {
   const now = new Date();
   const [currentDate, setCurrentDate] = useState(new Date(now.getFullYear(), now.getMonth(), 1));
   const [calView, setCalView] = useState('month'); // 'month' or 'day'
+  const [selectedDay, setSelectedDay] = useState('');
+  const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
   
   const daysInMonth = (year, month) => new Date(year, month + 1, 0).getDate();
   const firstDayOfMonth = (year, month) => new Date(year, month, 1).getDay();
@@ -933,27 +1013,28 @@ const BookingCalendar = ({ bookings }) => {
       const dayBookings = getBookingsForDate(dateStr);
       
       days.push(
-        <div key={day} className="min-h-[80px] border-b border-r border-gray-100 dark:border-gray-800 p-2 relative hover:bg-rose-50/20 transition-colors">
+        <div key={day} className={'min-h-[64px] border-b border-r border-gray-100 p-1.5 dark:border-gray-800 sm:min-h-[80px] sm:p-2 ' + (dateStr === today ? 'bg-rose-50 dark:bg-rose-950/30' : '')}>
           <div className="flex justify-between items-start">
-            <span className={`text-sm font-black ${dayBookings.length > 0 ? 'text-gray-900 dark:text-white' : 'text-gray-300'}`}>
+            <button type="button" onClick={() => setSelectedDay(dateStr)} aria-label={'View ' + dateStr} aria-pressed={selectedDay === dateStr}
+              className={`grid h-7 w-7 place-items-center rounded-full text-sm font-semibold ${dateStr === today ? 'bg-rose-500 text-white' : selectedDay === dateStr ? 'bg-gray-900 text-white' : 'text-gray-700 dark:text-gray-200'}`}>
               {day}
-            </span>
+            </button>
             {dayBookings.length > 0 && (
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
             )}
           </div>
           <div className="mt-1 space-y-1">
             {dayBookings.slice(0, 1).map((b, i) => (
-              <div 
+              <button type="button"
                 key={i}
                 onClick={() => scrollToBooking(b._id)}
                 className="text-[8px] font-black uppercase tracking-tighter px-1 py-0.5 rounded bg-rose-50 text-rose-700 border-l border-rose-500 truncate cursor-pointer"
               >
-                {b.startFormatted?.time || 'Stay'} · {b.requesterName || b.itemName}
-              </div>
+                {b.startFormatted?.time || 'Stay'} · {b.itemName || b.requesterName}
+              </button>
             ))}
             {dayBookings.length > 1 && (
-              <button className="text-[7px] font-bold text-gray-400 hover:text-rose-500 uppercase">+{dayBookings.length - 1} more</button>
+              <button type="button" onClick={() => setSelectedDay(dateStr)} className="text-[10px] font-semibold text-rose-600">+{dayBookings.length - 1} more</button>
             )}
           </div>
         </div>
@@ -1016,14 +1097,16 @@ const BookingCalendar = ({ bookings }) => {
            </div>
         </div>
         <div className="flex gap-2">
+          <button type="button" onClick={() => { setCurrentDate(new Date(now.getFullYear(), now.getMonth(), 1)); setSelectedDay(today); setCalView('month'); }}
+            className="rounded-xl px-3 py-2 text-sm font-semibold hover:bg-white/10">Today</button>
           <button 
-            onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))}
+            aria-label="Previous month" onClick={() => { setSelectedDay(''); setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1)); }}
             className="p-2 hover:bg-white/10 rounded-xl transition-colors"
           >
             <ChevronLeftIcon className="w-5 h-5" />
           </button>
           <button 
-            onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1))}
+            aria-label="Next month" onClick={() => { setSelectedDay(''); setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1)); }}
             className="p-2 hover:bg-white/10 rounded-xl transition-colors"
           >
             <ChevronRightIcon className="w-5 h-5" />
@@ -1043,6 +1126,15 @@ const BookingCalendar = ({ bookings }) => {
           <div className="grid grid-cols-7 border-l border-gray-100 dark:border-gray-800">
             {renderMonthView()}
           </div>
+          {selectedDay && <div className="border-t border-gray-100 p-4 dark:border-gray-800">
+            <h4 className="mb-2 font-semibold text-gray-900 dark:text-white">{new Date(selectedDay + 'T12:00:00').toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long' })}</h4>
+            {getBookingsForDate(selectedDay).length ? <div className="space-y-2">
+              {getBookingsForDate(selectedDay).map((booking) => <button type="button" key={booking._id} onClick={() => scrollToBooking(booking._id)}
+                className="block w-full rounded-lg bg-gray-50 px-3 py-2 text-left text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200">
+                {booking.itemName} · {booking.startFormatted?.time || 'Stay'}
+              </button>)}
+            </div> : <p className="text-sm text-gray-500">No bookings on this day.</p>}
+          </div>}
         </>
       ) : renderDayView()}
     </div>

@@ -661,6 +661,7 @@ const ResultCard = ({ item, index, viewMode, onClick }) => {
         showOwner={type !== 'helper'}
         showAccountOwner={type !== 'helper'}
         singleLineTitle={type === 'helper'}
+        searchDetails
         onClick={(path) => {
           if (item.itemType === 'food' || item.route === '/food') {
             navigate('/food');
@@ -677,32 +678,42 @@ const ResultCard = ({ item, index, viewMode, onClick }) => {
   );
 };
 
-const EmptyState = ({ onClear }) => (
+const EmptyState = ({ onClear, onClearTerm, onClearLocation, onLocation, term, location, suggestions }) => (
   <motion.div
-    initial={{ opacity: 0, scale: 0.9 }}
-    animate={{ opacity: 1, scale: 1 }}
-    className=" rounded-[3rem] p-16 text-center border border-gray-50 shadow-2xl shadow-rose-100 max-w-2xl mx-auto"
+    initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+    className="mx-auto max-w-xl rounded-2xl border border-slate-200 p-6 text-center sm:p-10 dark:border-slate-700"
   >
-    <div className="w-24 h-24 bg-rose-50 rounded-[2rem] flex items-center justify-center mx-auto mb-8 shadow-inner">
-      <MagnifyingGlassIcon className="w-10 h-10 text-rose-500" />
+    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 dark:bg-rose-950">
+      <MagnifyingGlassIcon className="h-6 w-6 text-rose-600" />
     </div>
-    <h3 className="text-3xl font-black text-gray-900 dark:text-white mb-4 tracking-tight">No results in this loop</h3>
-    <p className="text-gray-500 dark:text-white font-medium mb-10 leading-relaxed">
-      We couldn't find exactly what you're looking for. <br />
-      Try broadening your search or resetting your filters.
-    </p>
-    <button
-      onClick={onClear}
-      className="px-10 py-5 bg-gray-900 text-white font-black uppercase tracking-[0.2em] rounded-2xl hover:bg-rose-600 transition-all shadow-xl shadow-gray-200 active:scale-95"
-    >
-      Reset all filters
-    </button>
+    <h3 className="mb-2 text-xl font-bold text-slate-900 dark:text-white">No results found</h3>
+    <p className="mb-5 text-sm text-slate-600 dark:text-slate-300">Try a different search, location or fewer filters.</p>
+    <div className="flex flex-wrap justify-center gap-2">
+      {term && <button onClick={onClearTerm} className="rounded-full border px-4 py-2 text-sm dark:border-slate-600 dark:text-white">Clear search text</button>}
+      {location && <button onClick={onClearLocation} className="rounded-full border px-4 py-2 text-sm dark:border-slate-600 dark:text-white">Search all locations</button>}
+      <button onClick={onClear} className="rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white dark:bg-white dark:text-slate-900">Reset all</button>
+    </div>
+    {suggestions.length > 0 && <div className="mt-5"><p className="mb-2 text-xs font-semibold text-slate-500">Try another city</p><div className="flex flex-wrap justify-center gap-2">{suggestions.map(city => <button key={city} onClick={() => onLocation(city)} className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{city}</button>)}</div></div>}
   </motion.div>
 );
 
 const SkeletonCard = () => (
   <AirbnbCardSkeleton />
 );
+
+const getMapResultPath = (item) => {
+  const id = item._id || item.id;
+  const type = item.itemType || item.type;
+  if (type === 'food' || type === 'lunch') return item.route || '/food';
+  if (type === 'helper' || type === 'helpers') {
+    if (['beauty', 'photography', 'barber', 'tattoo', 'chef'].includes(item.type)) return `/${item.type}/${id}`;
+    return item.type === 'tutor' ? `/privatetutor/${id}` : `/helper/${id}`;
+  }
+  if (type === 'event') return `/event/${id}`;
+  if (type === 'service') return item.type === 'carwash' ? `/carwash/${id}` : `/service/${id}`;
+  if (['selling', 'sell'].includes(type)) return `/sell-item/${id}`;
+  return `/listing/${id}`;
+};
 
 const SearchPage = () => {
   const { currentUser } = useSelector((state) => state.user);
@@ -713,6 +724,8 @@ const SearchPage = () => {
   const [searchSubType, setSearchSubType] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [showFilters, setShowFilters] = useState(false);
+  const [filterError, setFilterError] = useState('');
+  const filterSnapshot = useRef(null);
   const [viewMode, setViewMode] = useState('grid');
   const [loading, setLoading] = useState(false);
   const [loadingMoreResults, setLoadingMoreResults] = useState(false);
@@ -732,7 +745,6 @@ const SearchPage = () => {
   });
 
   const [selectedCategory, setSelectedCategory] = useState(null);
-  const [categorySearch, setCategorySearch] = useState('');
 
   // Map center state
   const [mapCenter, setMapCenter] = useState({ lat: -26.1076, lng: 28.0567 }); // Default Sandton
@@ -977,9 +989,10 @@ const SearchPage = () => {
     if ((filters.minPrice && (!Number.isFinite(minPrice) || minPrice < 0)) ||
         (filters.maxPrice && (!Number.isFinite(maxPrice) || maxPrice < 0)) ||
         (filters.minPrice && filters.maxPrice && minPrice > maxPrice)) {
-      setSearchError('Enter a valid price range where the minimum is not greater than the maximum.');
+      setFilterError('Enter a valid price range where the minimum is not greater than the maximum.');
       return false;
     }
+    setFilterError('');
     setSearchError('');
     const urlParams = buildSearchParams();
 
@@ -1006,6 +1019,31 @@ const SearchPage = () => {
     setFilters({ minPrice: '', maxPrice: '', minRating: '', location: '', bedroomsMin: '', bathroomsMin: '', pricePeriod: '' });
     navigate('/search');
   };
+
+  const openFilters = () => {
+    filterSnapshot.current = { filters, searchType, searchSubType, selectedCategory, searchTerm };
+    setFilterError('');
+    setShowFilters(true);
+  };
+  const closeFilters = useCallback(() => {
+    const saved = filterSnapshot.current;
+    if (saved) {
+      setFilters(saved.filters); setSearchType(saved.searchType); setSearchSubType(saved.searchSubType);
+      setSelectedCategory(saved.selectedCategory); setSearchTerm(saved.searchTerm);
+    }
+    filterSnapshot.current = null;
+    setFilterError(''); setShowFilters(false);
+  }, []);
+  const resetFilterDraft = () => {
+    setFilters({ minPrice: '', maxPrice: '', minRating: '', location: '', bedroomsMin: '', bathroomsMin: '', pricePeriod: '' });
+    setSearchType('all'); setSearchSubType(''); setSelectedCategory(null); setSearchTerm(''); setFilterError('');
+  };
+  useEffect(() => {
+    if (!showFilters) return undefined;
+    const handleKey = (event) => { if (event.key === 'Escape') closeFilters(); };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [showFilters, closeFilters]);
 
   const addToRecentlyViewed = (item, itemType, path) => {
     const id = item._id || item.id;
@@ -1048,8 +1086,9 @@ const SearchPage = () => {
     navigate(`/search?${params.toString()}`);
   };
 
+  const categoryFilterType = showFilters ? (filterSnapshot.current?.searchType || searchType) : searchType;
   const visibleFilterCategories = ALL_CATEGORIES.filter((category) =>
-    `${category.label} ${category.description}`.toLowerCase().includes(categorySearch.trim().toLowerCase())
+    categoryFilterType === 'all' || normalizeSearchType(category.type) === categoryFilterType
   );
 
   const activeFilterCount = [
@@ -1113,7 +1152,6 @@ const SearchPage = () => {
 
           {/* Search directly from the header; filters stay one tap away. */}
           <form onSubmit={(event) => { event.preventDefault(); handleSearch(); }} className="mx-auto flex w-full max-w-2xl items-center gap-1.5 rounded-full border border-gray-200 bg-white p-1.5 shadow-sm transition-shadow focus-within:shadow-md dark:border-gray-700 dark:bg-gray-900 sm:gap-2">
-            <SearchIconLucide className="ml-2.5 h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
             <input
               type="search"
               value={searchTerm}
@@ -1121,7 +1159,7 @@ const SearchPage = () => {
               placeholder={filters.location ? `Search in ${filters.location}…` : 'Search barbers, rooms, food, photographers…'}
               aria-label="Search LoopOut"
               autoComplete="off"
-              className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 dark:text-white"
+              className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 dark:text-white"
             />
             {searchTerm && (
               <button type="button" onClick={clearSearchTermOnly} aria-label="Clear search" className="rounded-full p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800">
@@ -1129,10 +1167,9 @@ const SearchPage = () => {
               </button>
             )}
             <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-3.5 text-xs font-bold text-white transition hover:bg-rose-700 active:scale-95 sm:px-4">
-              <SearchIconLucide className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Search</span>
+              <span>Search</span>
             </button>
-            <button type="button" onClick={() => setShowFilters(true)} aria-label="Open filters" className="relative mr-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+            <button type="button" onClick={openFilters} aria-label="Open filters" className="relative mr-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
               <AdjustmentsHorizontalIcon className="h-4 w-4" />
               {activeFilterCount > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white">
@@ -1171,14 +1208,14 @@ const SearchPage = () => {
               </button>
             );
           })}
-          <button type="button" onClick={() => setShowFilters(true)} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-gray-200 px-3.5 text-xs font-semibold text-gray-600 transition-colors hover:border-gray-400 dark:border-gray-700 dark:text-gray-300">
+          <button type="button" onClick={openFilters} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-gray-200 px-3.5 text-xs font-semibold text-gray-600 transition-colors hover:border-gray-400 dark:border-gray-700 dark:text-gray-300">
             <AdjustmentsHorizontalIcon className="h-4 w-4" />More categories
           </button>
         </div>
       </div>
 
       {/* Non-sticky Area & Active Filter Bar (keeps mobile viewport clear for results) */}
-      <div className="border-b border-gray-100 bg-slate-50/70 dark:border-gray-800 dark:bg-gray-950/60">
+      <div className="hidden border-b border-gray-100 bg-slate-50/70 sm:block dark:border-gray-800 dark:bg-gray-950/60">
         <div className="mx-auto flex max-w-[2520px] items-center gap-1.5 overflow-x-auto px-3 py-2 no-scrollbar sm:px-6">
           <button
             type="button"
@@ -1256,12 +1293,12 @@ const SearchPage = () => {
               : 'w-full'
           }`}
         >
-          <div className="px-2 md:px-10 pt-6 app-safe-content-bottom pb-36">
+          <div className="px-4 pt-5 app-safe-content-bottom pb-36 sm:px-6 md:px-10">
 
             {/* Results Summary */}
             <div className="mb-6 flex items-center justify-between">
               <p className="text-sm font-semibold text-gray-500 dark:text-white">
-                {loading ? 'Searching...' : `${listings.length} ${searchType !== 'all' ? searchType : 'results'} loaded${hasMoreResults ? '+' : ''}${filters.location ? ` near ${filters.location}` : ''}`}
+                {loading ? 'Searching...' : `${listings.length}${hasMoreResults ? '+' : ''} ${searchType !== 'all' ? searchType : 'results'}${filters.location ? ` near ${filters.location}` : ''}`}
               </p>
               {/* Mobile View Toggle */}
               <div className="flex items-center gap-1 lg:hidden">
@@ -1315,7 +1352,7 @@ const SearchPage = () => {
               </div>
             )}
             {loading ? (
-              <div className={`grid gap-x-[18px] gap-y-5 ${ viewMode === 'map' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'}`}>
+              <div className={`grid gap-x-5 gap-y-6 ${ viewMode === 'map' ? 'grid-cols-1' : 'grid-cols-1 min-[400px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'}`}>
                 {[1,2,3,4,5,6,7,8].map(i => <SkeletonCard key={i} />)}
               </div>
             ) : listings.length > 0 ? (
@@ -1323,7 +1360,7 @@ const SearchPage = () => {
                 variants={containerVariants}
                 initial="hidden"
                 animate="visible"
-                className={`grid gap-x-[18px] gap-y-5 ${ viewMode === 'map' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'}`}
+                className={`grid gap-x-5 gap-y-6 ${ viewMode === 'map' ? 'grid-cols-1' : 'grid-cols-1 min-[400px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'}`}
               >
                 {listings.map((item, idx) => (
                   <ResultCard
@@ -1335,7 +1372,10 @@ const SearchPage = () => {
                 ))}
               </motion.div>
             ) : (
-              <EmptyState onClear={clearFilters} />
+              !searchError && <EmptyState onClear={clearFilters} onClearTerm={clearSearchTermOnly}
+                onClearLocation={() => applyQuickLocation(filters.location)} onLocation={applyQuickLocation}
+                term={searchTerm} location={filters.location}
+                suggestions={[...new Set([detectedCity, 'Pretoria', 'Johannesburg', 'Polokwane', 'Cape Town', 'Durban'].filter(Boolean))].filter(city => city.toLowerCase() !== filters.location.toLowerCase()).slice(0, 3)} />
             )}
 
             {hasMoreResults && !loading && listings.length > 0 && (
@@ -1407,9 +1447,9 @@ const SearchPage = () => {
               </motion.button>
               <button
                 type="button"
-                onClick={() => setShowFilters(true)}
+                onClick={openFilters}
                 aria-label="Open filters above map"
-                className="pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-200 bg-white/95 px-4 py-2.5 text-sm font-semibold text-gray-900 shadow-xl backdrop-blur-md transition-all hover:bg-white active:scale-95 dark:border-gray-700 dark:bg-gray-900/95 dark:text-white lg:hidden"
+                className="pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-200 bg-white/95 px-4 py-2.5 text-sm font-semibold text-gray-900 shadow-xl backdrop-blur-md transition-all hover:bg-white active:scale-95 dark:border-gray-700 dark:bg-gray-900/95 dark:text-white"
               >
                 <AdjustmentsHorizontalIcon className="h-4 w-4" />
                 <span>Filters</span>
@@ -1423,7 +1463,7 @@ const SearchPage = () => {
               searchType={searchType}
               location={filters.location || 'South Africa'}
               center={mapCenter}
-              onItemClick={(item) => navigate(`/${item.itemType || item.type || 'listing'}/${item._id || item.id}`)}
+              onItemClick={(item) => navigate(getMapResultPath(item))}
             />
           </div>
         </div>
@@ -1448,7 +1488,7 @@ const SearchPage = () => {
               initial={{ opacity: 0 }}
               animate={{ opacity: 0.5 }}
               exit={{ opacity: 0 }}
-              onClick={() => setShowFilters(false)}
+              onClick={closeFilters}
               className="fixed inset-0 bg-black/55 z-[1300]"
             />
             <motion.div
@@ -1456,13 +1496,15 @@ const SearchPage = () => {
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 35, stiffness: 400 }}
+              role="dialog" aria-modal="true" aria-label="Search filters"
               className="fixed bottom-0 inset-x-0 h-[85dvh] md:h-full md:inset-y-0 md:right-0 md:left-auto md:w-[480px] bg-white dark:bg-gray-900 z-[1301] flex flex-col shadow-2xl md:rounded-none rounded-t-3xl overflow-hidden"
             >
               {/* Header */}
               <div className="flex-shrink-0 flex items-center justify-between px-6 pt-6 pb-4 border-b border-gray-100 dark:border-gray-800">
                 <h2 className="text-lg font-bold text-gray-900 dark:text-white">Filters</h2>
                 <button
-                  onClick={() => setShowFilters(false)}
+                  onClick={closeFilters}
+                  aria-label="Close filters"
                   className="w-9 h-9 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center hover:bg-gray-200 transition-colors"
                 >
                   <XMarkIcon className="w-5 h-5 text-gray-700 dark:text-white" />
@@ -1517,35 +1559,19 @@ const SearchPage = () => {
                     </div>
                   </div>
 
-                  {/* Category */}
                   <div className="space-y-3">
-                    <label className="text-xs font-semibold text-gray-500 dark:text-white uppercase tracking-wider">Category</label>
-                    <input
-                      type="search"
-                      value={categorySearch}
-                      onChange={(event) => setCategorySearch(event.target.value)}
-                      placeholder="Find a category"
-                      className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-gray-400 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      {visibleFilterCategories.map(cat => (
-                        <button
-                          key={cat.id}
-                          onClick={() => { handleCategorySelect(cat); setShowFilters(false); }}
-                          className={`flex items-center gap-3 p-3.5 rounded-xl border transition-all text-left ${
-                            selectedCategory === cat.id
-                              ? 'bg-gray-900 text-white border-gray-900'
-                              : 'bg-white dark:bg-gray-900 text-gray-700 dark:text-white border-gray-200 dark:border-gray-800 hover:border-gray-400'
-                          }`}
-                        >
-                          <cat.icon className={`w-4 h-4 flex-shrink-0 ${ selectedCategory === cat.id ? 'text-white' : 'text-gray-400'}`} />
-                          <span className="text-xs font-semibold truncate">{cat.label}</span>
-                        </button>
-                      ))}
-                      {visibleFilterCategories.length === 0 && <p className="col-span-2 py-5 text-center text-sm text-gray-500">No categories match that search.</p>}
-                    </div>
+                    <label htmlFor="search-category" className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-white">Category</label>
+                    <select id="search-category" value={searchSubType} onChange={(event) => {
+                      const category = ALL_CATEGORIES.find(c => c.id === event.target.value);
+                      setSelectedCategory(category?.id || null);
+                      setSearchSubType(category?.id || "");
+                      setSearchType(category ? normalizeSearchType(category.type) : (filterSnapshot.current?.searchType || 'all'));
+                    }} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white">
+                      <option value="">Any category</option>
+                      {searchSubType && !visibleFilterCategories.some(c => c.id === searchSubType) && <option value={searchSubType}>{searchSubType}</option>}
+                      {visibleFilterCategories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
+                    </select>
                   </div>
-
                   {/* Price Range */}
                   <div className="space-y-3">
                     <label className="text-xs font-semibold text-gray-500 dark:text-white uppercase tracking-wider">Price range (R)</label>
@@ -1566,6 +1592,14 @@ const SearchPage = () => {
                         className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-800 rounded-xl py-3 px-4 focus:ring-0 outline-none text-sm"
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label htmlFor="minimum-rating" className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-white">Minimum rating</label>
+                    <select id="minimum-rating" value={filters.minRating} onChange={e => setFilters(prev => ({ ...prev, minRating: e.target.value }))} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white">
+                      <option value="">Any rating</option>
+                      {[4.5, 4, 3].map(rating => <option key={rating} value={rating}>{rating}+ stars</option>)}
+                    </select>
                   </div>
 
                   {/* Property price period */}
@@ -1622,19 +1656,20 @@ const SearchPage = () => {
               </div>
 
               {/* Footer */}
+              {filterError && <p role="alert" className="px-6 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300">{filterError}</p>}
               <div className="flex-shrink-0 px-6 py-5 border-t border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 flex items-center justify-between gap-4">
                 <button
-                  onClick={clearFilters}
+                  onClick={resetFilterDraft}
                   className="text-sm font-semibold text-gray-700 dark:text-white underline underline-offset-4 hover:text-gray-900 dark:hover:text-white transition-colors"
                 >
                   Clear all
                 </button>
                 <button
-                  onClick={() => { if (handleSearch()) setShowFilters(false); }}
+                  onClick={() => { if (handleSearch()) { filterSnapshot.current = null; setShowFilters(false); } }}
                   className="flex-1 bg-gray-900 text-white py-3.5 rounded-xl font-bold text-sm shadow-md hover:bg-gray-800 transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
                   <SearchIconLucide className="w-4 h-4" />
-                  Search
+                  Apply filters
                 </button>
               </div>
             </motion.div>

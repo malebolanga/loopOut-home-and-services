@@ -9,8 +9,10 @@ import Shuttle from '../models/shuttle.model.js';
 import ShuttleBooking from '../models/shuttleBooking.model.js';
 import MovingVehicle from '../models/movingVehicle.model.js';
 import MovingRequest from '../models/movingRequest.model.js';
-import { getScheduledShuttleDeparture } from './shuttleTripLifecycle.js';
+import { advanceShuttleDeparture, getScheduledShuttleDeparture } from './shuttleTripLifecycle.js';
 import { emitPublicShuttleEvent, emitUserShuttleEvent } from './shuttleRealtime.js';
+import { sendFoodTableReminders } from '../controllers/foodTableBooking.controller.js';
+import { sendFoodOrderReminders } from '../controllers/foodOrderJourney.controller.js';
 
 const isBookingAlertsEnabled = async (userId) => {
   if (!userId) return false;
@@ -24,9 +26,10 @@ const checkShuttleDepartureReminders = async (now) => {
     // use the shared South Africa timezone parser for the actual departure time.
     const shuttles = await Shuttle.find({
       active: true,
+      currentStatus: { $in: ['scheduled', 'boarding'] },
       departureDate: { $gte: new Date(now.getTime() - 26 * 60 * 60 * 1000), $lte: new Date(now.getTime() + 26 * 60 * 60 * 1000) },
-      departureTime: /\d{1,2}:\d{2}/,
-    }).select('_id departureDate departureTime originCity destinationCity');
+      departureTime: /(\d{1,2}:\d{2}|\d{1,2}\s*(AM|PM|A\.?M\.?|P\.?M\.?))/i,
+    }).select('_id currentStatus departureDate departureTime originCity destinationCity');
 
     const reminderStages = [
       { label: '1 hour', minutes: 60 },
@@ -36,6 +39,9 @@ const checkShuttleDepartureReminders = async (now) => {
     for (const shuttle of shuttles) {
       const departureAt = getScheduledShuttleDeparture(shuttle);
       if (!departureAt) continue;
+      // Run the same transition from a minute scheduler so currently open
+      // browser tabs update even when nobody reloads the shuttle page.
+      await advanceShuttleDeparture(shuttle, now);
       const timeUntilDeparture = departureAt.getTime() - now.getTime();
       for (const stage of reminderStages) {
         const stageMs = stage.minutes * 60 * 1000;
@@ -243,6 +249,8 @@ const expireStaleShuttleAndMovingRides = async (now) => {
 export const checkBookingsAndActions = async () => {
   try {
     const now = new Date();
+    await sendFoodTableReminders(now).catch((error) => console.error('[FOOD TABLE REMINDERS]', error.message));
+    await sendFoodOrderReminders(now).catch((error) => console.error('[FOOD ORDER REMINDERS]', error.message));
     await checkShuttleDepartureReminders(now);
     await expireStaleShuttleAndMovingRides(now);
     
@@ -269,14 +277,15 @@ export const checkBookingsAndActions = async () => {
 
       const timeUntilStartMs = new Date(booking.startDate).getTime() - now.getTime();
       const reminderStages = [
-        { key: '24h', hours: 24, label: '24-hour' },
-        { key: '8h', hours: 8, label: '8-hour' },
-        { key: '2h', hours: 2, label: '2-hour' },
+        { key: '24h', minutes: 1440, window: 60, label: '24-hour' },
+        { key: '8h', minutes: 480, window: 60, label: '8-hour' },
+        { key: '2h', minutes: 120, window: 60, label: '2-hour' },
+        { key: '30m', minutes: 30, window: 5, label: '30-minute' },
+        { key: '10m', minutes: 10, window: 5, label: '10-minute' },
       ];
-      // The scheduler runs every minute. A one-hour window around each milestone
-      // avoids sending a "24-hour" reminder several hours early.
-      const stage = reminderStages.find(({ hours }) =>
-        timeUntilStartMs <= hours * 60 * 60 * 1000 && timeUntilStartMs > (hours - 1) * 60 * 60 * 1000
+      // Use a shorter delivery window for reminders close to the appointment.
+      const stage = reminderStages.find(({ minutes, window }) =>
+        timeUntilStartMs <= minutes * 60 * 1000 && timeUntilStartMs > (minutes - window) * 60 * 1000
       );
       if (!stage || (booking.remindersSent || []).includes(stage.key)) continue;
 
@@ -303,7 +312,7 @@ export const checkBookingsAndActions = async () => {
         timeZone: 'Africa/Johannesburg'
       });
       const audience = new Map();
-      audience.set(clientId, { userId: booking.user._id, role: 'client', name: clientName });
+      if (booking.customerRemindersEnabled !== false) audience.set(clientId, { userId: booking.user._id, role: 'client', name: clientName });
       if (providerId && !audience.has(providerId)) audience.set(providerId, { userId: provider._id, role: 'provider', name: providerName });
       const enabledRecipients = await Promise.all([...audience.values()].map(async (recipient) => (
         await isBookingAlertsEnabled(recipient.userId) ? recipient : null
@@ -313,9 +322,13 @@ export const checkBookingsAndActions = async () => {
 
       const title = `⏰ ${stage.label} booking reminder`;
       const notifications = recipients.map((recipient) => {
-        const message = recipient.role === 'provider'
-          ? `You have a booking for "${itemName}" with ${clientName} at ${formattedTime} on ${formattedDate}.`
-          : `Your booking for "${itemName}" with ${providerName} is at ${formattedTime} on ${formattedDate}.`;
+        const message = booking.status === 'pending'
+          ? recipient.role === 'provider'
+            ? `The request for "${itemName}" from ${clientName} is still awaiting your response for ${formattedTime} on ${formattedDate}.`
+            : `Your request for "${itemName}" is still waiting for the provider to accept ${formattedTime} on ${formattedDate}.`
+          : recipient.role === 'provider'
+            ? `You have a booking for "${itemName}" with ${clientName} at ${formattedTime} on ${formattedDate}.`
+            : `Your booking for "${itemName}" with ${providerName} is at ${formattedTime} on ${formattedDate}.`;
         return {
           userId: recipient.userId,
           type: 'booking',
@@ -386,6 +399,32 @@ export const checkBookingsAndActions = async () => {
       }
     }
 
+    // Remind customers once when a provider has finished the work and
+    // customer confirmation is still outstanding.
+    const awaitingConfirmation = await Booking.find({
+      status: 'work_completed',
+      $or: [{ helper: { $ne: null } }, { service: { $ne: null } }],
+      'serviceMilestones.workFinishedAt': { $ne: null, $lte: new Date(now.getTime() - 2 * 60 * 60 * 1000) },
+      'serviceMilestones.completionReminderSentAt': null,
+    }).select('user');
+    for (const booking of awaitingConfirmation) {
+      const claim = await Booking.updateOne(
+        { _id: booking._id, status: 'work_completed', 'serviceMilestones.completionReminderSentAt': null },
+        { $set: { 'serviceMilestones.completionReminderSentAt': now } }
+      );
+      if (claim.modifiedCount !== 1 || !await isBookingAlertsEnabled(booking.user)) continue;
+      try {
+        await Notification.create({
+          userId: booking.user, type: 'booking', title: 'Confirm service completion',
+          message: 'Your provider marked the work finished. Review the outcome in your booking.',
+          data: { bookingId: booking._id, link: '/upcoming-bookings' },
+        });
+      } catch (error) {
+        await Booking.updateOne({ _id: booking._id }, { $set: { 'serviceMilestones.completionReminderSentAt': null } });
+        console.error('[completion reminder]', error.message);
+      }
+    }
+
     // -------------------------------------------------------------
     // TASK 3: AUTO-CANCELLATION (Date passed without completion)
     // -------------------------------------------------------------
@@ -403,6 +442,31 @@ export const checkBookingsAndActions = async () => {
     for (const booking of expiredBookings) {
       const item = booking.listing || booking.helper || booking.service || booking.event;
       const itemName = item ? item.name || item.title : 'Service Request';
+      if (booking.helper || booking.service) {
+        // A passed appointment time does not establish whether work happened.
+        // Keep the booking open for both parties to confirm its outcome.
+        if (now.getTime() - new Date(booking.endDate).getTime() > 24 * 60 * 60 * 1000) continue;
+        const claim = await Booking.updateOne(
+          { _id: booking._id, status: booking.status, 'serviceMilestones.followUpSentAt': null },
+          { $set: { 'serviceMilestones.followUpSentAt': now } }
+        );
+        if (claim.modifiedCount !== 1) continue;
+        const providerId = item?.userRef?._id || item?.userRef || item?.creator?._id || item?.creator;
+        const recipients = [...new Set([booking.user?._id, providerId].filter(Boolean).map(String))];
+        const enabled = await Promise.all(recipients.map(async (id) => await isBookingAlertsEnabled(id) ? id : null));
+        try {
+          const notices = enabled.filter(Boolean).map((userId) => ({
+            userId, type: 'booking', title: 'Confirm service outcome',
+            message: `The scheduled time for "${itemName}" has passed. Update the booking to confirm what happened.`,
+            data: { bookingId: booking._id, link: '/notifications' },
+          }));
+          if (notices.length) await Notification.insertMany(notices);
+        } catch (error) {
+          await Booking.updateOne({ _id: booking._id }, { $set: { 'serviceMilestones.followUpSentAt': null } });
+          console.error('[service outcome reminder]', error.message);
+        }
+        continue;
+      }
       const formattedDate = new Date(booking.startDate).toLocaleDateString('en-ZA', { 
         day: 'numeric', 
         month: 'short', 

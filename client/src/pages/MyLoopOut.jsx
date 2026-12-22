@@ -4,7 +4,7 @@ import { useSelector } from 'react-redux';
 import { Helmet } from 'react-helmet-async';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2,
+  ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, Search,
   AlertTriangle, Clock3, MapPin, MessageCircle, PackageCheck, RefreshCw, ShoppingBag, Sparkles,
   Star, UtensilsCrossed, X
 } from 'lucide-react';
@@ -16,6 +16,7 @@ import { rateShop, subscribeToOrders, updateOrderStatus } from '../services/lunc
 import RatingModal from '../components/RatingModal';
 import BookingRequestDetails from '../components/BookingRequestDetails';
 import { parseBookingMessageDetails } from '../utils/bookingMessageDetails';
+import { isDirectPayAccommodation } from '../utils/listingDisplay';
 
 const BOOKING_STEPS = ['Request sent', 'Confirmed', 'In progress', 'Complete'];
 const FOOD_STEPS = ['Order sent', 'Preparing', 'Ready', 'Complete'];
@@ -24,6 +25,27 @@ const GOODS_STEPS = ['Requested', 'Accepted', 'Ready', 'Collected'];
 const normalizedStatus = (status) => String(status || 'pending').trim().toLowerCase().replace(/[\s-]+/g, '_');
 const isCancelled = (status) => ['cancelled', 'canceled', 'declined', 'rejected'].includes(normalizedStatus(status));
 const isComplete = (status) => ['completed', 'complete', 'collected', 'delivered', 'done'].includes(normalizedStatus(status));
+const activityCategory = (item) => {
+  if (item.kind === 'booking') return item.resourceType === 'listing' ? 'stays' : item.resourceType === 'event' ? 'events' : 'helpers';
+  if (item.kind === 'taxi') return 'rides';
+  if (item.kind === 'moving') return 'deliveries';
+  return item.kind;
+};
+const scheduledTime = (item) => {
+  const raw = item.raw || {};
+  const value = item.kind === 'booking' ? raw.startDate || raw.date
+    : item.kind === 'shuttle' ? raw.shuttleRef?.departureAt || raw.shuttleRef?.departureDate
+    : raw.scheduledFor || raw.scheduledAt || raw.pickupDate;
+  const time = value ? new Date(value).getTime() : NaN;
+  return Number.isFinite(time) ? time : null;
+};
+const paymentLabel = (item) => {
+  if (item.directPay) return 'Payment arranged directly with the host';
+  const status = item.raw?.paymentStatus;
+  if (typeof status === 'string' && status.trim()) return 'Payment: ' + status.replaceAll('_', ' ');
+  if (item.kind === 'shuttle' && normalizedStatus(item.status) === 'paid') return 'Payment confirmed';
+  return item.price != null ? 'Payment status not recorded here' : '';
+};
 const isWhatsAppBookingMessage = (message) => {
   if (typeof message !== 'string' || !message.trim()) return false;
   return /https?:\/\/(?:api\.)?whatsapp\.com\/send|https?:\/\/(?:www\.)?wa\.me\//i.test(message) ||
@@ -33,7 +55,6 @@ const isWhatsAppBookingMessage = (message) => {
 function bookingStep(status) {
   const value = normalizedStatus(status);
   if (['completed', 'complete'].includes(value)) return 3;
-  if (value === 'work_completed') return 3;
   if (['work_completed', 'ongoing', 'in_progress', 'enroute', 'assigned'].includes(value)) return 2;
   if (['confirmed', 'approved', 'accepted'].includes(value)) return 1;
   return 0;
@@ -78,6 +99,7 @@ function normalizeBooking(booking) {
     completed: isComplete(status),
     cancelled: isCancelled(status),
     isReviewed: Boolean(booking.isReviewed),
+    directPay: Boolean(booking.listing && isDirectPayAccommodation(booking.listing)),
   };
 }
 
@@ -152,7 +174,7 @@ function normalizeServiceActivity(record, kind) {
     else if (value === 'accepted' || value === 'driver_arriving') nextStep = record.fareConfirmed != null && !record.fareAcceptedByPassenger ? 'Review the driver’s fare before the trip starts.' : 'Your driver is on the way.';
     else if (value === 'in_progress') nextStep = 'Your ride is in progress.';
     else if (value === 'unmatched') { nextStep = 'No driver accepted this request. Try requesting again.'; needsAction = true; }
-    needsAction = ['accepted', 'driver_arriving'].includes(value) && record.fareConfirmed != null && !record.fareAcceptedByPassenger;
+    needsAction = value === 'unmatched' || (['accepted', 'driver_arriving'].includes(value) && record.fareConfirmed != null && !record.fareAcceptedByPassenger);
     resourceType = 'taxi';
   } else if (kind === 'shuttle') {
     title = record.shuttleRef?.destination || record.shuttleRef?.title || 'Shuttle seat booking';
@@ -234,12 +256,12 @@ function ActivityCard({ item, busy, onComplete, onRate, onOpen, onMessage, onCan
   const carWashDetails = isCarWash ? getCarWashBookingDetails(item.raw || {}) : null;
   const requestMessageDetails = parseBookingMessageDetails(item.raw?.message);
   const needsRating = item.completed && (isFood ? !item.raw.isRated : item.kind === 'booking' && !item.isReviewed);
-  const actionText = isServiceActivity ? (item.needsAction ? item.kind === 'taxi' ? 'Review fare' : 'Review quote' : item.kind === 'taxi' ? 'Open taxi ride' : item.kind === 'shuttle' ? 'Open boarding pass' : item.kind === 'moving' ? 'Track delivery' : 'Open service request') : item.needsAction
+  const actionText = isServiceActivity ? (normalizedStatus(item.status) === 'unmatched' ? 'View request' : item.needsAction ? item.kind === 'taxi' ? 'Review fare' : 'Review quote' : item.kind === 'taxi' ? 'Open taxi ride' : item.kind === 'shuttle' ? 'Open boarding pass' : item.kind === 'moving' ? 'Track delivery' : 'Open service request') : item.needsAction
     ? (isFood ? (item.fulfillment === 'delivery' ? 'Confirm delivery received' : 'I collected this order') : 'Confirm complete & rate')
     : needsRating ? (isFood ? 'Rate this order' : isBarberBookingRecord(item.raw) && item.raw?.selectedPerformer ? `Rate ${item.raw.selectedPerformer}` : 'Rate your provider') : isFood ? 'View food orders' : isGoods ? 'Item request' : 'View details';
 
   return (
-    <motion.article layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
+    <motion.article layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="min-w-0 overflow-hidden rounded-2xl bg-white p-4 dark:bg-gray-900 sm:p-5">
       <div className="flex items-start gap-3">
         <div className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl text-2xl ${isFood ? 'bg-amber-50 dark:bg-amber-950/50' : 'bg-rose-50 dark:bg-rose-950/50'}`}>
           {item.image ? <img src={item.image} alt="" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : isFood ? <UtensilsCrossed className="h-5 w-5 text-amber-600" /> : isGoods ? <ShoppingBag className="h-5 w-5 text-rose-600" /> : <CalendarDays className="h-5 w-5 text-rose-600" />}
@@ -260,6 +282,11 @@ function ActivityCard({ item, busy, onComplete, onRate, onOpen, onMessage, onCan
       </div>
 
       {item.location && <p className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-gray-400"><MapPin className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{item.location}</span></p>}
+      {paymentLabel(item) && <p className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">{paymentLabel(item)}</p>}
+      {(isBarberBooking || isCarWash || (item.kind === 'booking' && requestMessageDetails.length > 0) || (isGoods && item.issueReports.some((issue) => issue.status === 'Open'))) && (
+        <details className="mt-3 rounded-xl bg-slate-50 p-3 dark:bg-gray-800/60">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700 dark:text-slate-200">Booking details</summary>
+          <div className="pt-1">
 
       {isBarberBooking && requestMessageDetails.length === 0 && <div className="mt-3 grid grid-cols-1 gap-1.5 rounded-xl bg-blue-50/70 p-3 text-[11px] text-slate-700 dark:bg-blue-950/20 dark:text-gray-200 sm:grid-cols-2">
         <span>👤 Member: {barberBookingDetails.selectedPerformer || 'Any available member'}</span>
@@ -283,6 +310,9 @@ function ActivityCard({ item, busy, onComplete, onRate, onOpen, onMessage, onCan
       {item.kind === 'booking' && requestMessageDetails.length > 0 && <BookingRequestDetails message={item.raw?.message} compact maxEntries={4} />}
 
       {isGoods && item.issueReports.some((issue) => issue.status === 'Open') && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"><span className="inline-flex items-center gap-1.5"><AlertTriangle className="h-3.5 w-3.5" />Issue reported · {item.issueReports.find((issue) => issue.status === 'Open')?.category}</span><p className="mt-1 font-medium">This report is saved with the request and shared with both parties.</p></div>}
+          </div>
+        </details>
+      )}
 
       <div className="mt-4 rounded-2xl bg-slate-50 p-3 dark:bg-gray-950/70">
         <div className="mb-3 flex items-center justify-between gap-2">
@@ -291,10 +321,11 @@ function ActivityCard({ item, busy, onComplete, onRate, onOpen, onMessage, onCan
             {item.cancelled ? 'Cancelled' : item.needsAction ? 'Needs your attention' : item.completed ? 'Complete' : String(item.status).replaceAll('_', ' ')}
           </span>
         </div>
-        <ProgressSteps labels={isFood ? FOOD_STEPS : isGoods ? GOODS_STEPS : item.kind === 'taxi' ? ['Requested', 'Driver found', 'On the way', 'Complete'] : item.kind === 'shuttle' ? ['Requested', 'Approved', 'Boarding', 'Complete'] : item.kind === 'moving' || item.kind === 'roadside' ? ['Requested', 'Accepted', 'In progress', 'Complete'] : BOOKING_STEPS} current={item.step} cancelled={item.cancelled} tone={isFood ? 'amber' : isServiceActivity ? 'blue' : 'rose'} />
+        <ProgressSteps labels={isFood ? FOOD_STEPS : isGoods ? GOODS_STEPS : item.kind === 'taxi' ? ['Requested', 'Driver found', 'On the way', 'Complete'] : item.kind === 'shuttle' ? ['Requested', 'Approved', 'Boarding', 'Complete'] : item.kind === 'moving' || item.kind === 'roadside' ? ['Requested', 'Accepted', 'In progress', 'Complete'] : normalizedStatus(item.status) === 'work_completed' ? ['Request sent', 'Confirmed', 'Work submitted', 'Confirmed complete'] : BOOKING_STEPS} current={item.step} cancelled={item.cancelled} tone={isFood ? 'amber' : isServiceActivity ? 'blue' : 'rose'} />
       </div>
 
       {isServiceActivity && item.nextStep && <p className={`mt-3 rounded-xl px-3 py-2.5 text-[11px] font-semibold ${item.needsAction ? 'bg-violet-50 text-violet-800 dark:bg-violet-950/30 dark:text-violet-200' : 'bg-blue-50 text-blue-800 dark:bg-blue-950/30 dark:text-blue-200'}`}>{item.nextStep}</p>}
+      {item.kind === 'booking' && item.needsAction && <p className="mt-3 text-xs font-medium text-violet-700 dark:text-violet-300">Review the work and confirm completion when it is done.</p>}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         {item.needsAction && !isServiceActivity && <p className="flex min-w-0 items-center gap-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300"><Clock3 className="h-3.5 w-3.5 shrink-0" />{isFood && item.fulfillment !== 'delivery' ? 'Please confirm after collection. Ready orders close automatically after 2 hours.' : isFood ? 'Confirm when your delivery has arrived.' : isGoods ? item.role === 'seller' ? 'Review the buyer’s request.' : 'Confirm after you collect the item.' : 'The provider marked the work complete.'}</p>}
@@ -309,6 +340,7 @@ function ActivityCard({ item, busy, onComplete, onRate, onOpen, onMessage, onCan
           <span className="mr-auto text-[10px] text-slate-500 dark:text-gray-400">{isInsideBookingCancellationWindow(item.raw) ? 'Cancel up to 48 hours before the scheduled start.' : 'The 48-hour cancellation window has closed.'}</span>
           <button type="button" disabled={!isInsideBookingCancellationWindow(item.raw) || busy} onClick={() => onCancel(item)} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-[10px] font-black uppercase text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800">{isInsideBookingCancellationWindow(item.raw) ? 'Cancel' : 'Cancel closed'}</button>
         </>}
+        {item.kind === 'booking' && (item.needsAction || needsRating) && <button type="button" onClick={() => onOpen(item)} className="min-h-9 rounded-xl px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-gray-300 dark:hover:bg-gray-800">View details</button>}
         {item.providerId && <button type="button" onClick={() => onMessage(item)} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-[10px] font-black uppercase text-slate-600 hover:bg-slate-100 dark:text-gray-300 dark:hover:bg-gray-800"><MessageCircle className="h-3.5 w-3.5" />Message provider</button>}
       </div>}
       {isFood && ['pending', 'preparing'].includes(normalizedStatus(item.status)) && <div className="mt-2 flex flex-wrap items-center justify-end gap-2"><span className="mr-auto text-[10px] text-slate-500 dark:text-gray-400">Cancel before the shop marks your order ready.</span><button type="button" disabled={busy} onClick={() => onCancel(item)} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-[10px] font-black uppercase text-slate-500 hover:bg-slate-100 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800">Cancel order</button></div>}
@@ -332,6 +364,8 @@ export default function MyLoopOut() {
   const [bookingError, setBookingError] = useState('');
   const [orderError, setOrderError] = useState('');
   const [filter, setFilter] = useState('all');
+  const [category, setCategory] = useState('all');
+  const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState('');
   const [notice, setNotice] = useState('');
   const [detailsBooking, setDetailsBooking] = useState(null);
@@ -483,6 +517,7 @@ export default function MyLoopOut() {
     needs: items.filter((item) => item.needsAction).length,
     active: items.filter((item) => !item.completed && !item.cancelled && normalizedStatus(item.status) !== 'unmatched').length,
     completed: items.filter((item) => item.completed).length,
+    history: items.filter((item) => item.completed || item.cancelled).length,
   }), [items]);
 
   const unreviewedItems = useMemo(() => items.filter((item) => {
@@ -490,12 +525,26 @@ export default function MyLoopOut() {
     return item.kind === 'food' ? !item.raw?.isRated : item.kind === 'booking' && !item.isReviewed;
   }), [items]);
 
-  const visibleItems = useMemo(() => items.filter((item) => {
-    if (filter === 'needs') return item.needsAction;
-    if (filter === 'active') return !item.completed && !item.cancelled && normalizedStatus(item.status) !== 'unmatched';
-    if (filter === 'completed') return item.completed || item.cancelled;
-    return true;
-  }), [items, filter]);
+  const upcomingItem = useMemo(() => items
+    .filter((item) => !item.completed && !item.cancelled && !item.needsAction && scheduledTime(item) >= Date.now())
+    .sort((a, b) => scheduledTime(a) - scheduledTime(b))[0], [items]);
+
+  const visibleItems = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (category !== 'all' && activityCategory(item) !== category) return false;
+      if (term && ![item.title, item.provider, item.location, item.id, item.summary].some((value) => String(value || '').toLowerCase().includes(term))) return false;
+      if (filter === 'needs') return item.needsAction;
+      if (filter === 'upcoming') return !item.completed && !item.cancelled && scheduledTime(item) >= Date.now();
+      if (filter === 'active') return !item.completed && !item.cancelled && normalizedStatus(item.status) !== 'unmatched';
+      if (filter === 'history') return item.completed || item.cancelled;
+      return true;
+    }).sort((a, b) => {
+      if (filter === 'upcoming') return (scheduledTime(a) ?? Infinity) - (scheduledTime(b) ?? Infinity);
+      if (filter === 'all' && Boolean(a.needsAction) !== Boolean(b.needsAction)) return a.needsAction ? -1 : 1;
+      return 0;
+    });
+  }, [items, filter, category, search]);
 
   const finishItem = async (item) => {
     setBusyId(item.id);
@@ -705,7 +754,8 @@ export default function MyLoopOut() {
   const detailMayCancel = Boolean(detailsBooking && !['cancelled', 'declined', 'completed', 'ongoing', 'work_completed'].includes(detailStatus));
 
   return (
-    <div className="min-h-screen w-full min-w-0 overflow-x-clip bg-gradient-to-b from-slate-50 via-white to-slate-50 pb-24 text-slate-900 transition-colors dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 dark:text-gray-100 md:pb-12">
+    <div className="my-loopout-page min-h-screen w-full min-w-0 overflow-x-clip bg-slate-50 pb-24 text-slate-900 dark:bg-gray-950 dark:text-gray-100 md:pb-12">
+      <style>{`html:has(.my-loopout-page), .my-loopout-page, .my-loopout-page * { scrollbar-width: none; -ms-overflow-style: none; } html:has(.my-loopout-page)::-webkit-scrollbar, .my-loopout-page::-webkit-scrollbar, .my-loopout-page *::-webkit-scrollbar { display: none; }`}</style>
       <Helmet><title>My LoopOut · Bookings and Orders</title><meta name="description" content="Track your LoopOut bookings, food orders, deliveries and collections in one place." /></Helmet>
 
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-950/90 sm:px-6">
@@ -728,12 +778,15 @@ export default function MyLoopOut() {
           </section>
         ) : (
           <>
-            <section className="mb-6 overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-rose-950 p-5 text-white shadow-lg sm:p-7">
-              <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-                <div className="max-w-xl"><p className="text-[10px] font-black uppercase tracking-[0.2em] text-rose-300">One place for every next step</p><h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Your bookings and requests</h2><p className="mt-2 text-sm text-slate-300">Track stays, rides, shuttle seats, deliveries, and local service requests.</p></div>
-                <div className="grid grid-cols-3 gap-2 sm:min-w-[300px]">
-                  {[['Active', counts.active], ['Needs you', counts.needs], ['Complete', counts.completed]].map(([label, count]) => <div key={label} className="rounded-2xl border border-white/10 bg-white/10 p-3 text-center backdrop-blur"><span className="block text-xl font-black">{count}</span><span className="mt-0.5 block text-[9px] font-bold uppercase tracking-wider text-slate-300">{label}</span></div>)}
-                </div>
+            <section className="mb-5 rounded-2xl bg-white p-4 dark:bg-gray-900 sm:p-6">
+              <h2 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-2xl">Bookings and requests</h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-gray-400">Track your stays, rides, deliveries and local services.</p>
+              <div className="mt-4 grid grid-cols-3 gap-2">
+                {[['needs', 'Needs you', counts.needs], ['active', 'In progress', counts.active], ['history', 'History', counts.history]].map(([key, label, count]) =>
+                  <button key={key} type="button" onClick={() => { setFilter(key); setCategory('all'); setSearch(''); }}
+                    className={'rounded-xl px-2 py-3 text-center ' + (filter === key ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' : 'bg-slate-50 text-slate-700 dark:bg-gray-800 dark:text-gray-200')}>
+                    <span className="block text-xl font-semibold">{count}</span><span className="text-xs font-medium">{label}</span>
+                  </button>)}
               </div>
             </section>
 
@@ -776,23 +829,41 @@ export default function MyLoopOut() {
               </div>
             )}
 
-            <div className="mb-4 flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-              {[
-                ['all', `All activity · ${counts.all}`],
-                ['needs', `Needs you · ${counts.needs}`],
-                ['active', `In progress · ${counts.active}`],
-                ['completed', `Complete · ${counts.completed}`],
-              ].map(([key, label]) => <button key={key} type="button" onClick={() => setFilter(key)} className={`shrink-0 rounded-full px-4 py-2 text-[10px] font-black uppercase tracking-wide transition ${filter === key ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800'}`}>{label}</button>)}
+            <div className="mb-4 space-y-3">
+              <label className="flex items-center gap-2 rounded-full bg-white px-4 dark:bg-gray-900">
+                <Search className="h-4 w-4 shrink-0 text-slate-500" />
+                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search bookings, providers or places" aria-label="Search activity"
+                  className="min-w-0 flex-1 bg-transparent py-3 text-base outline-none dark:text-white" />
+              </label>
+              <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Activity status">
+                {[['all', 'All activity'], ['needs', 'Needs you'], ['upcoming', 'Upcoming'], ['active', 'In progress'], ['history', 'History']].map(([key, label]) =>
+                  <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
+                    className={'shrink-0 rounded-full px-4 py-2 text-sm font-semibold ' + (filter === key ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-white text-slate-600 dark:bg-gray-900 dark:text-gray-300')}>{label}</button>)}
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Activity categories">
+                {[['all', 'All types'], ['stays', 'Stays'], ['food', 'Food'], ['rides', 'Rides'], ['shuttle', 'Shuttles'], ['deliveries', 'Deliveries'], ['helpers', 'Helpers'], ['roadside', 'Roadside'], ['goods', 'Marketplace'], ['events', 'Events']].map(([key, label]) =>
+                  <button key={key} type="button" aria-pressed={category === key} onClick={() => setCategory(key)}
+                    className={'shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ' + (category === key ? 'bg-rose-600 text-white' : 'bg-white text-slate-600 dark:bg-gray-900 dark:text-gray-300')}>{label}</button>)}
+              </div>
             </div>
+            {filter === 'all' && category === 'all' && !search && upcomingItem && <section className="mb-5 rounded-2xl bg-white p-4 dark:bg-gray-900">
+              <p className="text-xs font-semibold text-rose-600 dark:text-rose-300">Next scheduled activity</p>
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <div className="min-w-0"><h2 className="truncate font-semibold text-slate-900 dark:text-white">{upcomingItem.title}</h2>
+                  <p className="text-sm text-slate-500">{formatDate(scheduledTime(upcomingItem))}</p></div>
+                <button type="button" onClick={() => openItem(upcomingItem)} className="shrink-0 rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold dark:bg-gray-800">View</button>
+              </div>
+            </section>}
 
             {loading && items.length === 0 ? (
               <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((key) => <div key={key} className="h-56 animate-pulse rounded-3xl border border-slate-200 bg-white dark:border-gray-800 dark:bg-gray-900" />)}</div>
             ) : visibleItems.length === 0 ? (
               <section className="rounded-3xl border border-slate-200 bg-white px-5 py-14 text-center dark:border-gray-800 dark:bg-gray-900">
                 <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-gray-800 dark:text-gray-300">{filter === 'needs' ? <CheckCircle2 className="h-7 w-7" /> : <PackageCheck className="h-7 w-7" />}</div>
-                <h2 className="text-lg font-black">{filter === 'needs' ? 'You’re all caught up' : filter === 'completed' ? 'No completed activity yet' : 'No bookings or requests yet'}</h2>
+                <h2 className="text-lg font-black">{filter === 'needs' ? 'You’re all caught up' : filter === 'history' ? 'No history yet' : 'No bookings or requests yet'}</h2>
                 <p className="mx-auto mt-2 max-w-md text-sm text-slate-500 dark:text-gray-400">{filter === 'needs' ? 'We’ll show anything that needs your attention here.' : 'Your stays, rides, deliveries, and service requests will show here after you place them.'}</p>
-                {filter === 'all' && <div className="mt-5 flex flex-wrap justify-center gap-2"><button onClick={() => navigate('/search')} className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-black text-white">Explore services</button><button onClick={() => navigate('/')} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-black dark:border-gray-700">Browse food</button></div>}
+                {(category !== 'all' || search || filter !== 'all') && <button type="button" onClick={() => { setFilter('all'); setCategory('all'); setSearch(''); }} className="mt-4 rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold dark:bg-gray-800">Clear filters</button>}
+                {filter === 'all' && category === 'all' && !search && <div className="mt-5 flex flex-wrap justify-center gap-2"><button onClick={() => navigate('/search')} className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-black text-white">Explore services</button><button onClick={() => navigate('/')} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-black dark:border-gray-700">Browse food</button></div>}
               </section>
             ) : (
           <div className="grid items-start gap-4 md:grid-cols-2">

@@ -7,6 +7,46 @@ import { errorHandler } from '../utils/error.js';
 import { advanceShuttleDeparture, distanceBetweenCoordinatesKm, finishShuttleTripAndCreateReturn, getScheduledShuttleDeparture, hasExplicitShuttleSchedule } from '../utils/shuttleTripLifecycle.js';
 import { emitPublicShuttleEvent, emitUserShuttleEvent } from '../utils/shuttleRealtime.js';
 
+// Send a driver-requested reminder once per booking and scheduled departure.
+export const sendShuttleDepartureReminder = async (req, res, next) => {
+  try {
+    const shuttle = await Shuttle.findOne({ _id: req.params.id, driverRef: req.user.id, active: true });
+    if (!shuttle) return next(errorHandler(404, 'Shuttle not found.'));
+    if (!['scheduled', 'boarding'].includes(shuttle.currentStatus)) {
+      return next(errorHandler(409, 'Departure reminders are available before the shuttle departs.'));
+    }
+    const departure = getScheduledShuttleDeparture(shuttle);
+    const reminderKey = `driver_departure_${departure?.getTime() || String(shuttle.departureDate)}_${shuttle.departureTime || ''}`;
+    const bookings = await ShuttleBooking.find({ shuttleRef: shuttle._id, status: 'paid' })
+      .select('_id passengerRef pickupLocation').lean();
+    let sent = 0;
+    let failed = 0;
+    for (const booking of bookings) {
+      const claim = await ShuttleBooking.updateOne(
+        { _id: booking._id, status: 'paid', remindersSent: { $ne: reminderKey } },
+        { $addToSet: { remindersSent: reminderKey } }
+      );
+      if (!claim.modifiedCount) continue;
+      try {
+        await Notification.create({
+          userId: booking.passengerRef,
+          type: 'shuttle',
+          title: 'Shuttle departure reminder',
+          message: `${shuttle.originCity} → ${shuttle.destinationCity} departs ${shuttle.departureTime || 'at the agreed time'}. Please be ready at ${booking.pickupLocation || shuttle.pickupStation || 'your agreed pickup point'}.`,
+          data: { shuttleId: String(shuttle._id), bookingId: String(booking._id), route: '/shuttles?tab=my-tickets' },
+        });
+        sent += 1;
+      } catch (notificationError) {
+        failed += 1;
+        await ShuttleBooking.updateOne({ _id: booking._id }, { $pull: { remindersSent: reminderKey } });
+      }
+    }
+    return res.status(200).json({ success: true, sent, failed, total: bookings.length });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const SEEDED_SAMPLE_SCAN_URL = 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=compress&cs=tinysrgb&w=600';
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const validRouteCoordinates = (coords) => coords && coords.lat !== null && coords.lat !== undefined && coords.lat !== '' && coords.lng !== null && coords.lng !== undefined && coords.lng !== ''

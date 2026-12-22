@@ -1752,7 +1752,12 @@ export default function HelperPage() {
   const handleBookingSubmit =async (e) => {
     e.preventDefault();
 
-    if (!helper?.contact) {
+    if (['barber', 'barbar'].includes(helper?.type) && !currentUser) {
+      navigate('/sign-in', { state: { from: `/barber/${helper?._id}` } });
+      return;
+    }
+    if (isUploading) return;
+    if (!helper?.contact && !['barber', 'barbar'].includes(helper?.type)) {
       showToast(`${getProfessionalTitle(helper?.type)} contact information is missing. Please try another contact method.`);
       return;
     }
@@ -1992,7 +1997,8 @@ export default function HelperPage() {
       helperId: helper._id,
       startDate: (bookingData.date || "2000-01-01") + "T" + (bookingData.time || "00:00"),
       endDate: getBookingEndDateTime(),
-      totalPrice: totalPrice,
+      totalPrice: ['barber', 'barbar'].includes(helper.type) ? undefined : totalPrice,
+      serviceDuration: getSelectedDurationLabel(),
       selectedServices: (bookingData.selectedServices || []).map((id) => serviceOptions.find((option) => String(option.id) === String(id))?.name).filter((name) => name && helper?.serviceList?.some((service) => service.name === name)),
       phone: bookingData.phone,
       message: message, // Save full structured message preserving client details, services, location, provisions, and comments & notes
@@ -2011,6 +2017,25 @@ export default function HelperPage() {
       status: 'pending',
       type: 'helper'
     };
+
+    if (['barber', 'barbar'].includes(helper.type)) {
+      setIsUploading(true);
+      try {
+        const response = await authenticatedFetch('/api/bookings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bookingToSave),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not send the booking request.');
+        closeBookingFormOverlay();
+        setAttachments([]);
+        navigate('/upcoming-bookings');
+      } catch (error) {
+        showToast(error.message || 'Could not send the booking request. Please try again.');
+      } finally {
+        setIsUploading(false);
+      }
+      return;
+    }
 
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser?.token || currentUser?.access_token;
     fetch('/api/bookings', {
@@ -2574,6 +2599,8 @@ export default function HelperPage() {
                     items={helperMapItems}
                     searchType="helper"
                     location="South Africa"
+                    shuttleStyle={['barber', 'barbar'].includes(helper.type)}
+                    markerKind="barber"
                     onItemClick={() => {}}
                   />
                 </div>

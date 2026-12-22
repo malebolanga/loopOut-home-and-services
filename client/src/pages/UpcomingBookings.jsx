@@ -20,6 +20,12 @@ import { authenticatedFetch } from '../utils/authenticatedFetch';
 import { getBookingOutcomeSummary, SUPPORT_ROUTES } from '../utils/bookingOutcome';
 import RatingModal from '../components/RatingModal';
 import BookingLiveLocation from '../components/BookingLiveLocation';
+import BookingCheckIn from '../components/BookingCheckIn';
+import ServiceBookingJourney from '../components/ServiceBookingJourney';
+import StayBookingJourney from '../components/StayBookingJourney';
+import BookingReminderSettings from '../components/BookingReminderSettings';
+import CustomerBookingTimeline from '../components/CustomerBookingTimeline';
+import SaveBookingProvider from '../components/SaveBookingProvider';
 import { getPropertyRatePeriod, isDirectPayAccommodation } from '../utils/listingDisplay';
 
 export default function UpcomingBookings() {
@@ -67,7 +73,6 @@ export default function UpcomingBookings() {
         now.setHours(0, 0, 0, 0);
 
         const formatted = (Array.isArray(data) ? data : [])
-          .filter((b) => !b.service)
           .sort((a, b) => new Date(a.startDate || a.date || a.createdAt) - new Date(b.startDate || b.date || b.createdAt))
           .map((b) => {
             const due = new Date(b.startDate || b.date || b.createdAt);
@@ -84,6 +89,8 @@ export default function UpcomingBookings() {
             const urgency = isToday ? 'today' : isTomorrow ? 'tomorrow' : diffDays <= 3 ? 'soon' : 'upcoming';
 
             const checkout = new Date(b.endDate || b.startDate || b.date || b.createdAt);
+            const awaitingOutcome = ['helper', 'service'].includes(type) && checkout < new Date() &&
+              ['confirmed', 'approved', 'assigned', 'enroute', 'ongoing', 'work_completed'].includes(b.status);
             const dateLabel = isStay
               ? isMonthlyRental
                 ? `Move-in ${new Date(b.moveInDate || b.startDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}${b.leaseDuration ? ` · ${b.leaseDuration}` : ''}`
@@ -109,7 +116,8 @@ export default function UpcomingBookings() {
               dateStr: dateLabel,
               timeStr: isStay ? '' : due.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
               diffDays,
-              isUpcoming: isStay ? dayKey(checkout) >= dayKey(now) : due >= now,
+              isUpcoming: isStay ? dayKey(checkout) >= dayKey(now) : checkout >= new Date() || awaitingOutcome,
+              awaitingOutcome,
               isStay,
               isMonthlyRental,
               endDate: b.endDate || b.startDate,
@@ -195,8 +203,16 @@ export default function UpcomingBookings() {
   };
 
   const syncBookingRecord = (id, patch) => {
-    setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-    setSelectedBooking((prev) => (prev?.id === id ? { ...prev, ...patch } : prev));
+    const merge = (booking) => ({ ...booking, ...patch,
+      ...(patch.startDate && patch.startDate !== booking.startDate && booking.isStay ? {
+        dateStr: booking.isMonthlyRental
+          ? `Move-in ${new Date(patch.startDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}${booking.leaseDuration ? ` · ${booking.leaseDuration}` : ''}`
+          : `${new Date(patch.startDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })} – ${new Date(patch.endDate || booking.endDate).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}`,
+      } : {}),
+      raw: { ...booking.raw, ...patch },
+    });
+    setBookings((prev) => prev.map((b) => (b.id === id ? merge(b) : b)));
+    setSelectedBooking((prev) => (prev?.id === id ? merge(prev) : prev));
   };
 
   const handleCancelBooking = async (booking) => {
@@ -301,7 +317,7 @@ export default function UpcomingBookings() {
     return bookings.filter((b) => {
       const outcome = getBookingOutcomeSummary(b);
       if (filterOutcome === 'active' && (['cancelled', 'declined', 'completed'].includes(b.status) || !b.isUpcoming)) return false;
-      if (filterOutcome === 'attention' && !outcome.hasPaymentFailure && !outcome.isDisputed && b.status !== 'work_completed') return false;
+      if (filterOutcome === 'attention' && !outcome.hasPaymentFailure && !outcome.isDisputed && b.status !== 'work_completed' && !b.awaitingOutcome) return false;
       if (filterOutcome === 'closed' && !['cancelled', 'declined', 'completed'].includes(b.status) && b.isUpcoming) return false;
       if (filterType !== 'all' && b.type !== filterType) return false;
       if (filterUrgency === 'today' && !b.isToday) return false;
@@ -381,6 +397,10 @@ export default function UpcomingBookings() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-6">
+        <label className="mb-4 block md:hidden">
+          <span className="sr-only">Search bookings</span>
+          <input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search bookings or address" className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900" />
+        </label>
         {/* Category & Urgency Filter Chips */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-gray-100">
           {/* Type Filters */}
@@ -389,12 +409,13 @@ export default function UpcomingBookings() {
               { id: 'all', label: 'All ', emoji: '✨' },
               { id: 'listing', label: 'Stays ', emoji: '🏡' },
               { id: 'helper', label: 'Helpers', emoji: '🧹' },
+              { id: 'service', label: 'Services', emoji: '🛠️' },
               { id: 'event', label: 'Events', emoji: '🎟️' }
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setFilterType(tab.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-black transition-all cursor-pointer ${
+                className={`flex min-h-11 shrink-0 items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-black transition-all cursor-pointer ${
                   filterType === tab.id
                     ? 'bg-slate-900 text-white shadow-md ring-2 ring-slate-900'
                     : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200/80'
@@ -411,7 +432,7 @@ export default function UpcomingBookings() {
             {[
               { id: 'active', label: 'Active' },
               { id: 'attention', label: 'Needs Action' },
-              { id: 'closed', label: 'Cancelled & Past' },
+              { id: 'closed', label: 'History' },
               { id: 'all', label: 'All' }
             ].map((o) => (
               <button
@@ -567,7 +588,7 @@ export default function UpcomingBookings() {
 
                     {/* Urgency Pill */}
                     <div className={`absolute top-3 right-3 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider shadow-md backdrop-blur-md ${u.pill}`}>
-                      {b.isToday ? 'Today' : b.isTomorrow ? 'Tomorrow' : `${b.diffDays}d left`}
+                      {b.awaitingOutcome ? 'Outcome needed' : b.isToday ? 'Today' : b.isTomorrow ? 'Tomorrow' : `${b.diffDays}d left`}
                     </div>
 
                     {/* Type Badge */}
@@ -653,7 +674,7 @@ export default function UpcomingBookings() {
                 <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-10">
                   <div className="flex items-center gap-1.5">
                     <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-md ${urgencyStyles[selectedBooking.urgency]?.pill || 'bg-rose-500 text-white'}`}>
-                      {selectedBooking.isToday ? '⚡ Due Today' : selectedBooking.isTomorrow ? '⏰ Due Tomorrow' : `🗓️ Due in ${selectedBooking.diffDays} days`}
+                      {selectedBooking.awaitingOutcome ? 'Outcome needed' : selectedBooking.isToday ? '⚡ Due Today' : selectedBooking.isTomorrow ? '⏰ Due Tomorrow' : `🗓️ Due in ${selectedBooking.diffDays} days`}
                     </span>
                     <span className="px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-md border border-white/20 text-white text-[9px] font-black uppercase tracking-widest">
                       {selectedBooking.type}
@@ -698,6 +719,42 @@ export default function UpcomingBookings() {
                     {selectedOutcome?.stateLabel || selectedBooking.status}
                   </span>
                 </div>
+
+                {!selectedBooking.isStay && <CustomerBookingTimeline key={`timeline-${selectedBooking.id}`} booking={selectedBooking.raw} onUpdated={(patch) => syncBookingRecord(selectedBooking.id, patch)} />}
+                {selectedBooking.isStay && <StayBookingJourney key={`stay-${selectedBooking.id}`} booking={selectedBooking.raw} viewerRole="customer" onUpdated={(patch) => syncBookingRecord(selectedBooking.id, patch)} />}
+                <ServiceBookingJourney
+                  key={selectedBooking.id}
+                  booking={selectedBooking.raw}
+                  viewerRole="customer"
+                  onCompletionConfirmed={() => setRatingBooking(selectedBooking)}
+                  onUpdated={(patch) => {
+                    const merge = (booking) => ({
+                      ...booking,
+                      ...(patch.status ? { status: patch.status } : {}),
+                      ...(patch.startDate ? {
+                        startDate: patch.startDate,
+                        endDate: patch.endDate || booking.endDate,
+                        dateStr: new Date(patch.startDate).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+                        timeStr: new Date(patch.startDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                      } : {}),
+                      raw: { ...booking.raw, ...patch },
+                    });
+                    setBookings((prev) => prev.map((booking) => booking.id === selectedBooking.id ? merge(booking) : booking));
+                    setSelectedBooking((prev) => prev?.id === selectedBooking.id ? merge(prev) : prev);
+                  }}
+                />
+                <BookingCheckIn
+                  booking={selectedBooking.raw}
+                  viewerRole="customer"
+                  onUpdated={(patch) => {
+                    setBookings((prev) => prev.map((booking) => booking.id === selectedBooking.id ? { ...booking, raw: { ...booking.raw, ...patch } } : booking));
+                    setSelectedBooking((prev) => prev?.id === selectedBooking.id ? { ...prev, raw: { ...prev.raw, ...patch } } : prev);
+                  }}
+                />
+                <BookingReminderSettings key={`reminders-${selectedBooking.id}`} booking={selectedBooking.raw} onUpdated={(patch) => syncBookingRecord(selectedBooking.id, patch)} />
+                {['listing', 'event'].includes(selectedBooking.type) && selectedBooking.itemId && (
+                  <SaveBookingProvider key={selectedBooking.itemId} itemId={selectedBooking.itemId} itemType={selectedBooking.type} label={selectedBooking.type === 'listing' ? 'stay' : 'event'} />
+                )}
 
                 {/* Provider Card */}
                 <div className="p-4 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between">
@@ -805,7 +862,7 @@ export default function UpcomingBookings() {
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Payment status</dt><dd className="text-right font-bold">{selectedBooking.paymentStatus}</dd></div>
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Confirmation</dt><dd className="text-right font-bold">{selectedBooking.paymentConfirmedBy}</dd></div>
                   </dl>
-                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Payment and cancellation:</strong> {selectedBooking.isMonthlyRental ? 'LoopOut does not collect rent. Withdraw an unaccepted inquiry here; after the host accepts, follow the lease and cancellation terms you agree directly with the host.' : selectedBooking.isStay ? 'LoopOut does not collect accommodation payments. Arrange payment directly with the host. You can cancel up to 48 hours before check-in; after that, contact the host and LoopOut support.' : 'LoopOut does not automatically hold or refund direct payments; open a dispute or contact support below if there is an issue.'}</p>
+                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Payment and cancellation:</strong> {selectedBooking.isMonthlyRental ? 'LoopOut does not collect rent. Withdraw an unaccepted inquiry here; after the host accepts, follow the lease and cancellation terms you agree directly with the host.' : selectedBooking.isStay ? 'LoopOut does not collect accommodation payments. Arrange payment directly with the host. You can withdraw an unaccepted request before check-in or cancel a confirmed stay up to 48 hours before check-in. Contact the host and LoopOut support after that.' : 'Withdraw an unaccepted request before it starts. Confirmed bookings can be cancelled up to 48 hours before the start. LoopOut does not automatically refund direct payments. Contact the provider or support if needed.'}</p>
                   {selectedOutcome?.cancelDisabledReason && (
                     <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">{selectedOutcome.cancelDisabledReason}</p>
                   )}
@@ -816,7 +873,7 @@ export default function UpcomingBookings() {
                         onClick={() => { setShowCancelForm(true); setShowDisputeForm(false); }}
                         className="min-h-[38px] rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
                       >
-                        Cancel booking
+                        {selectedBooking.status === 'pending' ? 'Withdraw request' : 'Cancel booking'}
                       </button>
                     )}
                     {selectedOutcome?.canDispute && !showDisputeForm && (
@@ -830,7 +887,7 @@ export default function UpcomingBookings() {
                     )}
                     <button
                       type="button"
-                      onClick={() => { setSelectedBooking(null); navigate(SUPPORT_ROUTES.contact); }}
+                      onClick={() => { navigate(`${SUPPORT_ROUTES.contact}?bookingId=${selectedBooking.id}`); setSelectedBooking(null); }}
                       className="min-h-[38px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100"
                     >
                       Contact Support
@@ -846,6 +903,12 @@ export default function UpcomingBookings() {
 
                   {showCancelForm && (
                     <div className="mt-3 space-y-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3">
+                      <p className="text-xs text-slate-600 dark:text-slate-300">The provider will be notified. Arrange any direct-payment refund with the provider or LoopOut support.</p>
+                      <label className="block text-xs font-bold text-rose-900">Choose a reason
+                        <select value={['Plans changed', 'Need a different time', 'Booked by mistake'].includes(cancelReason) ? cancelReason : ''} onChange={(event) => setCancelReason(event.target.value)} className="mt-1 block w-full rounded-lg border border-rose-200 bg-white p-2 text-xs text-slate-900">
+                          <option value="">Enter my own reason</option><option>Plans changed</option><option>Need a different time</option><option>Booked by mistake</option>
+                        </select>
+                      </label>
                       <label className="block text-xs font-bold text-rose-900">
                         Reason for cancellation
                         <textarea
@@ -884,7 +947,7 @@ export default function UpcomingBookings() {
                 </div>
 
                 {/* Work Completion Banner for Client Closure */}
-                {selectedBooking.status === 'work_completed' && (
+                {selectedBooking.status === 'work_completed' && !selectedBooking.raw?.helper && !selectedBooking.raw?.service && (
                   <div className="p-4 bg-gradient-to-r from-purple-50 via-indigo-50 to-rose-50 border-2 border-purple-200 rounded-2xl space-y-3">
                     <div className="flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center text-sm shadow-md">
@@ -935,7 +998,6 @@ export default function UpcomingBookings() {
                         <span>Rate Pro</span>
                       </button>}
                     </div>
-                    {selectedBooking.type === 'helper' && selectedBooking.itemRoute && <button type="button" onClick={() => { setSelectedBooking(null); navigate(selectedBooking.itemRoute); }} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-800 hover:bg-slate-50">Book this professional again</button>}
                   </div>
                 )}
 
@@ -950,6 +1012,9 @@ export default function UpcomingBookings() {
 
               {/* Modal Footer Actions */}
               <div className="p-4 border-t border-slate-100 bg-white flex items-center gap-2">
+                {['completed', 'cancelled', 'declined'].includes(selectedBooking.status) && selectedBooking.itemRoute && (
+                  <button type="button" onClick={() => { const route = selectedBooking.itemRoute; setSelectedBooking(null); navigate(route); }} className="min-h-11 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white">Book again</button>
+                )}
                 {selectedBooking.itemRoute && (
                   <button
                     onClick={() => navigate(selectedBooking.itemRoute)}

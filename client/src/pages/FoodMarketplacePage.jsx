@@ -68,6 +68,8 @@ import {
   updateCourierLiveLocation
 } from '../services/lunchService';
 import DeliveryRouteTracker, { getDeliveryTrackingState } from '../components/food/DeliveryRouteTracker';
+import FoodTableBookings from '../components/food/FoodTableBookings';
+import FoodOrderJourney from '../components/food/FoodOrderJourney';
 import { geocodeAddress } from '../utils/geocoding';
 import { uploadFiles } from '../services/upload.service';
 import {
@@ -79,6 +81,7 @@ import { loadMarketplaceFoodBasket, saveMarketplaceFoodBasket } from '../utils/f
 import { isFoodImageUrl } from '../components/home/foodShared';
 
 const formatPrice = (price) => `R${Number(price || 0).toFixed(2)}`;
+const orderStatusEmoji = (status) => ({ Pending: '⏳', Preparing: '👩‍🍳', 'Ready for Collection': '✅', 'Out for Delivery': '🚚', Completed: '🎉', Cancelled: '❌' })[status] || '📋';
 const formatCompactPrice = (price) => {
   const num = Number(price || 0);
   return `R${num.toFixed(2).replace(/\.00$/, '')}`;
@@ -730,6 +733,7 @@ export default function FoodMarketplacePage() {
   // ── 3 Primary Navigation Tabs: 'orders' (Customer Order Food Manager) | 'my-menu' (Your Menus) | 'other-shops' (Other Shops & Menus)
   const [activeTab, setActiveTab] = useState(() => {
     if (location.state?.tab) return location.state.tab;
+    if (new URLSearchParams(location.search).get('view') === 'tables') return 'tables';
     if (location.state?.selectedShopId) return 'other-shops';
     return 'explore'; // Default: Customer-first food browsing & ordering!
   });
@@ -2019,8 +2023,10 @@ export default function FoodMarketplacePage() {
         message: `Table request submitted to ${currentShop.name} for ${booking.guests} guests on ${booking.date} at ${booking.time}.`
       });
       setBooking({ date: '', time: '12:30', guests: '2', name: currentUser?.username || '', phone: '' });
+      setActiveTab('tables');
     } catch (err) {
       console.error("Booking error:", err);
+      setNotice({ type: 'error', message: err.message || 'Could not request this table. Please try again.' });
     }
   };
 
@@ -2338,7 +2344,7 @@ export default function FoodMarketplacePage() {
 
               <div className="flex min-w-0 items-center gap-2">
                 <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400">
-                  <UtensilsCrossed className="h-4 w-4" />
+                  <span aria-hidden="true" className="text-lg">🍽️</span>
                 </span>
                 <h1 className="truncate text-base font-extrabold tracking-tight text-gray-900 dark:text-white sm:text-2xl">
                   LoopOut Food
@@ -2416,18 +2422,19 @@ export default function FoodMarketplacePage() {
           aria-label="Food navigation"
           className={`mb-5 grid gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-gray-200/90 dark:bg-gray-900 dark:ring-gray-800 ${
             isShopOwner && isCourierEligible
-              ? 'grid-cols-2 sm:grid-cols-5'
+              ? 'grid-cols-2 sm:grid-cols-6'
               : (isShopOwner || isCourierEligible)
-                ? 'grid-cols-2 sm:grid-cols-4'
-                : 'grid-cols-3'
+                ? 'grid-cols-2 sm:grid-cols-5'
+                : 'grid-cols-2 sm:grid-cols-4'
           }`}
         >
           {[
-            { key: 'explore', label: 'Stores', icon: <Store className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> },
-            { key: 'all-food', label: 'All Dishes', icon: <UtensilsCrossed className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> },
-            { key: 'orders', label: 'My Orders', icon: <ShoppingBag className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />, badge: myCustomerOrders.length || null },
-            ...(isShopOwner ? [{ key: 'my-shop', label: 'My Store', icon: <ChefHat className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />, badge: liveKitchenQueue.length || null }] : []),
-            ...(isCourierEligible ? [{ key: 'courier', label: 'Courier', icon: <Truck className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />, badge: ((courierJobs.myJobs || []).filter((j) => !['Completed', 'Cancelled'].includes(j.status)).length + (courierJobs.availableJobs || []).length) || null }] : [])
+            { key: 'explore', label: 'Stores', icon: '🏪' },
+            { key: 'all-food', label: 'All Dishes', icon: '🍽️' },
+            { key: 'orders', label: 'My Orders', icon: '🛍️', badge: myCustomerOrders.length || null },
+            { key: 'tables', label: 'Tables', icon: '🪑' },
+            ...(isShopOwner ? [{ key: 'my-shop', label: 'My Store', icon: '👩‍🍳', badge: liveKitchenQueue.length || null }] : []),
+            ...(isCourierEligible ? [{ key: 'courier', label: 'Courier', icon: '🚚', badge: ((courierJobs.myJobs || []).filter((j) => !['Completed', 'Cancelled'].includes(j.status)).length + (courierJobs.availableJobs || []).length) || null }] : [])
           ].map((tab) => {
             const isTabActive = activeTab === tab.key || (tab.key === 'explore' && activeTab === 'other-shops');
             return (
@@ -2449,7 +2456,7 @@ export default function FoodMarketplacePage() {
                     : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100'
                 }`}
               >
-                {tab.icon}
+                <span aria-hidden="true" className="shrink-0 text-sm">{tab.icon}</span>
                 <span className="truncate">{tab.label}</span>
                 {tab.badge > 0 && (
                   <span className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold ${
@@ -2572,10 +2579,10 @@ export default function FoodMarketplacePage() {
 
                 <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide no-scrollbar" role="toolbar" aria-label="Filter stores">
                   {[
-                    { id: 'all', label: 'All stores' },
-                    { id: 'open', label: 'Open now' },
-                    { id: 'delivery', label: 'Delivery' },
-                    { id: 'top-rated', label: 'Top rated 4.0+' },
+                    { id: 'all', label: 'All stores', emoji: '🏪' },
+                    { id: 'open', label: 'Open now', emoji: '🟢' },
+                    { id: 'delivery', label: 'Delivery', emoji: '🚚' },
+                    { id: 'top-rated', label: 'Top rated 4.0+', emoji: '⭐' },
                   ].map((chip) => {
                     const active = shopQuickFilter === chip.id;
                     return (
@@ -2589,7 +2596,7 @@ export default function FoodMarketplacePage() {
                             : 'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800'
                         }`}
                       >
-                        {chip.label}
+                        <span aria-hidden="true" className="mr-1.5">{chip.emoji}</span>{chip.label}
                       </button>
                     );
                   })}
@@ -2693,10 +2700,10 @@ export default function FoodMarketplacePage() {
                             </p>
 
                             <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-gray-700 dark:text-gray-200">
-                              <span>Collection</span>
+                              <span><span aria-hidden="true">🛍️ </span>Collection</span>
                               {shop.deliveryEnabled === true && (
                                 <span className="text-emerald-700 dark:text-emerald-400">
-                                  {Number(shop.deliveryFee) > 0 ? `Delivery · R${Number(shop.deliveryFee).toFixed(0)}` : 'Delivery available'}
+                                  <span aria-hidden="true">🚚 </span>{Number(shop.deliveryFee) > 0 ? `Delivery · R${Number(shop.deliveryFee).toFixed(0)}` : 'Delivery available'}
                                 </span>
                               )}
                               {shop.deliveryEnabled === true && Number(shop.deliveryRadiusKm) > 0 && (
@@ -2948,7 +2955,7 @@ export default function FoodMarketplacePage() {
                           </div>
                         </div>
                         <span className={`text-[10px] font-bold px-2 py-1 rounded-full whitespace-nowrap ${statusColors[order.status] || 'bg-gray-100 text-gray-600'}`}>
-                          {order.status}
+                          <span aria-hidden="true">{orderStatusEmoji(order.status)} </span>{order.status}
                         </span>
                       </button>
                     );
@@ -3027,7 +3034,7 @@ export default function FoodMarketplacePage() {
                     className="max-w-[112px] rounded-lg bg-white px-2.5 py-2 text-xs text-gray-700 ring-1 ring-gray-200 focus:outline-none focus:ring-amber-400 dark:bg-gray-900 dark:text-gray-200 dark:ring-gray-800"
                   >
                     {FOOD_CATEGORIES.map((category) => (
-                      <option key={category.id} value={category.id}>{category.name}</option>
+                      <option key={category.id} value={category.id}>{category.icon} {category.name}</option>
                     ))}
                   </select>
                   {menuTags.length > 2 && (
@@ -3263,6 +3270,8 @@ export default function FoodMarketplacePage() {
         {/* ══════════════════════════════════════════════════════ */}
         {/* TAB: MY ORDERS (Customer order history)              */}
         {/* ══════════════════════════════════════════════════════ */}
+        {activeTab === 'tables' && (currentUser ? <FoodTableBookings /> : <p className="text-sm text-gray-600 dark:text-gray-300">Please <button onClick={() => navigate('/sign-in')} className="font-bold text-blue-700">sign in</button> to view table bookings.</p>)}
+
         {activeTab === 'orders' && (
           <div className="space-y-4">
             <h2 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
@@ -3299,7 +3308,7 @@ export default function FoodMarketplacePage() {
                           </div>
                         </div>
                         <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${statusColors[order.status] || 'bg-gray-100 text-gray-600'}`}>
-                          {order.status}
+                          <span aria-hidden="true">{orderStatusEmoji(order.status)} </span>{order.status}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[11px]">
@@ -3895,7 +3904,7 @@ export default function FoodMarketplacePage() {
                               Mark Picked Up
                             </button>
                           )}
-                          {['assigned', 'picked_up'].includes(stage) && (
+                          {stage === 'picked_up' && (
                             <button
                               type="button"
                               disabled={Boolean(dispatchBusyId)}
@@ -3905,7 +3914,7 @@ export default function FoodMarketplacePage() {
                               Start Delivery (On the way)
                             </button>
                           )}
-                          {['picked_up', 'en_route'].includes(stage) && (
+                          {stage === 'en_route' && (
                             <button
                               type="button"
                               disabled={Boolean(dispatchBusyId)}
@@ -3915,14 +3924,14 @@ export default function FoodMarketplacePage() {
                               Mark Arrived
                             </button>
                           )}
-                          <button
+                          {stage === 'arrived' && <button
                             type="button"
                             disabled={Boolean(dispatchBusyId)}
                             onClick={() => handleCourierStageUpdate(jobId, 'delivered')}
                             className="rounded-xl bg-gray-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900"
                           >
                             Confirm Delivered
-                          </button>
+                          </button>}
                           {stage === 'assigned' && (
                             <button
                               type="button"
@@ -4001,7 +4010,7 @@ export default function FoodMarketplacePage() {
               <div className="sticky top-0 z-20 bg-white dark:bg-gray-900 p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                    <ShoppingBag className="h-4 w-4 text-amber-500" /> Review &amp; Confirm Order
+                    <span aria-hidden="true">🛍️</span> Review &amp; Confirm Order
                   </h3>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400">Review items, fulfilment, and total before placing order</p>
                 </div>
@@ -4106,8 +4115,8 @@ export default function FoodMarketplacePage() {
                     <fieldset className="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
                       <legend className="px-1 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-200">How would you like to receive it?</legend>
                       <div className="mt-1 grid grid-cols-2 gap-2">
-                        <button type="button" onClick={() => setFulfilment('pickup')} className={`rounded-lg px-3 py-2 text-xs font-bold transition ${fulfilment === 'pickup' ? 'bg-amber-500 text-white' : 'bg-white text-gray-700 ring-1 ring-amber-200 dark:bg-gray-900 dark:text-gray-200'}`}>Collection</button>
-                        <button type="button" onClick={() => setFulfilment('delivery')} className={`rounded-lg px-3 py-2 text-xs font-bold transition ${fulfilment === 'delivery' ? 'bg-amber-500 text-white' : 'bg-white text-gray-700 ring-1 ring-amber-200 dark:bg-gray-900 dark:text-gray-200'}`}>Shop delivery</button>
+                        <button type="button" onClick={() => setFulfilment('pickup')} className={`rounded-lg px-3 py-2 text-xs font-bold transition ${fulfilment === 'pickup' ? 'bg-amber-500 text-white' : 'bg-white text-gray-700 ring-1 ring-amber-200 dark:bg-gray-900 dark:text-gray-200'}`}><span aria-hidden="true">🛍️ </span>Collection</button>
+                        <button type="button" onClick={() => setFulfilment('delivery')} className={`rounded-lg px-3 py-2 text-xs font-bold transition ${fulfilment === 'delivery' ? 'bg-amber-500 text-white' : 'bg-white text-gray-700 ring-1 ring-amber-200 dark:bg-gray-900 dark:text-gray-200'}`}><span aria-hidden="true">🚚 </span>Shop delivery</button>
                       </div>
                       {fulfilment === 'delivery' && <p className="mt-2 text-[10px] leading-relaxed text-amber-900 dark:text-amber-100">Delivery fee: {formatPrice(checkoutDeliveryFee)}. Route line, ETA, arrival alert, and driver contact unlock once a courier is assigned.</p>}
                     </fieldset>
@@ -4174,7 +4183,7 @@ export default function FoodMarketplacePage() {
 
                 <div className="bg-amber-50 dark:bg-amber-950/30 rounded-lg p-3 text-center">
                   <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center justify-center gap-1.5">
-                    <CreditCard className="h-3.5 w-3.5" /> {fulfilment === 'delivery' ? 'Payment is arranged directly with the shop' : 'Pay at counter when you collect · No online charge now'}
+                    <span aria-hidden="true">💳</span> {fulfilment === 'delivery' ? 'Payment is arranged directly with the shop' : 'Pay at counter when you collect · No online charge now'}
                   </p>
                 </div>
 
@@ -4300,6 +4309,7 @@ export default function FoodMarketplacePage() {
                     )}
 
                     {/* Live Delivery Assignment, Route, ETA, Arrival Alert & Contact (post-assignment only) */}
+                    {(isMyOrder || ownsShopOrder || isAssignedCourierForOrd) && <FoodOrderJourney key={ordId} order={ord} role={isMyOrder ? 'customer' : ownsShopOrder ? 'owner' : 'courier'} onUpdated={(updated) => mergeUpdatedOrder({ ...ord, ...updated })} />}
                     {ord.fulfilment === 'delivery' && (
                       <DeliveryRouteTracker order={ord} />
                     )}
@@ -4394,7 +4404,7 @@ export default function FoodMarketplacePage() {
                           </form>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
-                            {['picked_up', 'en_route', 'arrived', 'delivered'].map((stage) => (
+                            {({ assigned: ['picked_up'], picked_up: ['en_route'], en_route: ['arrived'], arrived: ['delivered'] }[ordTracking.assignmentStatus] || []).map((stage) => (
                               <button
                                 key={stage}
                                 type="button"
@@ -4466,26 +4476,6 @@ export default function FoodMarketplacePage() {
                       >
                         {ord.fulfilment === 'delivery' ? 'Confirm delivery received' : 'I collected it — complete order'}
                       </button>
-                    )}
-
-                    {isMyOrder && ['Pending', 'Preparing'].includes(ord.status) && (
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-gray-800/70">
-                        <p className="text-xs text-gray-600 dark:text-gray-300">Cancel before the shop marks your order ready.</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPendingConfirm({
-                              title: 'Cancel food order?',
-                              message: 'You can cancel before the shop marks your order ready.',
-                              confirmLabel: 'Cancel order',
-                              onConfirm: () => handleStatusUpdate(ordId, 'Cancelled'),
-                            });
-                          }}
-                          className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-rose-950/30"
-                        >
-                          Cancel order
-                        </button>
-                      </div>
                     )}
 
                     {/* Rate Button (Customer, Completed) */}

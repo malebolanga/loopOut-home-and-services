@@ -94,7 +94,7 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
   // Status badge styling
   const statusConfig = {
     scheduled: { label: 'Scheduled', next: 'Next: boarding', bg: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300' },
-    boarding: { label: 'Boarding', next: 'Next: depart', bg: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300' },
+    boarding: { label: 'Boarding · bookings open', next: 'Next: depart', bg: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300' },
     en_route: { label: 'Departed · en route', next: 'Next: arrival', bg: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300' },
     arrived: { label: 'Arrived', next: 'Next: complete trip', bg: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300' },
     completed: { label: 'Completed', next: 'Trip finished', bg: 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400' },
@@ -209,6 +209,7 @@ const ShuttleCard = ({ shuttle, onSelectSeat, onLocateOnMap, onUpdateSchedule, c
                   )}
                 </span>
               </div>
+              {currentStatus === 'scheduled' && !leavesWhenFull && <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">Trip status switches to Boarding automatically 1 hour before departure.</p>}
             </div>
 
             {/* Pitstops along route */}

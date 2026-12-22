@@ -950,7 +950,7 @@ const ShuttlePage = () => {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col relative">
+    <div className="relative flex h-screen min-h-0 w-full min-w-0 max-w-none flex-col overflow-hidden bg-gray-100 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
       {/* ── Top Sleek Uber Navigation Bar ─────────────────────────────── */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-b border-gray-200/80 dark:border-gray-800 px-3 sm:px-6 py-2.5 shadow-sm">
         <div className="mx-auto flex w-full max-w-7xl min-w-0 items-center">
@@ -1028,7 +1028,7 @@ const ShuttlePage = () => {
       </header>
 
       {/* ── Main Uber Layout: 100% Full Width Map Edge-to-Edge with 100% Bottom Card ── */}
-      <main className="flex-1 w-full h-full relative overflow-hidden flex flex-col">
+      <main className="relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden p-0">
         {hasActiveRouteSearch && (
           <div className="pointer-events-none absolute left-3 right-20 top-3 z-[1050] flex justify-start sm:left-4">
             <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-yellow-400/80 bg-gray-950/90 px-3 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur">
@@ -1142,7 +1142,7 @@ const ShuttlePage = () => {
         )}
 
         {/* BIG MAP FILLING FULL SCREEN */}
-        <div className="w-full h-full flex-1">
+        <div className="h-full min-h-0 w-full min-w-0 flex-1">
           <ShuttleMap
             shuttles={visibleMapVehicles}
             matchedShuttleIds={matchedShuttleIds}

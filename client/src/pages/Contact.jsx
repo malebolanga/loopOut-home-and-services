@@ -1,11 +1,14 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
 
 export default function ContactPage() {
+  const [searchParams] = useSearchParams();
+  const bookingId = searchParams.get('bookingId') || '';
   const [formData, setFormData] = useState({
     name: '',
     email: '',
-    message: '',
+    message: /^[a-f\d]{24}$/i.test(bookingId) ? `I need help with booking ${bookingId}.\n\n` : '',
   });
 
   const [submitted, setSubmitted] = useState(false);

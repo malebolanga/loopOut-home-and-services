@@ -1,3 +1,5 @@
+import { MAP_PROVIDERS } from '../maps/mapProviders';
+import MapLayerControls from '../maps/MapLayerControls';
 import React, { useEffect, useRef, useState } from 'react';
 import { 
   MapPin, 
@@ -27,36 +29,6 @@ import { subscribePublicSse } from '../../utils/sseClient';
 import { getOrderedRouteCities, normalizeCityKey, normalizeRouteStopsList } from '../../utils/shuttleRouteUtils';
 
 const SA_CENTER = { lat: -26.2041, lng: 28.0473 }; // Johannesburg / central transport hub
-
-const MAP_PROVIDERS = {
-  googleRoad: {
-    id: 'googleRoad',
-    name: 'Road Map',
-    shortName: 'Road',
-    description: 'Street navigation & roads',
-    url: 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-    maxZoom: 20,
-    subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-  },
-  googleSatellite: {
-    id: 'googleSatellite',
-    name: 'Satellite',
-    shortName: 'Satellite',
-    description: 'High-res satellite & terrain',
-    url: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', // Google Hybrid: Satellite with road names & labels
-    maxZoom: 20,
-    subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-  },
-  voyager: {
-    id: 'voyager',
-    name: 'Clean View',
-    shortName: 'Clean',
-    description: 'Clean cartographic map',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    maxZoom: 19,
-    subdomains: ['a', 'b', 'c', 'd'],
-  },
-};
 
 const isValidCoord = (lat, lng) => {
   if (lat === null || lat === undefined || lat === '' || lng === null || lng === undefined || lng === '') return false;
@@ -1330,40 +1302,7 @@ const ShuttleMap = ({
         }
       `}</style>
 
-      {/* ── Bottom-Left: Compact vertical map layer controls ── */}
-      {controlsVisible && <div aria-label="Map display controls" className="absolute bottom-3 left-3 z-[1000] flex flex-col overflow-hidden rounded-2xl border border-gray-200/90 bg-white/95 shadow-xl backdrop-blur-md dark:border-gray-700/90 dark:bg-gray-900/95">
-        <button
-          type="button"
-          onClick={() => {
-            switchMapStyle('googleRoad');
-            setIsLiveRadarMode(false);
-          }}
-          aria-label="Road map"
-          className={`flex h-10 w-10 items-center justify-center transition-all ${
-            mapStyle === 'googleRoad' && !isLiveRadarMode
-              ? 'bg-teal-600 text-white'
-              : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
-          }`}
-          title="Road Map: Street navigation and road network"
-        >
-          <MapIcon className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            switchMapStyle('googleSatellite');
-            setIsLiveRadarMode(false);
-          }}
-          aria-label="Satellite map"
-          className={`flex h-10 w-10 items-center justify-center border-t border-gray-100 transition-all dark:border-gray-800 ${
-            mapStyle === 'googleSatellite' && !isLiveRadarMode
-              ? 'bg-teal-600 text-white'
-              : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
-          }`}
-          title="Satellite: Aerial photography with roads and terrain"
-        >
-          <Satellite className="h-4 w-4" />
-        </button>
+      {controlsVisible && <MapLayerControls mapStyle={isLiveRadarMode ? null : mapStyle} onChange={(style) => { switchMapStyle(style); setIsLiveRadarMode(false); }}>
         <button
           type="button"
           onClick={handleToggleLiveRadar}
@@ -1377,7 +1316,8 @@ const ShuttleMap = ({
         >
           <Radio className="h-4 w-4" />
         </button>
-      </div>}
+      </MapLayerControls>}
+
 
       {/* ── Top-Right: Floating Utility Controls ── */}
       {controlsVisible && <div className="absolute top-3 right-3 z-[1000] flex flex-col items-end gap-2">

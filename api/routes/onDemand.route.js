@@ -1,6 +1,7 @@
 import express from 'express';
 import { verifyToken } from '../utils/verifyUser.js';
-import { cancelOnDemandJob, createOnDemandJob, getWorkerAvailability, listOnDemandJobs, respondToOnDemandJob, respondToOnDemandQuote, submitOnDemandQuote, updateOnDemandJobStatus, updateWorkerAvailability } from '../controllers/onDemand.controller.js';
+import { cancelOnDemandJob, createOnDemandJob, followUpOnDemandJob, getWorkerAvailability, listOnDemandJobs, respondToOnDemandJob, respondToOnDemandQuote, submitOnDemandQuote, updateOnDemandJobStatus, updateWorkerAvailability } from '../controllers/onDemand.controller.js';
+import { requestOnDemandCheckIn, respondToOnDemandCheckIn } from '../controllers/onDemand.controller.js';
 import { getTyreProviderProfile, saveTyreProviderProfile } from '../controllers/tyreProvider.controller.js';
 import { getMechanicProviderProfile, saveMechanicProviderProfile } from '../controllers/mechanicProvider.controller.js';
 
@@ -20,5 +21,8 @@ router.post('/:jobId/quote', wrap(submitOnDemandQuote));
 router.post('/:jobId/quote-response', wrap(respondToOnDemandQuote));
 router.patch('/:jobId/status', wrap(updateOnDemandJobStatus));
 router.post('/:jobId/cancel', wrap(cancelOnDemandJob));
+router.post('/:jobId/follow-up', wrap(followUpOnDemandJob));
+router.post('/:jobId/check-ins', wrap(requestOnDemandCheckIn));
+router.post('/:jobId/check-ins/:checkInId/respond', wrap(respondToOnDemandCheckIn));
 
 export default router;

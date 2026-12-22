@@ -20,6 +20,7 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
   const [finishing, setFinishing] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [arriving, setArriving] = useState(false);
+  const [changingStage, setChangingStage] = useState(false);
   const [tripCompleted, setTripCompleted] = useState(shuttle.currentStatus === 'completed');
   const [tripCancelled, setTripCancelled] = useState(shuttle.currentStatus === 'cancelled');
   const [delayEditorOpen, setDelayEditorOpen] = useState(false);
@@ -34,9 +35,47 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
   const [scanError, setScanError] = useState('');
   const [verification, setVerification] = useState(null);
   const [verifyingTicket, setVerifyingTicket] = useState(false);
+  const [sendingReminder, setSendingReminder] = useState(false);
+  const [reminderNotice, setReminderNotice] = useState(null);
   const scannerVideoRef = useRef(null);
   const [error, setError] = useState('');
   const tripEnded = tripCompleted || tripCancelled;
+  const passengerCount = passengers.reduce((count, booking) => count + (Number(booking.seatsBooked) || 1), 0);
+  const checkedInCount = passengers.reduce((count, booking) => count + (booking.checkedInAt ? Number(booking.seatsBooked) || 1 : 0), 0);
+
+  const sendDepartureReminder = async () => {
+    if (sendingReminder) return;
+    setSendingReminder(true);
+    setReminderNotice(null);
+    try {
+      const response = await axios.post(resolveApiUrl(`/api/shuttles/${shuttle._id}/departure-reminder`), {}, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      });
+      const { sent = 0, failed = 0 } = response.data;
+      setReminderNotice({ error: failed > 0, text: `${sent} reminder${sent === 1 ? '' : 's'} sent.${failed ? ` ${failed} could not be sent. Try again.` : sent === 0 ? ' No new paid bookings need a reminder.' : ''}` });
+    } catch (requestError) {
+      setReminderNotice({ error: true, text: requestError.response?.data?.message || 'Could not send departure reminders.' });
+    } finally {
+      setSendingReminder(false);
+    }
+  };
+
+  const advanceStage = async (currentStatus) => {
+    if (changingStage) return;
+    setChangingStage(true);
+    setReminderNotice(null);
+    try {
+      const response = await axios.put(resolveApiUrl(`/api/shuttles/update-location/${shuttle._id}`), { currentStatus }, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      });
+      if (!response.data?.success) throw new Error('Could not update trip status.');
+      onTripFinished?.(response.data.shuttle);
+    } catch (requestError) {
+      setReminderNotice({ error: true, text: requestError.response?.data?.message || requestError.message || 'Could not update trip status.' });
+    } finally {
+      setChangingStage(false);
+    }
+  };
 
   const refreshPassengers = useCallback(async () => {
     setLoading(true);
@@ -165,7 +204,7 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
     setScanError('');
     setVerification(null);
     try {
-      const response = await axios.post(resolveApiUrl('/api/shuttle-bookings/verify-ticket'), { ticketCode, bookingId }, {
+      const response = await axios.post(resolveApiUrl('/api/shuttle-bookings/verify-ticket'), { ticketCode, bookingId, shuttleId: shuttle._id }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       });
       if (!response.data?.success || !response.data?.valid) throw new Error('This ticket could not be verified.');
@@ -177,7 +216,7 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
     } finally {
       setVerifyingTicket(false);
     }
-  }, [refreshPassengers]);
+  }, [refreshPassengers, shuttle._id]);
 
   useEffect(() => {
     if (!scannerOpen) return undefined;
@@ -208,8 +247,15 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
         <div>
           <h4 id="trip-passengers-title" className="flex items-center gap-1.5 text-sm font-bold text-gray-900 dark:text-white"><Users className="h-4 w-4 text-teal-700" />Passengers on this trip <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] text-teal-900 dark:bg-teal-900 dark:text-teal-100">{passengers.length}</span></h4>
           <p className="mt-1 text-[11px] text-gray-600 dark:text-gray-300">Confirmed paid passengers for {shuttle.originCity} → {shuttle.destinationCity}.</p>
+          <p className="mt-1 text-xs font-semibold text-teal-800 dark:text-teal-200">{checkedInCount} of {passengerCount} seats checked in</p>
+          <p className="mt-1 text-[11px] text-gray-600 dark:text-gray-300">Trip status · {{ scheduled: 'Scheduled', boarding: 'Boarding', en_route: 'On the road', arrived: 'Arrived', completed: 'Completed', cancelled: 'Cancelled' }[shuttle.currentStatus] || 'Unknown'}</p>
         </div>
         <div className="grid w-full grid-cols-2 items-center gap-1.5 sm:flex sm:w-auto sm:shrink-0 sm:flex-wrap sm:justify-end">
+          {!tripEnded && ['scheduled', 'boarding'].includes(shuttle.currentStatus) && (
+            <button type="button" disabled={changingStage} onClick={() => advanceStage(shuttle.currentStatus === 'scheduled' ? 'boarding' : 'en_route')} className="rounded-lg bg-teal-700 px-2.5 py-1.5 text-[10px] font-bold text-white disabled:opacity-60">
+              {changingStage ? 'Updating…' : shuttle.currentStatus === 'scheduled' ? 'Open boarding' : 'Mark departed'}
+            </button>
+          )}
           {!tripEnded && shuttle.currentStatus === 'en_route' && (
             <button type="button" onClick={markArrived} disabled={arriving} className="inline-flex min-w-0 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2 py-1.5 text-[10px] font-bold text-white hover:bg-blue-700 disabled:opacity-60">
               <MapPin className="h-3.5 w-3.5" />{arriving ? 'Marking…' : 'Mark arrived'}
@@ -222,6 +268,7 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
           )}
           {!tripEnded && ['scheduled', 'boarding', 'en_route'].includes(shuttle.currentStatus) && (
             <>
+              {['scheduled', 'boarding'].includes(shuttle.currentStatus) && <button type="button" onClick={sendDepartureReminder} disabled={sendingReminder || loading || !passengers.length} className="min-w-0 rounded-lg border border-teal-300 bg-white px-2 py-1.5 text-[10px] font-bold text-teal-900 disabled:opacity-50 dark:bg-gray-900 dark:text-teal-200">{sendingReminder ? 'Sending…' : 'Remind passengers'}</button>}
               <button type="button" onClick={() => { setScannerOpen((open) => !open); setScanError(''); setVerification(null); }} className="min-w-0 rounded-lg border border-teal-300 bg-teal-50 px-2 py-1.5 text-[10px] font-bold text-teal-900 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/30 dark:text-teal-200">Scan ticket</button>
               <button type="button" onClick={() => { setDelayEditorOpen((open) => !open); setCancellationEditorOpen(false); }} className="min-w-0 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">Report delay</button>
               <button type="button" onClick={() => { setCancellationEditorOpen((open) => !open); setDelayEditorOpen(false); }} className="min-w-0 rounded-lg border border-rose-300 bg-rose-50 px-2 py-1.5 text-[10px] font-bold text-rose-800 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">Cancel trip</button>
@@ -233,6 +280,8 @@ const DriverTripPassengers = ({ shuttle, onTripFinished }) => {
           <button type="button" onClick={refreshPassengers} title="Refresh passengers" aria-label="Refresh passengers" className="justify-self-end rounded-lg p-1.5 text-gray-500 hover:bg-white dark:hover:bg-gray-800 sm:justify-self-auto"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
         </div>
       </div>
+
+      {reminderNotice && <p role={reminderNotice.error ? 'alert' : 'status'} className={`mb-3 rounded-lg px-3 py-2 text-xs font-semibold ${reminderNotice.error ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>{reminderNotice.text}</p>}
 
       {scannerOpen && !tripEnded && <div className="mb-3 rounded-xl border border-teal-200 bg-white p-3 dark:border-teal-900 dark:bg-gray-900"><div className="mb-2 flex items-center justify-between gap-2"><p className="text-xs font-bold text-teal-900 dark:text-teal-200">Scan passenger boarding pass</p><button type="button" onClick={() => setScannerOpen(false)} className="rounded-lg px-2 py-1 text-[10px] font-bold text-gray-600 dark:text-gray-300">Close</button></div><video ref={scannerVideoRef} autoPlay muted playsInline className="max-h-64 w-full rounded-xl bg-black object-cover" /><p className="mt-2 text-[10px] text-gray-500">Point the camera at the QR. The QR contains the printed ticket code, not a localhost link. You can also enter the code manually.</p>{shuttle.currentStatus !== 'boarding' && <p className="mt-1 text-[10px] font-bold text-amber-800 dark:text-amber-200">Set the shuttle to Boarding Now before verification can check the passenger in.</p>}</div>}
       {!tripEnded && ['scheduled', 'boarding', 'en_route'].includes(shuttle.currentStatus) && <form onSubmit={(event) => { event.preventDefault(); verifyTicketValue(manualTicketCode); }} className="mb-3 flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-3 sm:flex-row dark:border-gray-700 dark:bg-gray-900"><label className="flex-1 text-[10px] font-semibold text-gray-600 dark:text-gray-300">Ticket code<input value={manualTicketCode} onChange={(event) => setManualTicketCode(event.target.value.toUpperCase())} placeholder="SHTL-ABC123" className="mt-1 w-full rounded-lg border px-3 py-2 text-xs font-mono uppercase dark:border-gray-700 dark:bg-gray-950" /></label><button type="submit" disabled={verifyingTicket || !manualTicketCode.trim()} className="self-end rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{verifyingTicket ? 'Checking…' : 'Verify ticket'}</button></form>}

@@ -11,6 +11,7 @@ import {
   getMyDriverShuttles,
   getDriverOnlineStatus,
   setDriverOnlineStatus,
+  sendShuttleDepartureReminder,
 } from '../controllers/shuttle.controller.js';
 import { verifyToken } from '../utils/verifyUser.js';
 import { subscribePublicShuttleStream } from '../utils/shuttleRealtime.js';
@@ -57,6 +58,7 @@ router.get('/my-shuttles', verifyToken, getMyDriverShuttles);
 router.get('/driver-status', verifyToken, getDriverOnlineStatus);
 router.put('/driver-status', verifyToken, setDriverOnlineStatus);
 router.put('/update-location/:id', verifyToken, updateShuttleLocation);
+router.post('/:id/departure-reminder', verifyToken, sendShuttleDepartureReminder);
 router.put('/update/:id', verifyToken, updateShuttle);
 router.delete('/delete/:id', verifyToken, deleteShuttle);
 router.post('/moving/vehicles', verifyToken, createMovingVehicle);

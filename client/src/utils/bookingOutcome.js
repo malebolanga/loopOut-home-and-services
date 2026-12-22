@@ -30,7 +30,9 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
   const isClosed = ['cancelled', 'declined', 'completed'].includes(status);
   const canSelfCancelStatus = !['cancelled', 'declined', 'completed', 'ongoing', 'work_completed'].includes(status);
   const within48Hours = hasValidStart && nowMs > startsAt.getTime() - HOURS_48_MS;
-  const canCancel = isMonthlyRental
+  const canCancel = status === 'pending' && hasValidStart && nowMs < startsAt.getTime()
+    ? true
+    : isMonthlyRental
     ? status === 'pending'
     : canSelfCancelStatus && hasValidStart && !within48Hours;
 

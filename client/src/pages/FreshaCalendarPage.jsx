@@ -3,6 +3,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
+import ServiceBookingJourney from '../components/ServiceBookingJourney';
+import StayBookingJourney from '../components/StayBookingJourney';
+import BookingCheckIn from '../components/BookingCheckIn';
+import ProviderBookingFeedback from '../components/ProviderBookingFeedback';
+import BookingSupportSummary from '../components/BookingSupportSummary';
 import { pushPhoneNotification } from '../components/PhoneNotificationManager';
 import { getBarberBookingDetails, isBarberBooking } from '../utils/barberBookingDetails';
 import {
@@ -180,6 +185,38 @@ const HOURS = Array.from({ length: 13 }, (_, i) => {
 const START_GRID_MINUTES = 7 * 60; // 07:00 AM
 const HOUR_HEIGHT = 90; // Height per 60 minutes in pixels
 
+const sameDay = (a, b) => a.toDateString() === b.toDateString();
+const isLiveBooking = (booking) => !['cancelled', 'declined', 'completed', 'work_completed'].includes(booking.status);
+const bookingEnd = (booking) => {
+  const start = new Date(booking.startDate).getTime();
+  const end = new Date(booking.endDate).getTime();
+  return Number.isFinite(end) && end > start ? end : start + 60 * 60000;
+};
+const overlaps = (a, b) => isLiveBooking(a) && isLiveBooking(b) &&
+  new Date(a.startDate).getTime() < bookingEnd(b) && new Date(b.startDate).getTime() < bookingEnd(a);
+
+function arrangeBookings(bookings) {
+  const sorted = [...bookings].sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+  const result = {};
+  let group = [], laneEnds = [], groupEnd = -Infinity;
+  const finish = () => {
+    group.forEach(({ booking, lane }) => { result[booking._id] = { lane, count: laneEnds.length }; });
+    group = []; laneEnds = []; groupEnd = -Infinity;
+  };
+  sorted.forEach((booking) => {
+    const start = new Date(booking.startDate).getTime();
+    if (!Number.isFinite(start)) return;
+    if (start >= groupEnd) finish();
+    let lane = laneEnds.findIndex((end) => end <= start);
+    if (lane < 0) lane = laneEnds.length;
+    laneEnds[lane] = bookingEnd(booking);
+    groupEnd = Math.max(groupEnd, laneEnds[lane]);
+    group.push({ booking, lane });
+  });
+  finish();
+  return result;
+}
+
 const STATUS_COLOR = {
   confirmed: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300',
   approved: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300',
@@ -202,10 +239,20 @@ export default function FreshaCalendarPage() {
   const [viewMode, setViewMode] = useState('Day'); // 'Day', 'Week', 'Month'
   const [roleFilter, setRoleFilter] = useState('all'); // 'all', 'clients' (host appointments), 'my_bookings'
   const [bookings, setBookings] = useState([]);
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [now, setNow] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [jobNotice, setJobNotice] = useState('');
+  const [jobBusy, setJobBusy] = useState('');
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Fetch both User Bookings and Host/Provider Client Appointments
   useEffect(() => {
@@ -215,8 +262,8 @@ export default function FreshaCalendarPage() {
     }
     const controller = new AbortController();
 
-    const loadBookings = async () => {
-      setLoading(true);
+    const loadBookings = async (showLoading = true) => {
+      if (showLoading) setLoading(true);
       setLoadError('');
 
       try {
@@ -227,6 +274,9 @@ export default function FreshaCalendarPage() {
 
         let userBookingsData = [];
         let hostBookingsData = [];
+        if ((!userRes || !userRes.ok) || (!hostRes || !hostRes.ok)) {
+          setLoadError('Some appointments could not be loaded. Refresh to try again.');
+        }
 
         if (userRes && userRes.ok) {
           userBookingsData = await userRes.json();
@@ -272,7 +322,7 @@ export default function FreshaCalendarPage() {
     };
 
     loadBookings();
-    const refreshTimer = window.setInterval(loadBookings, 20000);
+    const refreshTimer = window.setInterval(() => { if (!document.hidden) loadBookings(false); }, 20000);
     return () => {
       controller.abort();
       window.clearInterval(refreshTimer);
@@ -284,15 +334,17 @@ export default function FreshaCalendarPage() {
     return bookings.filter((b) => {
       if (roleFilter === 'clients' && !b.isHostBooking) return false;
       if (roleFilter === 'my_bookings' && !b.isUserBooking) return false;
+      if (typeFilter !== 'all' && getBookingType(b) !== typeFilter) return false;
+      if (statusFilter !== 'all' && String(b.status || 'pending').toLowerCase() !== statusFilter) return false;
       return true;
     });
-  }, [bookings, roleFilter]);
+  }, [bookings, roleFilter, typeFilter, statusFilter]);
 
   // Filter bookings for the selected date
   const dayBookings = useMemo(() => {
     return roleFilteredBookings.filter((b) => {
       if (!b.startDate) return false;
-      if (['cancelled', 'declined'].includes(b.status)) return false;
+      if (['cancelled', 'declined'].includes(b.status) && statusFilter === 'all') return false;
       const bDate = new Date(b.startDate);
       return (
         bDate.getDate() === selectedDate.getDate() &&
@@ -300,10 +352,10 @@ export default function FreshaCalendarPage() {
         bDate.getFullYear() === selectedDate.getFullYear()
       );
     });
-  }, [roleFilteredBookings, selectedDate]);
+  }, [roleFilteredBookings, selectedDate, statusFilter]);
 
   const bookingsForDate = (date) => roleFilteredBookings.filter((booking) => {
-    if (!booking.startDate || ['cancelled', 'declined'].includes(booking.status)) return false;
+    if (!booking.startDate || (['cancelled', 'declined'].includes(booking.status) && statusFilter === 'all')) return false;
     const bookingDate = new Date(booking.startDate);
     return bookingDate.getFullYear() === date.getFullYear() && bookingDate.getMonth() === date.getMonth() && bookingDate.getDate() === date.getDate();
   });
@@ -333,15 +385,9 @@ export default function FreshaCalendarPage() {
   }, [selectedDate]);
 
   const upcomingBookings = useMemo(() => roleFilteredBookings
-    .filter((booking) => booking.startDate && !['cancelled', 'declined'].includes(booking.status))
-    .sort((a, b) => {
-      const now = Date.now();
-      const aFuture = new Date(a.startDate).getTime() >= now;
-      const bFuture = new Date(b.startDate).getTime() >= now;
-      if (aFuture !== bFuture) return aFuture ? -1 : 1;
-      return aFuture ? new Date(a.startDate) - new Date(b.startDate) : new Date(b.startDate) - new Date(a.startDate);
-    })
-    .slice(0, 6), [roleFilteredBookings]);
+    .filter((booking) => booking.startDate && !['cancelled', 'declined', 'completed', 'work_completed'].includes(booking.status) && new Date(booking.startDate).getTime() >= now.getTime())
+    .sort((a, b) => new Date(a.startDate) - new Date(b.startDate))
+    .slice(0, 6), [roleFilteredBookings, now]);
 
   // Unique service columns for the day
   const typeColumns = useMemo(() => {
@@ -354,9 +400,29 @@ export default function FreshaCalendarPage() {
         cols.push(t);
       }
     });
-    if (cols.length === 0) cols.push('service', 'helper', 'listing', 'event');
+    if (cols.length === 0) cols.push('service');
     return cols;
   }, [dayBookings]);
+
+  const gridStartHour = Math.max(0, Math.min(7, ...dayBookings.map((b) => Math.floor((toGridMinutes(b.startDate) ?? 420) / 60))));
+  const gridEndHour = Math.min(24, Math.max(20, ...dayBookings.map((b) => Math.ceil(((toGridMinutes(b.startDate) ?? 420) + durationMins(b.startDate, b.endDate)) / 60))));
+  const gridHours = Array.from({ length: gridEndHour - gridStartHour }, (_, index) => {
+    const hour = gridStartHour + index;
+    return { minutes: hour * 60, label: String(hour).padStart(2, '0') + ':00' };
+  });
+  const bookingLayouts = useMemo(() => Object.fromEntries(typeColumns.map((type) =>
+    [type, arrangeBookings(dayBookings.filter((booking) => getBookingType(booking) === type))])), [dayBookings, typeColumns]);
+  const conflictIds = useMemo(() => {
+    const ids = new Set();
+    dayBookings.forEach((a) => {
+      if (bookings.some((b) => b._id !== a._id &&
+        ((a.isHostBooking && b.isHostBooking) || (a.isUserBooking && b.isUserBooking)) && overlaps(a, b))) ids.add(a._id);
+    });
+    return ids;
+  }, [dayBookings, bookings]);
+  const isSelectedToday = sameDay(selectedDate, now);
+  const hasConflict = (booking) => bookings.some((other) => other._id !== booking._id &&
+    ((booking.isHostBooking && other.isHostBooking) || (booking.isUserBooking && other.isUserBooking)) && overlaps(booking, other));
 
   // Stats for today & overall
   const todayClientCount = useMemo(() => {
@@ -368,33 +434,50 @@ export default function FreshaCalendarPage() {
 
   // Formatted date string
   const formattedDate = useMemo(() => {
+    if (viewMode === 'Month') return selectedDate.toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' });
     return selectedDate.toLocaleDateString('en-ZA', {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
       year: 'numeric',
     });
-  }, [selectedDate]);
+  }, [selectedDate, viewMode]);
   const selectedBarberBooking = isBarberBooking(selectedBooking || {})
     ? getBarberBookingDetails(selectedBooking || {})
     : null;
 
   const handlePrevDay = () => {
     const d = new Date(selectedDate);
-    if (viewMode === 'Month') d.setMonth(d.getMonth() - 1);
+    if (viewMode === 'Month') { d.setDate(1); d.setMonth(d.getMonth() - 1); }
     else d.setDate(d.getDate() - (viewMode === 'Week' ? 7 : 1));
     setSelectedDate(d);
   };
   const handleNextDay = () => {
     const d = new Date(selectedDate);
-    if (viewMode === 'Month') d.setMonth(d.getMonth() + 1);
+    if (viewMode === 'Month') { d.setDate(1); d.setMonth(d.getMonth() + 1); }
     else d.setDate(d.getDate() + (viewMode === 'Week' ? 7 : 1));
     setSelectedDate(d);
   };
   const handleToday = () => setSelectedDate(new Date());
 
+  const openMessage = async (booking) => {
+    const participant = booking.isHostBooking ? booking.user : getBookingItem(booking)?.userRef || getBookingItem(booking)?.creator;
+    const id = typeof participant === 'object' ? participant?._id : participant;
+    if (!id || id === currentUser?._id) { setJobNotice('Contact details are unavailable for this booking.'); return; }
+    setJobBusy(booking._id);
+    try {
+      const response = await authenticatedFetch('/api/messages/conversation/' + id);
+      const conversation = await response.json();
+      if (!response.ok || !conversation._id) throw new Error('Conversation unavailable');
+      navigate('/messages/' + conversation._id);
+    } catch { setJobNotice('Could not open the conversation. Please try again.'); }
+    finally { setJobBusy(''); }
+  };
+
   // Handle status update (e.g., Accept/Confirm or provider work completion)
   const handleUpdateStatus = async (bookingId, newStatus) => {
+    setJobBusy(bookingId);
+    setJobNotice('');
     try {
       const res = await authenticatedFetch(`/api/bookings/update/${bookingId}`, {
         method: 'POST',
@@ -420,11 +503,23 @@ export default function FreshaCalendarPage() {
             window.dispatchEvent(new CustomEvent('loopout:notification-created'));
           }
         }
+        setJobNotice(newStatus === 'confirmed' ? 'Request accepted.' : newStatus === 'declined' ? 'Request declined.' : 'Booking updated.');
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setJobNotice(data.error || 'Could not update this booking.');
       }
     } catch (err) {
       console.error('Error updating status:', err);
+      setJobNotice('Could not update this booking. Please try again.');
+    } finally {
+      setJobBusy('');
     }
   };
+
+  const todayProviderJobs = roleFilteredBookings.filter((booking) => booking.isHostBooking && (booking.helper || booking.service)
+    && booking.startDate && new Date(booking.startDate).toDateString() === new Date().toDateString()
+    && !['cancelled', 'declined'].includes(booking.status))
+    .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
 
   if (!currentUser) {
     return (
@@ -447,147 +542,93 @@ export default function FreshaCalendarPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-white font-sans flex flex-col pb-24 md:pb-0">
+    <div className="loopout-calendar min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-white font-sans flex flex-col pb-24 md:pb-0">
       {/* ── Top Header Toolbar ── */}
-      <header className="app-safe-top sticky top-0 z-30 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-4 py-3 sm:px-6 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => navigate(-1)}
-            className="w-9 h-9 rounded-xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
-          >
-            <ChevronLeftIcon className="w-5 h-5" />
-          </button>
-          <div>
-            <h1 className="text-xl font-black tracking-tight text-gray-900 dark:text-white flex items-center gap-2">
-              <span><span className="text-[#FF5A5F]">loop</span><span className="text-orange-500">Out</span> Schedule</span>
-              {todayClientCount > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-500 text-white animate-pulse">
-                  {todayClientCount} {todayClientCount === 1 ? 'Client Appointment' : 'Client Appointments'} Today
-                </span>
-              )}
-            </h1>
-            <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">{formattedDate}</p>
+      <style>{'html:has(.loopout-calendar), .loopout-calendar, .loopout-calendar * { scrollbar-width: none; -ms-overflow-style: none; } html:has(.loopout-calendar)::-webkit-scrollbar, .loopout-calendar::-webkit-scrollbar, .loopout-calendar *::-webkit-scrollbar { display: none; }'}</style>
+      <header className="app-safe-top sticky top-0 z-30 bg-white px-4 py-3 dark:bg-gray-900 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" onClick={() => navigate(-1)} aria-label="Go back" className="grid h-10 w-10 place-items-center rounded-full bg-gray-100 dark:bg-gray-800"><ChevronLeftIcon className="h-5 w-5" /></button>
+            <div><h1 className="text-xl font-semibold tracking-tight">LoopOut Schedule</h1><p className="text-xs text-gray-500">{isSelectedToday ? 'Today' : 'Selected date'}: {formattedDate}</p></div>
           </div>
-        </div>
-
-        {/* Date Navigation & Controls */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={handleToday}
-            className="px-3.5 py-1.5 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 font-bold text-xs transition shadow-sm"
-          >
-            Today
-          </button>
-          
-          <div className="flex items-center bg-gray-100 dark:bg-gray-800 rounded-xl overflow-hidden p-0.5 border border-gray-200 dark:border-gray-700">
-            <button onClick={handlePrevDay} className="p-1.5 hover:bg-white dark:hover:bg-gray-700 rounded-lg text-gray-700 dark:text-gray-300 transition">
-              <ChevronLeftIcon className="w-4 h-4" />
-            </button>
-            <button onClick={handleNextDay} className="p-1.5 hover:bg-white dark:hover:bg-gray-700 rounded-lg text-gray-700 dark:text-gray-300 transition">
-              <ChevronRightIcon className="w-4 h-4" />
-            </button>
-          </div>
-
-          <button
-            onClick={() => setRefreshKey((k) => k + 1)}
-            className="p-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl transition"
-            title="Refresh"
-          >
-            <ArrowPathIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-
-          {/* View Mode Pills */}
-          <div className="flex items-center bg-gray-100 dark:bg-gray-800 p-1 rounded-xl">
-            {['Day', 'Week', 'Month'].map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setViewMode(mode)}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                  viewMode === mode
-                    ? 'bg-rose-500 text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
-                }`}
-              >
-                {mode}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={handleToday} className="rounded-full bg-gray-100 px-4 py-2 text-sm font-semibold dark:bg-gray-800">Today</button>
+            <button type="button" onClick={handlePrevDay} aria-label="Previous period" className="grid h-9 w-9 place-items-center rounded-full bg-gray-100 dark:bg-gray-800"><ChevronLeftIcon className="h-4 w-4" /></button>
+            <button type="button" onClick={handleNextDay} aria-label="Next period" className="grid h-9 w-9 place-items-center rounded-full bg-gray-100 dark:bg-gray-800"><ChevronRightIcon className="h-4 w-4" /></button>
+            <div className="flex rounded-full bg-gray-100 p-1 dark:bg-gray-800">
+              {['Day', 'Week', 'Month'].map((mode) => <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}
+                className={'rounded-full px-3 py-1.5 text-sm font-semibold ' + (viewMode === mode ? 'bg-white shadow-sm dark:bg-gray-700' : 'text-gray-500 dark:text-gray-300')}>{mode}</button>)}
+            </div>
+            <button type="button" onClick={() => setRefreshKey((k) => k + 1)} aria-label="Refresh calendar" className="grid h-9 w-9 place-items-center rounded-full bg-gray-100 dark:bg-gray-800"><ArrowPathIcon className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')} /></button>
           </div>
         </div>
       </header>
-
-      {/* ── Role Filter & Stats Bar ── */}
-      <div className="bg-white dark:bg-gray-900/80 px-4 py-2.5 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between text-xs overflow-x-auto scrollbar-hide gap-4">
-        {/* Role Filter Tabs */}
-        <div className="flex items-center gap-2">
-          {[
-            { id: 'all', label: 'All Appointments' },
-            { id: 'clients', label: `💈 Client Appointments (${bookings.filter(b => b.isHostBooking).length})` },
-            { id: 'my_bookings', label: `👤 My Personal Bookings (${bookings.filter(b => b.isUserBooking).length})` }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setRoleFilter(tab.id)}
-              className={`px-3.5 py-1.5 rounded-xl font-extrabold text-xs transition-all border ${
-                roleFilter === tab.id
-                  ? 'bg-rose-500 text-white border-rose-500 shadow-sm'
-                  : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-gray-400'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          <span className="flex items-center gap-1.5 font-bold text-gray-700 dark:text-gray-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            {dayBookings.length} Scheduled Today
-          </span>
-          <span className="text-gray-300 dark:text-gray-700">•</span>
-          <span className="text-gray-500 font-medium">{activeCount} Total Active</span>
+      <div className="bg-white px-4 py-3 dark:bg-gray-900 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2">
+          <div className="flex gap-1 rounded-full bg-gray-100 p-1 dark:bg-gray-800">
+            {[['all', 'All'], ['clients', 'Clients'], ['my_bookings', 'My bookings']].map(([key, label]) =>
+              <button type="button" key={key} aria-pressed={roleFilter === key} onClick={() => setRoleFilter(key)}
+                className={'rounded-full px-3 py-1.5 text-xs font-semibold ' + (roleFilter === key ? 'bg-white text-rose-700 shadow-sm dark:bg-gray-700 dark:text-rose-300' : 'text-gray-600 dark:text-gray-300')}>{label}</button>)}
+          </div>
+          <select aria-label="Appointment type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="rounded-full bg-gray-100 px-3 py-2 text-xs font-semibold dark:bg-gray-800">
+            {[['all', 'All types'], ['listing', 'Stays'], ['helper', 'Helpers'], ['service', 'Services'], ['event', 'Events']].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <select aria-label="Appointment status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-full bg-gray-100 px-3 py-2 text-xs font-semibold dark:bg-gray-800">
+            {[['all', 'All statuses'], ['pending', 'Pending'], ['confirmed', 'Confirmed'], ['approved', 'Approved'], ['ongoing', 'In progress'], ['work_completed', 'Completion submitted'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['declined', 'Declined']].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <span className="ml-auto text-xs text-gray-500">{dayBookings.length} on selected day</span>
         </div>
       </div>
-
-      {/* ── Main Daily & Hourly Calendar Schedule Grid ── */}
       <div className="flex-1 overflow-auto bg-gray-50 dark:bg-gray-950 p-4 sm:p-6">
-        <section className="mx-auto mb-5 max-w-7xl rounded-3xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <div><h2 className="font-black text-gray-900 dark:text-white">Upcoming bookings</h2><p className="text-xs text-gray-500 dark:text-gray-400">Tap a card to view the full booking.</p></div>
-            <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-black text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">{upcomingBookings.length} upcoming</span>
-          </div>
-          {upcomingBookings.length ? <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-hide">
-            {upcomingBookings.map((booking) => {
-              const meta = TYPE_META[getBookingType(booking)] || TYPE_META.service;
-              const Icon = meta.icon;
-              const image = getBookingImage(booking);
-              const status = String(booking.status || 'pending').toLowerCase();
-              const statusClass = STATUS_COLOR[status] || STATUS_COLOR.pending;
-              const barberDetails = isBarberBooking(booking) ? getBarberBookingDetails(booking) : null;
-              return <button key={booking._id} type="button" onClick={() => setSelectedBooking(booking)} className="group min-w-[258px] overflow-hidden rounded-2xl border border-gray-200 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:border-rose-300 hover:shadow-lg dark:border-gray-700 dark:bg-gray-800">
-                <div className="relative h-28 bg-gradient-to-br from-rose-100 to-orange-100 dark:from-rose-950 dark:to-gray-800">
-                  {image ? <img src={image} alt="" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <div className="flex h-full items-center justify-center"><Icon className="h-10 w-10 text-rose-400" /></div>}
-                  <span className={`absolute left-3 top-3 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase shadow-sm ${statusClass}`}>{getBookingStatusLabel(status)}</span>
-                  <span className="absolute bottom-3 right-3 rounded-xl bg-black/70 px-2.5 py-1.5 text-xs font-black text-white backdrop-blur-sm">{fmtTime(booking.startDate)}</span>
-                </div>
-                <div className="p-3"><div className="flex items-start justify-between gap-2"><p className="line-clamp-1 text-sm font-black text-gray-900 dark:text-white">{getBookingTitle(booking)}</p><span className="shrink-0 text-xs font-black text-emerald-600 dark:text-emerald-400">{getBookingCost(booking)}</span></div><p className="mt-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{new Date(booking.startDate).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</p>{barberDetails && <p className="mt-1 truncate text-[11px] font-semibold text-gray-600 dark:text-gray-300">👤 {barberDetails.selectedPerformer || 'Any available member'}{barberDetails.selectedHaircut ? ` · ${barberDetails.selectedHaircut}` : ''}</p>}<p className="mt-2 text-[10px] font-black uppercase tracking-wider text-rose-500">Tap to view booking</p></div>
-              </button>;
+        {jobNotice && <p role="status" className="mx-auto mb-3 max-w-7xl rounded-xl bg-white p-3 text-sm dark:bg-gray-900">{jobNotice}</p>}
+        {viewMode === 'Day' && <section className="mx-auto mb-4 max-w-7xl rounded-2xl bg-white p-4 dark:bg-gray-900 md:hidden">
+          <h2 className="font-semibold">Selected day</h2>
+          {dayBookings.length ? <div className="mt-3 space-y-3">{dayBookings.map((booking) => <article key={booking._id} className="rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
+            <button type="button" onClick={() => setSelectedBooking(booking)} className="block w-full text-left">
+              <span className="text-xs text-gray-500">{fmtTime(booking.startDate)} - {getBookingStatusLabel(booking.status)}</span>
+              <span className="mt-1 block font-semibold">{getBookingTitle(booking)}</span>
+            </button>
+            {conflictIds.has(booking._id) && <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">Overlapping appointment</p>}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" onClick={() => setSelectedBooking(booking)} className="rounded-full bg-white px-3 py-2 text-xs font-semibold dark:bg-gray-900">Details</button>
+              <button type="button" disabled={jobBusy === booking._id} onClick={() => openMessage(booking)} className="rounded-full bg-white px-3 py-2 text-xs font-semibold dark:bg-gray-900">Message</button>
+              {booking.isHostBooking && booking.status === 'pending' && <>
+                <button type="button" disabled={jobBusy === booking._id} onClick={() => handleUpdateStatus(booking._id, 'confirmed')} className="rounded-full bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">Accept</button>
+                <button type="button" disabled={jobBusy === booking._id} onClick={() => handleUpdateStatus(booking._id, 'declined')} className="rounded-full bg-gray-200 px-3 py-2 text-xs font-semibold dark:bg-gray-700">Decline</button>
+              </>}
+            </div>
+          </article>)}</div> : <div className="mt-3 text-sm text-gray-500">
+            <p>No appointments shown for this day.</p>
+            <button type="button" onClick={handleNextDay} className="mt-2 font-semibold text-rose-600">Next day</button>
+          </div>}
+        </section>}
+        {viewMode === 'Week' && <section className="mx-auto max-w-7xl rounded-2xl bg-white dark:bg-gray-900">
+          <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2 lg:grid-cols-7">
+            {weekDays.map((day) => {
+              const entries = bookingsForDate(day).sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+              return <div key={day.toISOString()} className="min-w-0 rounded-xl bg-gray-50 p-2 dark:bg-gray-800/60">
+                <button type="button" onClick={() => { setSelectedDate(day); setViewMode('Day'); }}
+                  className={'w-full rounded-lg px-2 py-2 text-left text-sm font-semibold ' + (sameDay(day, now) ? 'bg-rose-500 text-white' : '')}>
+                  {day.toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short' })} {sameDay(day, now) ? ' · Today' : ''}
+                </button>
+                <div className="mt-2 space-y-2">{entries.length ? entries.map((booking) =>
+                  <button key={booking._id} type="button" onClick={() => setSelectedBooking(booking)} className="w-full rounded-lg bg-white p-2 text-left text-xs dark:bg-gray-900">
+                    <span className="block text-rose-600">{fmtTime(booking.startDate)}</span>
+                    <span className="mt-1 block break-words font-semibold">{getBookingTitle(booking)}</span>
+                    {hasConflict(booking) && <span className="mt-1 block text-[10px] font-semibold text-amber-700 dark:text-amber-300">Overlapping appointment</span>}
+                  </button>) : <p className="px-2 py-3 text-xs text-gray-500">No appointments</p>}</div>
+              </div>;
             })}
-          </div> : <p className="rounded-2xl border border-dashed border-gray-200 px-4 py-6 text-center text-sm font-semibold text-gray-400 dark:border-gray-700">No upcoming bookings yet.</p>}
-        </section>
-
-        {viewMode === 'Week' && <section className="mx-auto max-w-7xl overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
-          <div className="grid min-w-[700px] grid-cols-7 divide-x divide-gray-200 dark:divide-gray-800">
-            {weekDays.map((day) => { const entries = bookingsForDate(day); const isToday = day.toDateString() === new Date().toDateString(); return <div key={day.toISOString()} className="min-h-[360px] p-3"><button type="button" onClick={() => { setSelectedDate(day); setViewMode('Day'); }} className={`w-full rounded-xl px-2 py-2 text-center transition ${isToday ? 'bg-rose-500 text-white' : 'hover:bg-rose-50 dark:hover:bg-rose-500/10'}`}><span className="block text-[10px] font-black uppercase">{day.toLocaleDateString('en-ZA', { weekday: 'short' })}</span><span className="text-lg font-black">{day.getDate()}</span></button><div className="mt-3 space-y-2">{entries.map((booking) => <button key={booking._id} type="button" onClick={() => setSelectedBooking(booking)} className="w-full rounded-xl border-l-4 border-rose-500 bg-rose-50 p-2 text-left text-xs font-bold text-rose-950 transition hover:shadow-sm dark:bg-rose-950/30 dark:text-rose-100"><span className="block text-[10px] text-rose-600">{fmtTime(booking.startDate)}</span><span className="mt-1 block truncate">{getBookingTitle(booking)}</span></button>)}</div></div>; })}
           </div>
         </section>}
 
         {viewMode === 'Month' && <section className="mx-auto max-w-7xl overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
-          <div className="grid grid-cols-7 border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label) => <div key={label} className="p-3 text-center text-xs font-black text-gray-500">{label}</div>)}</div>
+          <div className="grid grid-cols-7 border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((label, index) => <div key={label + index} className="p-2 text-center text-xs font-semibold text-gray-500 sm:p-3 sm:text-sm">{label}</div>)}</div>
           <div className="grid grid-cols-7">{monthDays.map((day) => { const entries = bookingsForDate(day); const isCurrentMonth = day.getMonth() === selectedDate.getMonth(); const isToday = day.toDateString() === new Date().toDateString(); return <button key={day.toISOString()} type="button" onClick={() => { setSelectedDate(day); setViewMode('Day'); }} className={`min-h-[94px] border-b border-r border-gray-100 p-2 text-left transition hover:bg-rose-50 dark:border-gray-800 dark:hover:bg-rose-500/10 ${isCurrentMonth ? '' : 'bg-gray-50/60 text-gray-400 dark:bg-gray-900/50'} ${isToday ? 'ring-2 ring-inset ring-rose-400' : ''}`}><span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-black ${isToday ? 'bg-rose-500 text-white' : ''}`}>{day.getDate()}</span>{entries.slice(0, 2).map((booking) => <span key={booking._id} className="mt-1 block truncate rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-black text-rose-800 dark:bg-rose-500/20 dark:text-rose-200">{fmtTime(booking.startDate)} {getBookingTitle(booking)}</span>)}{entries.length > 2 && <span className="mt-1 block text-[9px] font-black text-rose-600">+{entries.length - 2} more</span>}</button>; })}</div>
         </section>}
 
         {viewMode === 'Day' && (
-        <div className="max-w-7xl mx-auto bg-white dark:bg-gray-900 rounded-3xl shadow-sm border border-gray-200 dark:border-gray-800 overflow-hidden flex flex-col">
+        <div className="mx-auto hidden max-w-7xl flex-col overflow-hidden rounded-2xl bg-white dark:bg-gray-900 md:flex">
           
           {/* Column Headers for Booking Categories / Service Types */}
           <div className="grid grid-cols-[80px_1fr] border-b border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/50 sticky top-0 z-20">
@@ -595,7 +636,7 @@ export default function FreshaCalendarPage() {
               Time
             </div>
             
-            <div className={`grid grid-cols-${typeColumns.length} divide-x divide-gray-200 dark:divide-gray-800`}>
+            <div style={{ gridTemplateColumns: "repeat(" + typeColumns.length + ", minmax(0, 1fr))" }} className="grid divide-x divide-gray-200 dark:divide-gray-800">
               {typeColumns.map((colType) => {
                 const meta = TYPE_META[colType] || TYPE_META.service;
                 const IconComponent = meta.icon;
@@ -623,10 +664,10 @@ export default function FreshaCalendarPage() {
           </div>
 
           {/* Time Grid & Schedule Canvas */}
-          <div className="relative grid grid-cols-[80px_1fr] min-h-[1080px]">
+          <div className="relative grid grid-cols-[70px_1fr]">
             {/* Left Column: Hours */}
             <div className="border-r border-gray-200 dark:border-gray-800 bg-gray-50/30 dark:bg-gray-900/30">
-              {HOURS.map((h) => (
+              {gridHours.map((h) => (
                 <div
                   key={h.minutes}
                   style={{ height: `${HOUR_HEIGHT}px` }}
@@ -638,11 +679,11 @@ export default function FreshaCalendarPage() {
             </div>
 
             {/* Right Column: Schedule Canvas Grid */}
-            <div className={`relative grid grid-cols-${typeColumns.length} divide-x divide-gray-200 dark:border-gray-800`}>
+            <div style={{ gridTemplateColumns: "repeat(" + typeColumns.length + ", minmax(0, 1fr))" }} className="relative grid divide-x divide-gray-200 dark:border-gray-800">
               
               {/* Horizontal Hour Lines Background */}
               <div className="absolute inset-0 pointer-events-none">
-                {HOURS.map((h) => (
+                {gridHours.map((h) => (
                   <div
                     key={h.minutes}
                     style={{ height: `${HOUR_HEIGHT}px` }}
@@ -651,27 +692,18 @@ export default function FreshaCalendarPage() {
                 ))}
               </div>
 
+              {isSelectedToday && (now.getHours() * 60 + now.getMinutes()) >= gridStartHour * 60 && (now.getHours() * 60 + now.getMinutes()) < gridEndHour * 60 &&
+                <div className="pointer-events-none absolute left-0 right-0 z-20 border-t-2 border-rose-500" style={{ top: ((now.getHours() * 60 + now.getMinutes() - gridStartHour * 60) / 60) * HOUR_HEIGHT }}>
+                  <span className="absolute -top-1 left-0 h-2 w-2 rounded-full bg-rose-500" />
+                </div>}
               {/* Columns for Booking Categories */}
               {typeColumns.map((colType) => {
                 const meta = TYPE_META[colType] || TYPE_META.service;
                 const colBookings = dayBookings.filter((b) => getBookingType(b) === colType);
 
                 return (
-                  <div key={colType} className="relative min-h-[1080px]">
-                    {/* Hourly Clickable Time Slots */}
-                    {HOURS.map((h) => (
-                      <div
-                        key={h.minutes}
-                        style={{ height: `${HOUR_HEIGHT}px` }}
-                        onClick={() => navigate('/categories')}
-                        className="hover:bg-rose-50/30 dark:hover:bg-rose-950/20 cursor-pointer transition group/slot flex items-center justify-center border-b border-transparent"
-                      >
-                        <span className="opacity-0 group-hover/slot:opacity-100 text-rose-500 text-xs font-semibold flex items-center gap-1 bg-white dark:bg-gray-800 px-2.5 py-1 rounded-lg shadow border border-rose-200 dark:border-rose-800 transition-all">
-                          <PlusIcon className="w-3.5 h-3.5" /> Book Slot
-                        </span>
-                      </div>
-                    ))}
-
+                  <div key={colType} className="relative">
+                    <div style={{ height: gridHours.length * HOUR_HEIGHT }} aria-hidden="true" />
                     {/* Render Booking Cards on Schedule Timeline */}
                     {colBookings.map((booking) => {
                       const startMins = toGridMinutes(booking.startDate);
@@ -679,8 +711,9 @@ export default function FreshaCalendarPage() {
 
                       if (startMins === null) return null;
 
-                      const topPx = ((startMins - START_GRID_MINUTES) / 60) * HOUR_HEIGHT;
-                      const heightPx = (dur / 60) * HOUR_HEIGHT;
+                      const topPx = ((startMins - (gridStartHour * 60)) / 60) * HOUR_HEIGHT;
+                      const heightPx = (Math.min(dur, 1440 - startMins) / 60) * HOUR_HEIGHT;
+                      const lane = bookingLayouts[colType]?.[booking._id] || { lane: 0, count: 1 };
                       const title = getBookingTitle(booking);
                       const address = getBookingAddress(booking);
                       const status = STATUS_COLOR[booking.status] || 'bg-gray-100 text-gray-700';
@@ -695,7 +728,7 @@ export default function FreshaCalendarPage() {
                         : null;
 
                       return (
-                        <motion.div
+                        <motion.button type="button"
                           key={booking._id}
                           initial={{ scale: 0.95, opacity: 0 }}
                           animate={{ scale: 1, opacity: 1 }}
@@ -706,8 +739,8 @@ export default function FreshaCalendarPage() {
                           style={{
                             top: `${Math.max(0, topPx) + 3}px`,
                             height: `${Math.max(50, heightPx - 6)}px`,
-                            left: '6px',
-                            right: '6px',
+                            left: 'calc(' + (lane.lane * 100 / lane.count) + '% + 3px)',
+                            width: 'calc(' + (100 / lane.count) + '% - 6px)',
                           }}
                           className={`absolute rounded-2xl p-3 shadow-md hover:shadow-xl transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden z-10 ${meta.bgClass}`}
                         >
@@ -755,6 +788,7 @@ export default function FreshaCalendarPage() {
                               </div>
                             ) : null}
 
+                            {conflictIds.has(booking._id) && <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Overlap</p>}
                             <h4 className="font-extrabold text-xs leading-snug truncate text-gray-900 dark:text-white">
                               {title}
                             </h4>
@@ -774,7 +808,7 @@ export default function FreshaCalendarPage() {
                               View <ChevronRightIcon className="w-3 h-3" />
                             </span>
                           </div>
-                        </motion.div>
+                        </motion.button>
                       );
                     })}
                   </div>
@@ -919,6 +953,37 @@ export default function FreshaCalendarPage() {
                   </div>
                 )}
 
+                <StayBookingJourney
+                  key={`stay-${selectedBooking._id}`}
+                  booking={selectedBooking}
+                  viewerRole={selectedBooking.isHostBooking ? 'provider' : 'customer'}
+                  onUpdated={(patch) => {
+                    setBookings((previous) => previous.map((booking) => booking._id === selectedBooking._id ? { ...booking, ...patch } : booking));
+                    setSelectedBooking((previous) => previous?._id === selectedBooking._id ? { ...previous, ...patch } : previous);
+                  }}
+                />
+                <ServiceBookingJourney
+                  key={selectedBooking._id}
+                  booking={selectedBooking}
+                  viewerRole={selectedBooking.isHostBooking ? 'provider' : 'customer'}
+                  onUpdated={(patch) => {
+                    setBookings((previous) => previous.map((booking) => booking._id === selectedBooking._id ? { ...booking, ...patch } : booking));
+                    setSelectedBooking((previous) => previous?._id === selectedBooking._id ? { ...previous, ...patch } : previous);
+                  }}
+                />
+                <BookingCheckIn
+                  booking={selectedBooking}
+                  viewerRole={selectedBooking.isHostBooking ? 'provider' : 'customer'}
+                  onUpdated={(patch) => {
+                    setBookings((previous) => previous.map((booking) => booking._id === selectedBooking._id ? { ...booking, ...patch } : booking));
+                    setSelectedBooking((previous) => previous?._id === selectedBooking._id ? { ...previous, ...patch } : previous);
+                  }}
+                />
+                {hasConflict(selectedBooking) && <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">This appointment overlaps another booking in your schedule.</p>}
+                <button type="button" disabled={jobBusy === selectedBooking._id} onClick={() => openMessage(selectedBooking)}
+                  className="w-full rounded-xl bg-gray-100 px-4 py-3 text-sm font-semibold disabled:opacity-50 dark:bg-gray-800">Message {selectedBooking.isHostBooking ? 'client' : 'provider'}</button>
+                <BookingSupportSummary booking={selectedBooking} />
+                {selectedBooking.isHostBooking && (selectedBooking.helper || selectedBooking.service) && <ProviderBookingFeedback key={selectedBooking._id} booking={selectedBooking} />}
                 {/* Status Indicator & Management */}
                 <div className="space-y-3">
                   <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider">
@@ -931,7 +996,7 @@ export default function FreshaCalendarPage() {
                   </div>
 
                   {/* Provider Quick Actions */}
-                  {selectedBooking.isHostBooking && selectedBooking.status === 'pending' && (
+                  {selectedBooking.isHostBooking && !selectedBooking.helper && !selectedBooking.service && selectedBooking.status === 'pending' && (
                     <button
                       onClick={() => handleUpdateStatus(selectedBooking._id, 'confirmed')}
                       className="w-full py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition shadow-md"
@@ -940,7 +1005,7 @@ export default function FreshaCalendarPage() {
                     </button>
                   )}
 
-                  {selectedBooking.isHostBooking && ['confirmed', 'approved', 'assigned', 'ongoing'].includes(selectedBooking.status) && (
+                  {selectedBooking.isHostBooking && !selectedBooking.helper && !selectedBooking.service && ['confirmed', 'approved', 'assigned', 'ongoing'].includes(selectedBooking.status) && (
                     <button
                       onClick={() => handleUpdateStatus(selectedBooking._id, 'work_completed')}
                       className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition shadow-md"

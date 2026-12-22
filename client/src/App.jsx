@@ -240,6 +240,7 @@ const AnimatedRoutes = () => {
         <Route path="/rent/:listingId" element={<PageTransition><Listing /></PageTransition>} />
         <Route path="/helper-home-page" element={<PageTransition><HelpersHomePage /></PageTransition>} />
         <Route path="/event-home-page" element={<PageTransition><EventsHomePage /></PageTransition>} />
+        <Route path="/listing" element={<PageTransition><ListingsHomePage /></PageTransition>} />
         <Route path="/listing-home-page" element={<PageTransition><ListingsHomePage /></PageTransition>} />
         <Route path="/service-home-page" element={<PageTransition><ServicesHomePage /></PageTransition>} />
         <Route path="/looking-for" element={<Navigate to="/micro-gigs" replace />} />
@@ -269,10 +270,13 @@ const AnimatedRoutes = () => {
         {/* Service Routes */}
         <Route path="/carwash/:id" element={<PageTransition><CarWashPage /></PageTransition>} />
         <Route path="/storage/:id" element={<PageTransition><StoragePage /></PageTransition>} />
+        <Route path="/photography" element={<Navigate to="/search?type=helpers&subType=photography&searchTerm=photography" replace />} />
         <Route path="/photography/:id" element={<PageTransition><PhotographyHelperPage /></PageTransition>} />
         <Route path="/beauty/:id"      element={<PageTransition><BeautyPage /></PageTransition>} />
+        <Route path="/barber" element={<Navigate to="/search?type=helpers&subType=barber&searchTerm=barber" replace />} />
         <Route path="/barber/:id"      element={<PageTransition><HelperPage /></PageTransition>} />
         <Route path="/tattoo/:id"      element={<PageTransition><TattooPage /></PageTransition>} />
+        <Route path="/chef" element={<Navigate to="/search?type=helpers&subType=chef&searchTerm=chef" replace />} />
         <Route path="/chef/:id" element={<PageTransition><ChefPage /></PageTransition>} />
         <Route path="/helper/:id" element={<PageTransition><HelperPage /></PageTransition>} />
         <Route path="/event/:id" element={<PageTransition><EventPage /></PageTransition>} />

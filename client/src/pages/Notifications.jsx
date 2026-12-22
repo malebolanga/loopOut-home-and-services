@@ -6,7 +6,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import FoodCollectionReadyBanner from '../components/home/FoodCollectionReadyBanner';
 import { getBarberBookingDetails, isBarberBooking as isBarberBookingRecord } from '../utils/barberBookingDetails';
 import { getCarWashBookingDetails, isCarWashBooking as isCarWashBookingRecord } from '../utils/carWashBookingDetails';
-import BookingRequestDetails from '../components/BookingRequestDetails';
+import BookingCheckIn from '../components/BookingCheckIn';
+import ServiceBookingJourney from '../components/ServiceBookingJourney';
+import BookingSupportSummary from '../components/BookingSupportSummary';
 import RatingModal from '../components/RatingModal';
 import { parseBookingMessageDetails } from '../utils/bookingMessageDetails';
 import { requestCancellationReason } from '../utils/requestCancellationReason';
@@ -182,6 +184,7 @@ export default function Notifications() {
     const [hasMore, setHasMore] = useState(false);
     const [nextOffset, setNextOffset] = useState(0);
     const [serverUnreadCount, setServerUnreadCount] = useState(0);
+    const [notificationFilter, setNotificationFilter] = useState('all');
     const [error, setError] = useState(null);
 
     const getToken = useCallback(() => {
@@ -412,6 +415,7 @@ export default function Notifications() {
 
         setNotifications(prev => prev.map(n => ((n._id === id || n.id === id) ? { ...n, read: true } : n)));
         if (wasUnread) setServerUnreadCount((count) => Math.max(0, count - 1));
+        window.dispatchEvent(new Event('loopout:notification-updated'));
         try {
             const raw = localStorage.getItem('loopout_local_notifications');
             if (raw) {
@@ -439,6 +443,7 @@ export default function Notifications() {
 
         setNotifications(prev => prev.filter(n => n._id !== id && n.id !== id));
         if (removedUnread) setServerUnreadCount((count) => Math.max(0, count - 1));
+        window.dispatchEvent(new Event('loopout:notification-updated'));
         try {
             const raw = localStorage.getItem('loopout_local_notifications');
             if (raw) {
@@ -465,6 +470,7 @@ export default function Notifications() {
 
         setNotifications(prev => prev.map(n => ({ ...n, read: true })));
         setServerUnreadCount(0);
+        window.dispatchEvent(new Event('loopout:notification-updated'));
         try {
             const raw = localStorage.getItem('loopout_local_notifications');
             if (raw) {
@@ -491,6 +497,7 @@ export default function Notifications() {
 
         setNotifications([]);
         setServerUnreadCount(0);
+        window.dispatchEvent(new Event('loopout:notification-updated'));
         localStorage.removeItem('loopout_local_notifications');
     };
 
@@ -737,6 +744,10 @@ export default function Notifications() {
     }
 
     const unreadCount = Math.max(notifications.filter(n => !n.read).length, serverUnreadCount);
+    const filteredNotifications = notifications.filter((notification) => notificationFilter === 'all' ||
+        (notificationFilter === 'unread' && !notification.read) ||
+        (notificationFilter === 'booking' && (notification.type === 'booking' || notification.data?.bookingId)) ||
+        (notificationFilter === 'message' && notification.type === 'message'));
 
     return (
         <div className="app-safe-top max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 app-safe-content-bottom pb-36 min-h-screen">
@@ -783,6 +794,14 @@ export default function Notifications() {
             </div>
             <FoodCollectionReadyBanner navigate={navigate} />
 
+            <div className="mb-4 flex flex-wrap gap-2" aria-label="Filter notifications">
+                {[['all', 'All'], ['unread', 'Unread'], ['booking', 'Bookings'], ['message', 'Messages']].map(([value, label]) => (
+                    <button key={value} type="button" aria-pressed={notificationFilter === value} onClick={() => setNotificationFilter(value)}
+                        className={`min-h-11 rounded-full px-3 text-xs font-semibold ${notificationFilter === value ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 text-slate-700 dark:bg-gray-800 dark:text-gray-200'}`}>
+                        {label}{value === 'unread' && unreadCount > 0 ? ` (${unreadCount})` : ''}
+                    </button>
+                ))}
+            </div>
             {error && (
                 <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-6 flex items-start gap-3">
                     <span className="text-xl">⚠️</span>
@@ -812,7 +831,7 @@ export default function Notifications() {
             ) : (
                 <div className="space-y-4">
                     <AnimatePresence>
-                        {notifications.map((notification) => {
+                        {filteredNotifications.map((notification) => {
                             const priceInfo = extractPriceInfo(notification, bookingPriceMap);
                             return (
                                 <motion.div
@@ -821,7 +840,7 @@ export default function Notifications() {
                                     animate={{ opacity: 1, y: 0 }}
                                     exit={{ opacity: 0, scale: 0.95 }}
                                     onClick={() => handleNotificationClick(notification)}
-                                    className={`relative flex gap-4 p-5 rounded-2xl border transition-all cursor-pointer ${notification.read
+                                    className={`relative flex gap-3 p-3.5 sm:p-4 rounded-xl border transition-all cursor-pointer ${notification.read
                                         ? 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800 text-gray-600 dark:text-white shadow-sm hover:shadow-md'
                                         : 'bg-blue-50/50 border-blue-200 text-gray-900 dark:text-white shadow-md ring-1 ring-blue-100 shadow-blue-50'
                                         }`}
@@ -830,14 +849,16 @@ export default function Notifications() {
                                         <div className="absolute top-5 right-5 w-2.5 h-2.5 bg-blue-500 rounded-full shadow-[0_0_8px_rgba(59,130,246,0.6)] animate-pulse"></div>
                                     )}
 
-                                    <div className="flex-shrink-0 mt-1">
+                                    <div className="flex-shrink-0 mt-0.5">
                                         {getNotificationIcon(notification.type, notification.data)}
                                     </div>
 
                                     <div className="flex-1 min-w-0 pr-2 sm:pr-8">
                                         <div className="flex items-center gap-2 mb-1">
                                             <h3 className={`text-sm sm:text-base font-semibold truncate ${notification.read ? 'text-gray-800 dark:text-white' : 'text-gray-900 dark:text-white'}`}>
-                                                {notification.title}
+                                                <button type="button" onClick={(event) => { event.stopPropagation(); handleNotificationClick(notification); }} className="text-left hover:underline focus-visible:underline">
+                                                    {notification.title || 'Notification'}
+                                                </button>
                                             </h3>
                                             {notification.type === 'review' && (
                                                 <span className="px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 rounded-full">
@@ -871,12 +892,13 @@ export default function Notifications() {
                                             )}
                                         </div>
                                         {getNotificationDisplayMessage(notification) && (
-                                            <p className={`text-xs sm:text-sm mb-2.5 line-clamp-2 sm:line-clamp-none ${notification.read ? 'text-gray-500 dark:text-white' : 'text-gray-700 dark:text-white'}`}>
+                                            <p className={`text-xs sm:text-sm mb-2 line-clamp-2 ${notification.read ? 'text-gray-500 dark:text-white' : 'text-gray-700 dark:text-white'}`}>
                                                 {getNotificationDisplayMessage(notification)}
                                             </p>
                                         )}
 
                                         {(() => {
+                                            if (notification.type === 'booking') return null;
                                             const notifIsBarber = isBarberBookingRecord(notification) || (notification.type === 'booking' && /barber|barbar/i.test(`${notification.title || ''} ${notification.message || ''}`));
                                             if (!notifIsBarber) return null;
                                             const details = getBarberBookingDetails({ message: notification.message, ...(notification.data || {}) }, notification.message);
@@ -896,6 +918,7 @@ export default function Notifications() {
                                         })()}
 
                                         {(() => {
+                                            if (notification.type === 'booking') return null;
                                             const notifIsCarWash = isCarWashBookingRecord(notification) || (notification.type === 'booking' && /car\s*wash|carwash|auto\s*wash|valet/i.test(`${notification.title || ''} ${notification.message || ''}`));
                                             if (!notifIsCarWash) return null;
                                             const details = getCarWashBookingDetails({ message: notification.message, ...(notification.data || {}) }, notification.message);
@@ -1025,7 +1048,7 @@ export default function Notifications() {
                                         })()}
 
                                         {/* Display price just below the notification information */}
-                                        {priceInfo && (
+                                        {priceInfo && notification.type !== 'booking' && (
                                             <div className="mb-3 flex items-center gap-2.5 flex-wrap">
                                                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 shadow-xs">
                                                     <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
@@ -1077,6 +1100,9 @@ export default function Notifications() {
                         {loadingMore ? 'Loading…' : 'Load more notifications'}
                     </button>
                 </div>
+            )}
+            {notifications.length > 0 && filteredNotifications.length === 0 && (
+                <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-gray-800 dark:text-slate-300">No matching notifications on this page.</p>
             )}
 
             <AnimatePresence>
@@ -1176,7 +1202,18 @@ export default function Notifications() {
 
                                 {bookingDetails && !loadingBooking && (
                                     <div className="mt-6 pt-6 border-t border-gray-200 dark:border-gray-800">
-                                        <h3 className="font-semibold text-gray-900 dark:text-white mb-4">{isBarberBooking ? '📋 Booking details · helper' : isCarWash ? '📋 Booking details · car wash' : '📋 Booking Request Details'}</h3>
+                                        <ServiceBookingJourney
+                                            key={bookingDetails._id}
+                                            booking={bookingDetails}
+                                            viewerRole={isProvider ? 'provider' : isRequester ? 'customer' : null}
+                                            onUpdated={(patch) => setBookingDetails((previous) => previous ? { ...previous, ...patch } : previous)}
+                                        />
+                                        <BookingCheckIn
+                                            booking={bookingDetails}
+                                            viewerRole={isProvider ? 'provider' : isRequester ? 'customer' : null}
+                                            onUpdated={(patch) => setBookingDetails((previous) => previous ? { ...previous, ...patch } : previous)}
+                                        />
+                                        <BookingSupportSummary booking={bookingDetails} />
                                         {(isBarberBooking || isCarWash) && <p className={`mb-4 inline-flex rounded-full px-3 py-1 text-xs font-bold uppercase ${isPending ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300' : isConfirmed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-slate-100 text-slate-700 dark:bg-gray-800 dark:text-gray-300'}`}>📌 Status: {bookingDetails.status}</p>}
                                         <div className="mb-4 flex items-center gap-3 rounded-xl bg-white p-3 dark:bg-gray-900">
                                             <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-2xl dark:bg-gray-800">
@@ -1330,7 +1367,6 @@ export default function Notifications() {
                                                 {!isBarberBooking && !isCarWash && barberBookingDetails.serviceDuration && <p className="mt-1 text-sm text-gray-700 dark:text-gray-200">⏱️ Selected duration: {barberBookingDetails.serviceDuration}</p>}
                                                 {bookingDetails.message && !requestMessageDetails.length && !isBarberBooking && !isCarWash && !isWhatsAppBookingMessage(bookingDetails.message) && <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700 dark:text-gray-200">{String(bookingDetails.message)}</p>}
                                             </div>}
-                                            {requestMessageDetails.length > 0 && <div className="sm:col-span-2"><BookingRequestDetails message={bookingDetails.message} /></div>}
                                             {(isBarberBooking || isCarWash) && <div className="sm:col-span-2 flex items-center justify-between border-t border-slate-100 pt-4 dark:border-gray-800">
                                                 <span className="text-sm font-semibold text-slate-600 dark:text-gray-300">💰 Booking total</span>
                                                 <span className="text-lg font-black text-slate-900 dark:text-white">R{getBookingNotificationPrice(selectedNotification, bookingDetails).toLocaleString('en-ZA', { maximumFractionDigits: 2 })}</span>

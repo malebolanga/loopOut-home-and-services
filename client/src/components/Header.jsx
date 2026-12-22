@@ -444,6 +444,7 @@ export default function Header() {
       fetchCalendarAlerts();
     };
     window.addEventListener('loopout:notification-created', refreshNotifications);
+    window.addEventListener('loopout:notification-updated', refreshNotifications);
 
     // Set up polling for real-time alerts
     const interval = setInterval(() => {
@@ -453,6 +454,7 @@ export default function Header() {
     }, 30000); // Poll every 30s
 
     return () => {
+      window.removeEventListener('loopout:notification-updated', refreshNotifications);
       controller.abort();
       clearInterval(interval);
       window.removeEventListener('loopout:notification-created', refreshNotifications);

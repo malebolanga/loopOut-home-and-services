@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BellRing, Clock3, MapPin, Navigation, Phone, Radio, ShieldCheck, Truck } from 'lucide-react';
 import { fetchRoadRoute, formatDurationMinutes, haversineKm, isValidRoutePoint } from '../../utils/roadRouting';
 import { geocodeAddress } from '../../utils/geocoding';
+import CourierDeliveryDetails from './CourierDeliveryDetails';
 
 const ARRIVAL_RADIUS_KM = 0.15;
 
@@ -279,6 +280,7 @@ export default function DeliveryRouteTracker({ order, compact = false }) {
         </div>
       </div>
 
+      {isAssigned && !compact && <CourierDeliveryDetails key={order.id || order._id} order={order} />}
       {/* BEFORE ASSIGNMENT: Never expose route line, ETA, arrival alert, or driver contact */}
       {!isAssigned ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-3.5 py-3 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-950/60 dark:text-gray-300">
@@ -293,6 +295,8 @@ export default function DeliveryRouteTracker({ order, compact = false }) {
             Route line, ETA, arrival alert, and driver contact will appear automatically only after a driver is assigned.
           </p>
         </div>
+      ) : assignmentStatus === 'delivered' ? (
+        <p className="rounded-xl bg-emerald-50 p-3 text-xs font-bold text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">Delivery marked complete.</p>
       ) : (
         <>
           {/* Arrival Alert (only after assignment when courier is nearby or arrived) */}

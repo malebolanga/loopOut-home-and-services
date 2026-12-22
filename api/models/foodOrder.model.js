@@ -25,6 +25,7 @@ const foodOrderSchema = new mongoose.Schema({
   customerPhone: { type: String, default: '' },
   shopId: { type: String, required: true },
   shopName: { type: String, required: true },
+  shopAddress: { type: String, default: '' },
   shopImage: { type: String, default: '🍱' },
   items: [orderItemSchema],
   total: { type: Number, required: true },
@@ -56,6 +57,9 @@ const foodOrderSchema = new mongoose.Schema({
     arrivedAt: { type: Date },
     deliveredAt: { type: Date },
     arrivalNotifiedAt: { type: Date },
+    customerConfirmedAt: { type: Date },
+    etaMinutes: { type: Number, min: 1, max: 1440 },
+    etaUpdatedAt: { type: Date },
     liveLocation: {
       lat: { type: Number, min: -90, max: 90 },
       lng: { type: Number, min: -180, max: 180 },
@@ -65,7 +69,24 @@ const foodOrderSchema = new mongoose.Schema({
       updatedAt: { type: Date }
     }
   },
+  deliveryMessages: [{
+    senderId: { type: String, required: true },
+    senderRole: { type: String, enum: ['courier', 'customer'], required: true },
+    text: { type: String, required: true, maxlength: 240 },
+    createdAt: { type: Date, default: Date.now },
+  }],
   scheduledFor: { type: Date },
+  customerUpdates: [{
+    prompt: { type: String, enum: ['still_on', 'how_far'], required: true },
+    requestedAt: { type: Date, default: Date.now },
+    reply: { type: String, trim: true, maxlength: 240, default: '' }, respondedAt: Date,
+  }],
+  rescheduleRequest: {
+    scheduledFor: Date, status: { type: String, enum: ['', 'pending', 'accepted', 'declined'], default: '' },
+    requestedAt: Date, respondedAt: Date,
+  },
+  cancellationReason: { type: String, trim: true, maxlength: 240, default: '' },
+  remindersSent: { type: [String], default: [] },
   orderComments: { type: String, default: '' },
   paymentMethod: { type: String, default: 'counter' },
   paymentStatus: { type: String, default: 'Pay at Counter / Cash' },
@@ -76,7 +97,7 @@ const foodOrderSchema = new mongoose.Schema({
   },
   pickupReadyAt: { type: Date },
   completedAt: { type: Date },
-  completionMethod: { type: String, enum: ['customer', 'auto_timeout'], default: undefined },
+  completionMethod: { type: String, enum: ['customer', 'courier', 'auto_timeout'], default: undefined },
   isRated: { type: Boolean, default: false },
   ratingDetails: {
     shopRating: Number,

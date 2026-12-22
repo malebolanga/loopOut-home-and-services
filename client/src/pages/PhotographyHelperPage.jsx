@@ -1,7 +1,7 @@
 /* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
 import { showToast } from '../utils/toast';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import ListingPhotoGallery from '../components/ListingPhotoGallery';
 import ListingDetailShell from '../components/ListingDetailShell';
 import ServiceDetailsModal from '../components/ServiceDetailsModal';
@@ -85,7 +85,7 @@ import 'swiper/css/free-mode';
 // Swiper styles already imported above
 
 import ImageWithFallback from '../components/ImageWithFallback';
-import GoogleMapComponent from '../components/GoogleMapComponent';
+import MapView from '../components/MapView';
 import HelperComments from '../components/HelperComments';
 import CommentsSidePanelHelper from '../components/CommentsSidePanelHelper';
 import HelperBookingSheet from '../components/HelperBookingSheet';
@@ -105,6 +105,13 @@ export default function PhotographyHelperPage() {
   const [selectedModalService, setSelectedModalService] = useState(null);
   const { currentUser } = useSelector((state) => state.user);
   const [helper, setHelper] = useState(null);
+  const photographyMapItems = useMemo(() => helper ? [helper] : [], [helper]);
+  const photographyMapCenter = useMemo(() => {
+    const lat = helper?.latitude, lng = helper?.longitude;
+    return lat !== null && lat !== undefined && lat !== '' && lng !== null && lng !== undefined && lng !== ''
+      && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))
+      ? { lat: Number(lat), lng: Number(lng) } : undefined;
+  }, [helper?.latitude, helper?.longitude]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -766,7 +773,7 @@ export default function PhotographyHelperPage() {
       const serviceFee = Math.round(totalBase * 0.1);
       setTotalPrice(totalBase + travelFee + serviceFee);
     }
-  }, [helper, bookingData.selectedServices, serviceOptions]);
+  }, [helper, bookingData.selectedServices, bookingData.locationOption, serviceOptions]);
 
 
 
@@ -1471,12 +1478,22 @@ export default function PhotographyHelperPage() {
   const handleBookingSubmit =async (e) => {
     e.preventDefault();
 
-    if (!helper?.contact) {
-      showToast(`${getProfessionalTitle(helper?.type)} contact information is missing. Please try another contact method.`);
+    if (isUploading) return;
+    if (!currentUser) {
+      navigate('/sign-in', { state: { from: `/photography/${helper?._id}` } });
+      return;
+    }
+    if (!bookingData.date || !bookingData.time || !bookingData.durationHours) {
+      showToast('Choose a date, start time and duration.');
       return;
     }
 
-    if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time, 60)) {
+    const durationHours = bookingData.durationHours === 'all-day' ? 8 : Number(bookingData.durationHours);
+    if (!Number.isFinite(durationHours) || durationHours < 1 || durationHours > 24) {
+      showToast('Choose a valid booking duration.');
+      return;
+    }
+    if (isTimeSlotBooked(bookingData.date, bookingData.time, durationHours * 60)) {
       showToast('This time slot is already booked. Please choose an available time.');
       return;
     }
@@ -1656,11 +1673,15 @@ export default function PhotographyHelperPage() {
       userId: currentUser?._id || "guest",
       helperId: helper._id,
       startDate: (bookingData.date || "2000-01-01") + "T" + (bookingData.time || "00:00"),
-      endDate: (bookingData.date || "2000-01-01") + "T" + (bookingData.time || "00:00"),
-      totalPrice: totalPrice,
-      selectedServices: (bookingData.selectedServices || []).map((id) => serviceOptions.find((option) => String(option.id) === String(id))?.name).filter((name) => name && helper?.serviceList?.some((service) => service.name === name)),
+      endDate: new Date(new Date(`${bookingData.date}T${bookingData.time}`).getTime() + durationHours * 3600000).toISOString(),
+      selectedServices: (bookingData.selectedServices || []).filter((id) => helper?.serviceList?.some((service) => service.name === id)),
+      serviceDuration: `${durationHours} hours`,
       phone: bookingData.phone,
-      message,
+      message: message + '\nPHOTOGRAPHY DETAILS\n' + [
+        ['Shoot style', bookingData.photographyType], ['Location setting', bookingData.locationSetting],
+        ['Shoot duration', bookingData.sessionDuration], ['People', bookingData.numberOfPeople],
+        ['Requirements', bookingData.photographyRequirements], ['Delivery format', bookingData.deliveryFormat],
+      ].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`).join('\n'),
       subtype: bookingSubtype,
       deviceType,
       requestLocation,
@@ -1670,7 +1691,9 @@ export default function PhotographyHelperPage() {
     };
 
     const token = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser?.token || currentUser?.access_token;
-    fetch('/api/bookings', {
+    setIsUploading(true);
+    try {
+      const res = await fetch('/api/bookings', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1678,27 +1701,23 @@ export default function PhotographyHelperPage() {
       },
       credentials: 'include',
       body: JSON.stringify(bookingToSave)
-    }).then(async (res) => {
-      if (res.ok) {
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not send the booking request.');
         pushPhoneNotification({
           title: '🎉 Booking Request Sent',
           message: `Your booking for ${helper?.name || 'Photographer'} has been placed. Check notifications for updates!`,
           type: 'success',
-          link: '/notifications'
+          link: '/upcoming-bookings'
         });
-      } else {
-        const err = await res.json().catch(() => ({}));
-        console.error('Booking save failed:', err?.error || res.status);
-      }
-    }).catch(err => console.error('Failed to save booking:', err));
-
-    window.open(whatsappUrl, '_blank');
-
-    // Close the booking form overlay after sending
-    closeBookingFormOverlay();
-
-    // Reset attachments after sending
-    setAttachments([]);
+      closeBookingFormOverlay();
+      setAttachments([]);
+      navigate('/upcoming-bookings');
+    } catch (error) {
+      showToast(error.message || 'Could not send the booking request. Please try again.');
+    } finally {
+      setIsUploading(false);
+    }
   };
   // ==================== END ENHANCED BOOKING SUBMIT FUNCTION ====================
 
@@ -2177,10 +2196,14 @@ export default function PhotographyHelperPage() {
               <h2 className="text-lg lg:text-xl font-semibold text-gray-900 mb-4">Where you'll be</h2>
               <p className="text-gray-700 mb-4 text-sm lg:text-base">{helper.address}</p>
               <div className="w-full h-[300px] rounded-2xl overflow-hidden relative border border-slate-200 bg-slate-100">
-                <GoogleMapComponent
-                  address={helper.address || 'Johannesburg, South Africa'}
-                  title={`${helper.name} location`}
-                />
+                {helper.address || photographyMapCenter ? <MapView
+                  items={photographyMapItems}
+                  searchType="helpers"
+                  location="South Africa"
+                  center={photographyMapCenter}
+                  shuttleStyle
+                  markerKind="photography"
+                /> : <p className="p-4 text-sm text-slate-600">The photographer has not shared a location yet.</p>}
               </div>
               {helper.near && (
                 <div className="mt-6">

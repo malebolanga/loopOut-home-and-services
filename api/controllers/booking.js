@@ -27,13 +27,13 @@ const shouldSendBookingPush = async (userId, preference = 'activity.bookingUpdat
   }
 };
 
-const isMonthlyRentalListing = (listing) => Boolean(listing && (
+export const isMonthlyRentalListing = (listing) => Boolean(listing && (
   listing.pricePeriod
     ? listing.pricePeriod === 'month'
     : ['rent', 'rent-short', 'rent-long', 'apartment'].includes(String(listing.type || '').toLowerCase())
 ));
 
-const isStayListing = (listing) => {
+export const isStayListing = (listing) => {
   if (!listing) return false;
   const type = String(listing.type || '').toLowerCase();
   const isProperty = listing.listingType === 'property'
@@ -378,6 +378,11 @@ export const createBooking = async (req, res) => {
         paymentStatus: 'Not paid in LoopOut',
         paymentConfirmedBy: 'Host confirms receipt directly',
       } : {}),
+      ...(helperId && ['beauty', 'barber', 'barbar', 'chef', 'cooking'].includes(String(item.type).toLowerCase()) ? {
+        paymentMethod: String(item.type).toLowerCase() === 'beauty' ? 'Arrange directly with beauty provider' : ['chef', 'cooking'].includes(String(item.type).toLowerCase()) ? 'Arrange directly with chef' : 'Arrange directly with barber',
+        paymentStatus: 'Not paid in LoopOut',
+        paymentConfirmedBy: 'Provider confirms receipt directly',
+      } : {}),
       phone,
       message,
       subtype,
@@ -583,7 +588,7 @@ export const getHostBookings = async (req, res) => {
     })
       // Return only fields the host dashboard renders. Populating a User
       // without a projection would expose private profile fields to the API.
-      .populate({ path: 'listing', select: 'name title kind type pricePeriod bedrooms imageUrls address regularPrice userRef totalUnits numberOfRooms numberOfApartments roomTypes', populate: { path: 'userRef', select: 'username avatar location' } })
+      .populate({ path: 'listing', select: 'name title kind type listingType pricePeriod bedrooms imageUrls address regularPrice userRef totalUnits numberOfRooms numberOfApartments roomTypes', populate: { path: 'userRef', select: 'username avatar location' } })
       .populate({ path: 'helper', select: 'name title imageUrls address regularPrice userRef', populate: { path: 'userRef', select: 'username avatar location' } })
       .populate({ path: 'service', select: 'name title imageUrls address regularPrice price userRef creator', populate: [{ path: 'userRef', select: 'username avatar location' }, { path: 'creator', select: 'username avatar location' }] })
       .populate({ path: 'event', select: 'name title imageUrls address regularPrice userRef', populate: { path: 'userRef', select: 'username avatar location' } })
@@ -681,6 +686,165 @@ export const getBookingById = async (req, res) => {
     res.json({ ...booking.toObject(), isReviewed });
   } catch (error) {
     res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const getServiceBookingProviderId = (booking) => {
+  const resource = booking?.helper || booking?.service;
+  return String(resource?.userRef?._id || resource?.userRef || resource?.creator?._id || resource?.creator || '');
+};
+
+export const setCustomerBookingReminders = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.bookingId) || typeof req.body.enabled !== 'boolean') {
+      return res.status(400).json({ error: 'Choose a valid reminder setting.' });
+    }
+    const booking = await Booking.findOneAndUpdate(
+      { _id: req.params.bookingId, user: req.user.id, status: { $in: ['pending', 'confirmed', 'approved', 'assigned', 'enroute', 'ongoing'] }, startDate: { $gt: new Date() } },
+      { $set: { customerRemindersEnabled: req.body.enabled } }, { new: true }
+    );
+    if (!booking) return res.status(404).json({ error: 'Upcoming booking not found.' });
+    return res.json({ customerRemindersEnabled: booking.customerRemindersEnabled });
+  } catch (error) {
+    return res.status(500).json({ error: 'Could not update booking reminders.' });
+  }
+};
+
+export const sendServiceArrivalUpdate = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const minutes = Number(req.body.minutes);
+    const message = String(req.body.message || '').trim();
+    if (!mongoose.isValidObjectId(bookingId) || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440 || message.length > 240) {
+      return res.status(400).json({ error: 'Enter an arrival estimate from 1 to 1,440 minutes and a note of up to 240 characters.' });
+    }
+    const booking = await Booking.findById(bookingId).populate('helper', 'name userRef').populate('service', 'name title userRef creator');
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (!(booking.helper || booking.service) || getServiceBookingProviderId(booking) !== String(req.user.id)) {
+      return res.status(403).json({ error: 'Only the assigned provider can send an arrival update.' });
+    }
+    if (!['confirmed', 'approved', 'assigned', 'enroute'].includes(booking.status)) {
+      return res.status(409).json({ error: 'Arrival updates are available for accepted bookings before arrival.' });
+    }
+    const sentAt = new Date();
+    const arrivalUpdate = { estimatedArrivalAt: new Date(sentAt.getTime() + minutes * 60000), message, sentAt };
+    booking.arrivalUpdate = arrivalUpdate;
+    await booking.save();
+    await Notification.create({
+      userId: booking.user, type: 'booking', title: 'Provider running late',
+      message: `Your provider estimates arrival in ${minutes} minute${minutes === 1 ? '' : 's'}.${message ? ` ${message}` : ''}`,
+      data: { bookingId: booking._id, link: '/upcoming-bookings' },
+    });
+    return res.json({ arrivalUpdate });
+  } catch (error) {
+    console.error('[sendServiceArrivalUpdate]', error.message);
+    return res.status(500).json({ error: 'Could not send the arrival update. Please try again.' });
+  }
+};
+
+export const confirmServiceArrival = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    if (!mongoose.isValidObjectId(bookingId)) return res.status(400).json({ error: 'Invalid booking.' });
+    const booking = await Booking.findById(bookingId)
+      .populate({ path: 'helper', select: 'name userRef' })
+      .populate({ path: 'service', select: 'name title userRef creator' });
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (String(booking.user) !== String(req.user.id)) return res.status(403).json({ error: 'Only the customer can confirm arrival.' });
+    if (!(booking.helper || booking.service) || !['ongoing', 'work_completed'].includes(booking.status)) {
+      return res.status(409).json({ error: 'Arrival can be confirmed after the provider starts the service.' });
+    }
+    const updated = await Booking.findOneAndUpdate(
+      { _id: bookingId, user: req.user.id, status: { $in: ['ongoing', 'work_completed'] }, 'serviceMilestones.arrivalConfirmedAt': null },
+      { $set: { 'serviceMilestones.arrivalConfirmedAt': new Date() } }, { new: true }
+    );
+    if (!updated) return res.status(409).json({ error: 'Arrival was already confirmed or the booking changed.' });
+    const provider = getServiceBookingProviderId(booking);
+    if (provider) await Notification.create({
+      userId: provider, type: 'booking', title: 'Arrival confirmed',
+      message: 'The customer confirmed arrival for your service booking.',
+      data: { bookingId: booking._id, link: '/calendar' },
+    }).catch((error) => console.error('[confirmServiceArrival] notification:', error.message));
+    return res.json({ serviceMilestones: updated.serviceMilestones });
+  } catch (error) {
+    console.error('[confirmServiceArrival]', error.message);
+    return res.status(500).json({ error: 'Could not confirm arrival.' });
+  }
+};
+
+export const requestBookingCheckIn = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const prompt = String(req.body.prompt || '');
+    if (!mongoose.isValidObjectId(bookingId)) return res.status(400).json({ error: 'Invalid booking.' });
+    if (!['still_on', 'how_far'].includes(prompt)) return res.status(400).json({ error: 'Choose a valid check-in message.' });
+    const booking = await Booking.findById(bookingId).populate({ path: 'helper', select: 'name userRef' }).populate({ path: 'service', select: 'name title userRef creator' });
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (String(booking.user) !== String(req.user.id)) return res.status(403).json({ error: 'Only the customer can check in on this booking.' });
+    if (!(booking.helper || booking.service) || !['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(booking.status)) {
+      return res.status(409).json({ error: 'Check-ins are available after the service provider accepts the booking.' });
+    }
+    const startAt = new Date(booking.startDate).getTime();
+    const endAt = new Date(booking.endDate || booking.startDate).getTime();
+    const now = Date.now();
+    if (!Number.isFinite(startAt) || startAt > now + 24 * 60 * 60 * 1000 || endAt < now - 6 * 60 * 60 * 1000) {
+      return res.status(409).json({ error: 'Check-ins open in the 24 hours before the service and remain available for up to 6 hours after its scheduled end.' });
+    }
+    const latest = booking.checkIns?.[booking.checkIns.length - 1];
+    if (latest && !latest.respondedAt && now - new Date(latest.requestedAt).getTime() < 2 * 60 * 1000) {
+      return res.status(429).json({ error: 'Your check-in was sent recently. Give the provider a moment to respond, then you can follow up again.' });
+    }
+    const providerId = getServiceBookingProviderId(booking);
+    if (!providerId) return res.status(409).json({ error: 'The service provider account could not be found for this booking.' });
+    const itemName = booking.helper?.name || booking.service?.name || booking.service?.title || 'service booking';
+    booking.checkIns.push({ requestedBy: req.user.id, prompt, requestedAt: new Date() });
+    const checkIn = booking.checkIns[booking.checkIns.length - 1];
+    await booking.save();
+    const promptLabel = prompt === 'still_on' ? 'Are we still on for this service?' : 'How far are you from the service location?';
+    await Notification.create({
+      userId: providerId,
+      type: 'booking',
+      title: 'Customer check-in',
+      message: `${req.user.username || 'Your customer'} asks: “${promptLabel}” for ${itemName}. Reply in Notifications or your booking details.`,
+      data: { bookingId: booking._id, checkInId: checkIn._id, link: '/notifications' },
+    });
+    return res.json({ checkIns: booking.checkIns, checkIn });
+  } catch (error) {
+    console.error('[requestBookingCheckIn] error:', error.message);
+    return res.status(500).json({ error: 'Could not send a check-in. Please try again.' });
+  }
+};
+
+export const respondToBookingCheckIn = async (req, res) => {
+  try {
+    const { bookingId, checkInId } = req.params;
+    const response = String(req.body.response || '');
+    const responseNote = String(req.body.note || '').trim().slice(0, 240);
+    if (!mongoose.isValidObjectId(bookingId) || !mongoose.isValidObjectId(checkInId)) return res.status(400).json({ error: 'Invalid booking check-in.' });
+    if (!['still_on', 'on_the_way', 'running_late'].includes(response)) return res.status(400).json({ error: 'Choose a valid response.' });
+    const booking = await Booking.findById(bookingId).populate({ path: 'helper', select: 'name userRef' }).populate({ path: 'service', select: 'name title userRef creator' });
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (getServiceBookingProviderId(booking) !== String(req.user.id)) return res.status(403).json({ error: 'Only the provider for this booking can reply.' });
+    const checkIn = booking.checkIns.id(checkInId);
+    if (!checkIn || checkIn.respondedAt || String(checkIn.requestedBy) !== String(booking.user)) return res.status(409).json({ error: 'This check-in has already been answered or is no longer available.' });
+    if (!['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(booking.status)) return res.status(409).json({ error: 'This service booking is no longer active.' });
+    checkIn.response = response;
+    checkIn.responseNote = responseNote;
+    checkIn.respondedAt = new Date();
+    await booking.save();
+    const responseLabels = { still_on: 'Yes, we are still on.', on_the_way: 'I am on the way.', running_late: 'I am running late.' };
+    const itemName = booking.helper?.name || booking.service?.name || booking.service?.title || 'your service';
+    await Notification.create({
+      userId: booking.user,
+      type: 'booking',
+      title: 'Provider replied to your check-in',
+      message: `${responseLabels[response]}${responseNote ? ` ${responseNote}` : ''} · ${itemName}`,
+      data: { bookingId: booking._id, checkInId: checkIn._id, link: '/upcoming-bookings' },
+    });
+    return res.json({ checkIns: booking.checkIns, checkIn });
+  } catch (error) {
+    console.error('[respondToBookingCheckIn] error:', error.message);
+    return res.status(500).json({ error: 'Could not send the provider reply. Please try again.' });
   }
 };
 
@@ -848,6 +1012,9 @@ export const updateBookingStatus = async (req, res) => {
     if (status === 'work_completed' && (isGuest || !['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(previousStatus))) {
       return res.status(409).json({ error: 'Only the provider can mark an active booking as work completed.' });
     }
+    if (status === 'work_completed' && (booking.helper || booking.service) && previousStatus !== 'ongoing') {
+      return res.status(409).json({ error: 'Mark arrival and start the service before finishing it.' });
+    }
     if (status === 'completed' && isStayBooking) {
       if (!isGuest || !['confirmed', 'approved'].includes(previousStatus) || new Date(booking.endDate).getTime() > Date.now()) {
         return res.status(409).json({ error: 'You can mark this stay complete after the host confirms it and the check-out date has arrived.' });
@@ -867,8 +1034,8 @@ export const updateBookingStatus = async (req, res) => {
       if (isMonthlyRental && previousStatus !== 'pending') {
         return res.status(409).json({ error: 'The host has accepted this rental inquiry. Follow the lease and cancellation terms agreed directly with the host.' });
       }
-      if (isMonthlyRental && previousStatus === 'pending') {
-        // A guest may withdraw an unaccepted rental inquiry at any time.
+      if (previousStatus === 'pending' && (isMonthlyRental || new Date(booking.startDate) > new Date())) {
+        // An unaccepted request can be withdrawn before its scheduled start.
       } else {
         const startsAt = new Date(booking.startDate);
         const cancellationDeadline = startsAt.getTime() - (48 * 60 * 60 * 1000);
@@ -881,6 +1048,13 @@ export const updateBookingStatus = async (req, res) => {
       }
     }
     booking.status = status;
+    if ((booking.helper || booking.service) && previousStatus !== status) {
+      const milestone = {
+        confirmed: 'acceptedAt', approved: 'acceptedAt', enroute: 'enrouteAt',
+        ongoing: 'arrivedAt', work_completed: 'workFinishedAt', completed: 'completionConfirmedAt',
+      }[status];
+      if (milestone && !booking.serviceMilestones?.[milestone]) booking.set(`serviceMilestones.${milestone}`, new Date());
+    }
     if (status === 'cancelled') {
       booking.cancellationReason = cancellationReason;
       booking.cancelledAt = new Date();
@@ -975,16 +1149,16 @@ export const updateBookingStatus = async (req, res) => {
         } else if (status === 'work_completed') {
           title = '✅ Work Completed by Provider';
           recipientId = bookingUserId;
-          messageText = `The service provider has finished the work for "${itemName}". Please review and confirm completion to finalize payment and rate your pro!`;
+          messageText = `The service provider marked "${itemName}" finished. Please review the work and confirm completion.`;
         } else if (status === 'completed') {
           // If guest closed it, notify host of payment/completion
           if (callerId === bookingUserId) {
-            if (hostId && await shouldSendBookingPush(hostId, 'activity.paymentReceipts')) {
+            if (hostId && await shouldSendBookingPush(hostId, booking.helper || booking.service ? 'activity.bookingUpdates' : 'activity.paymentReceipts')) {
               await new Notification({
                 userId: hostId,
                 type: 'booking',
-                title: 'Work Closed & Payment Released',
-                message: `Client ${booking.user?.username || 'User'} has closed the work for "${itemName}" and released the payment!`,
+                title: booking.helper || booking.service ? 'Completion confirmed' : 'Booking completed',
+                message: `Client ${booking.user?.username || 'User'} confirmed completion for "${itemName}".`,
                 data: { bookingId: booking._id, itemType, itemId, status: 'completed', price: booking.totalPrice, totalPrice: booking.totalPrice }
               }).save();
             }

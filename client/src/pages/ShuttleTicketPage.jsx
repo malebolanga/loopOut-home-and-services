@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { Briefcase, CalendarDays, CheckCircle2, Download, MapPin, X } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
@@ -120,6 +120,7 @@ const ShuttleTicketPage = () => {
               </div>
 
               <button type="button" onClick={downloadPdf} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white hover:bg-teal-800"><Download className="h-4 w-4" />Download ticket PDF</button>
+              <Link to={`/contact?bookingId=${bookingId}`} className="inline-flex min-h-11 items-center justify-center text-sm font-semibold text-blue-700 dark:text-blue-300">Get ticket help</Link>
             </div>
           </article>
         )}

@@ -1,7 +1,8 @@
 /* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
 import { showToast } from '../utils/toast';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { authenticatedFetch } from '../utils/authenticatedFetch';
 import ServiceDetailsModal from '../components/ServiceDetailsModal';
 import HelperBookingSheet from '../components/HelperBookingSheet';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -89,7 +90,7 @@ import 'swiper/css/free-mode';
 // Swiper styles already imported above
 
 import ImageWithFallback from '../components/ImageWithFallback';
-import GoogleMapComponent from '../components/GoogleMapComponent';
+import MapView from '../components/MapView';
 import HelperComments from '../components/HelperComments';
 import CommentsSidePanelHelper from '../components/CommentsSidePanelHelper';
 import HelperItem from '../components/HelperItem';
@@ -99,6 +100,13 @@ export default function ChefPage() {
   const [selectedModalService, setSelectedModalService] = useState(null);
   const { currentUser } = useSelector((state) => state.user);
   const [helper, setHelper] = useState(null);
+  const chefMapItems = useMemo(() => helper ? [helper] : [], [helper]);
+  const chefMapCenter = useMemo(() => {
+    const lat = helper?.latitude, lng = helper?.longitude;
+    return lat !== null && lat !== undefined && lat !== '' && lng !== null && lng !== undefined && lng !== ''
+      && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))
+      ? { lat: Number(lat), lng: Number(lng) } : undefined;
+  }, [helper?.latitude, helper?.longitude]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [thumbsSwiper, setThumbsSwiper] = useState(null);
@@ -1493,8 +1501,13 @@ export default function ChefPage() {
   const handleBookingSubmit =async (e) => {
     e.preventDefault();
 
-    if (!helper?.contact) {
-      showToast(`${getProfessionalTitle(helper?.type)} contact information is missing. Please try another contact method.`);
+    if (isUploading) return;
+    if (!currentUser) {
+      navigate('/sign-in', { state: { from: `/chef/${helper?._id}` } });
+      return;
+    }
+    if (!bookingData.date || !bookingData.time || !bookingData.durationHours) {
+      showToast('Choose a date, start time and duration.');
       return;
     }
 
@@ -1503,7 +1516,12 @@ export default function ChefPage() {
       return;
     }
 
-    if (bookingData.date && bookingData.time && isTimeSlotBooked(bookingData.date, bookingData.time)) {
+    const durationHours = bookingData.durationHours === 'all-day' ? 8 : Number(bookingData.durationHours);
+    if (!Number.isFinite(durationHours) || durationHours < 1 || durationHours > 24) {
+      showToast('Choose a valid booking duration.');
+      return;
+    }
+    if (isTimeSlotBooked(bookingData.date, bookingData.time, durationHours * 60)) {
       showToast("This time slot is already booked and not available. Please choose another time.");
       return;
     }
@@ -1727,8 +1745,8 @@ export default function ChefPage() {
       userId: currentUser?._id || "guest",
       helperId: helper._id,
       startDate: (bookingData.date || "2000-01-01") + "T" + (bookingData.time || "00:00"),
-      endDate: (bookingData.date || "2000-01-01") + "T" + (bookingData.time || "00:00"),
-      totalPrice: totalPrice,
+      endDate: new Date(new Date(`${bookingData.date}T${bookingData.time}`).getTime() + durationHours * 3600000).toISOString(),
+      serviceDuration: `${durationHours} hours`,
       selectedServices: (bookingData.selectedServices || []).map((id) => serviceOptions.find((option) => String(option.id) === String(id))?.name).filter((name) => name && helper?.serviceList?.some((service) => service.name === name)),
       phone: bookingData.phone,
       message,
@@ -1742,36 +1760,21 @@ export default function ChefPage() {
       type: 'helper'
     };
 
-    const token = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser?.token || currentUser?.access_token;
-    fetch('/api/bookings', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      },
-      credentials: 'include',
-      body: JSON.stringify(bookingToSave)
-    }).then(async (res) => {
-      if (res.ok) {
-        pushPhoneNotification({
-          title: '🎉 Booking Request Sent',
-          message: `Your booking for ${helper?.name || 'Private Chef'} has been placed. Check notifications for updates!`,
-          type: 'success',
-          link: '/notifications'
-        });
-      } else {
-        const err = await res.json().catch(() => ({}));
-        console.error('Booking save failed:', err?.error || res.status);
-      }
-    }).catch(err => console.error('Failed to save booking:', err));
-
-    window.open(whatsappUrl, '_blank');
-
-    // Close the booking form overlay after sending
-    closeBookingFormOverlay();
-
-    // Reset attachments after sending
-    setAttachments([]);
+    setIsUploading(true);
+    try {
+      const response = await authenticatedFetch('/api/bookings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bookingToSave),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not send the booking request.');
+      closeBookingFormOverlay();
+      setAttachments([]);
+      navigate('/upcoming-bookings');
+    } catch (error) {
+      showToast(error.message || 'Could not send the booking request. Please try again.');
+    } finally {
+      setIsUploading(false);
+    }
   };
   // ==================== END ENHANCED BOOKING SUBMIT FUNCTION ====================
 
@@ -2265,10 +2268,8 @@ export default function ChefPage() {
               <h2 className="text-lg lg:text-xl font-semibold text-gray-900 mb-4">Where you'll be</h2>
               <p className="text-gray-700 mb-4 text-sm lg:text-base">{helper.address}</p>
               <div className="relative h-[300px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
-                <GoogleMapComponent
-                  address={helper.address || 'Johannesburg, South Africa'}
-                  title={`${helper.name}'s Location`}
-                />
+                {helper.address || chefMapCenter ? <MapView items={chefMapItems} searchType="helpers" location="South Africa" center={chefMapCenter} shuttleStyle markerKind="chef" />
+                  : <p className="p-4 text-sm text-slate-600">The chef has not shared a location yet.</p>}
               </div>
               {helper.near && (
                 <div className="mt-6">
