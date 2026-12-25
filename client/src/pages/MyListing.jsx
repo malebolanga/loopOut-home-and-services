@@ -7,6 +7,15 @@ import { Star, Sparkles, MapPin, Edit2, Trash2, Home as HomeIcon } from 'lucide-
 import { canCreateListings } from '../utils/offeringPermissions';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 
+function ListingImage({ src, alt }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed) {
+    return <div role="img" aria-label={`${alt || 'Listing'} image unavailable`} className="flex aspect-[4/3] items-center justify-center bg-slate-100 text-slate-300"><HomeIcon className="h-12 w-12" aria-hidden="true" /></div>;
+  }
+  return <img src={src} alt={alt || 'Property listing'} onError={() => setFailed(true)} loading="lazy" className="aspect-[4/3] w-full bg-slate-100 object-cover" />;
+}
+
 const ListingTypeConfig = {
   rent: {
     label: 'Long Rent',
@@ -47,6 +56,7 @@ export default function PropertyListings() {
   const [userListings, setUserListings] = useState([]);
   const [selectedTypes, setSelectedTypes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [favorites, setFavorites] = useState([]);
   const [sortBy, setSortBy] = useState('newest');
@@ -59,13 +69,18 @@ export default function PropertyListings() {
       const data = await res.json();
       
       if (res.ok) {
-        const sortedListings = (data.listings || data).sort(
+        const listingData = Array.isArray(data.listings) ? data.listings : Array.isArray(data) ? data : [];
+        const sortedListings = [...listingData].sort(
           (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
         );
         setUserListings(sortedListings);
+        setLoadError('');
+      } else {
+        setLoadError(data.message || 'Your listings could not be loaded. Please try again.');
       }
     } catch (error) {
       console.error('Fetch error:', error);
+      setLoadError('Your listings could not be loaded. Check your connection and try again.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -117,6 +132,10 @@ export default function PropertyListings() {
     setLoading(true);
     const timer = setTimeout(() => {
       if (currentUser?._id) fetchListings();
+      else {
+        setLoading(false);
+        setLoadError('Sign in to manage your listings.');
+      }
     }, 800);
     return () => clearTimeout(timer);
   }, [currentUser?._id]);
@@ -125,9 +144,9 @@ export default function PropertyListings() {
   const sortedListings = [...userListings].sort((a, b) => {
     switch (sortBy) {
       case 'price-high':
-        return b.regularPrice - a.regularPrice;
+        return (Number(b.regularPrice) || 0) - (Number(a.regularPrice) || 0);
       case 'price-low':
-        return a.regularPrice - b.regularPrice;
+        return (Number(a.regularPrice) || 0) - (Number(b.regularPrice) || 0);
       case 'newest':
         return new Date(b.createdAt) - new Date(a.createdAt);
       case 'oldest':
@@ -174,23 +193,23 @@ export default function PropertyListings() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       {/* Header */}
-      <div className="sticky top-0 p-2 z-30 bg-white/95 backdrop-blur-sm py-4 border-b border-gray-100 dark:border-gray-800 shadow-sm">
+      <div className="p-2 z-30 bg-white/95 backdrop-blur-sm py-4 border-b border-gray-100 dark:border-gray-800 shadow-sm">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
-            <h1 className="text-2xl sm:text-2.5xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 dark:text-white tracking-tight flex items-center gap-2">
               <span className="text-2xl">📋</span>
-              Your Property Listings
+              Your listings
             </h1>
             <p className="mt-1.5 text-sm text-gray-500 dark:text-white flex items-center gap-1.5">
               <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-xs font-medium text-gray-600 dark:text-white">
                 {filteredListings.length} of {userListings.length} {userListings.length === 1 ? 'property' : 'properties'}
               </span>
               <span>•</span>
-              <span>Last updated: Just now</span>
+              <span>Your listings and details</span>
             </p>
           </div>
           
-          <div className="flex items-center gap-3.5 p-2">
+          <div className="flex flex-wrap items-center gap-2 p-2">
             <div className="relative">
               <select 
                 value={sortBy}
@@ -212,14 +231,13 @@ export default function PropertyListings() {
             >
               <span className={`text-gray-500 dark:text-white ${refreshing ? 'animate-spin' : ''}`}>🔄</span>
             </button>
-            
-           
+            {canCreateListings(currentUser) && <Link to={currentUser?._id ? `/${currentUser._id}/create-listing` : '/sign-in'} className="rounded-full bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-600">Add listing</Link>}
           </div>
         </div>
       </div>
 
       {/* Filter Bar */}
-      <div className="sticky top-[68px] z-20 bg-white/95 backdrop-blur-sm py-3 border-b border-gray-100 dark:border-gray-800 shadow-xs">
+      <div className="bg-white/95 backdrop-blur-sm py-3 border-b border-gray-100 dark:border-gray-800 shadow-xs">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
           <div className="flex items-center gap-3 text-gray-500 dark:text-white shrink-0">
             <span className="text-gray-400">🔍</span>
@@ -227,6 +245,14 @@ export default function PropertyListings() {
           </div>
           
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedTypes([])}
+              aria-pressed={selectedTypes.length === 0}
+              className={`flex items-center gap-2 px-3 py-2 rounded-lg transition ${selectedTypes.length === 0 ? 'bg-slate-900 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+            >
+              <span className="text-sm font-medium">All listings</span>
+            </button>
             {Object.entries(ListingTypeConfig).map(([type, config]) => (
               <button
                 key={type}
@@ -252,89 +278,44 @@ export default function PropertyListings() {
         </div>
       </div>
 
+      {loadError && <div role="alert" className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{loadError}</div>}
+
       {/* Listings Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 mt-6 p-2">
-        {filteredListings.map((listing) => (
-          <div
-            key={listing._id}
-            onClick={() => navigate(`/listing/${listing._id}`)}
-            className="relative aspect-square bg-white dark:bg-gray-900 rounded-[3rem] border border-gray-100 dark:border-gray-800 overflow-hidden shadow-[0_2px_15px_rgba(0,0,0,0.01)] hover:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.08)] transition-all duration-700 h-full cursor-pointer"
-          >
-            <div className="absolute inset-0 z-0">
-              <img
-                src={listing.imageUrls[0] || '/placeholder-property.jpg'}
-                alt={listing.name}
-                className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105"
-                loading="lazy"
-              />
-            </div>
-
-            {/* Top Overlays */}
-            <div className="absolute top-5 left-5 right-5 flex items-center justify-between z-10 pointer-events-none">
-              <div className="px-3 py-1.5 bg-white/80 backdrop-blur-md border border-white/40 rounded-xl shadow-lg flex items-center gap-1.5">
-                <Sparkles className="w-3 h-3 text-rose-500" />
-                <span className="text-[9px] font-black uppercase tracking-[0.2em] text-gray-900 dark:text-white">{listing.type}</span>
-              </div>
-            </div>
-
-            {/* Permanent Information Overlay (On Image) */}
-            <div className="absolute inset-x-0 bottom-0 z-10 p-6 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none">
-              <div className="flex justify-between items-end gap-2">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 mb-1 text-white">
-                    <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                    <span className="text-xs font-black">4.8</span>
+      <div className="mt-6 grid grid-cols-1 gap-5 p-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {filteredListings.map((listing) => {
+          const typeConfig = ListingTypeConfig[listing.type] || { label: listing.type || 'Property', style: 'bg-slate-100 text-slate-700' };
+          const pricePeriod = listing.pricePeriod || listing.period || (listing.type === 'rent' ? 'month' : '');
+          return (
+            <article key={listing._id} className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md dark:border-gray-800 dark:bg-gray-900">
+              <Link to={`/listing/${listing._id}`} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500" aria-label={`View ${listing.name}`}>
+                <div className="relative overflow-hidden">
+                  <ListingImage src={listing.imageUrls?.[0]} alt={listing.name} />
+                  <span className={`absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-semibold ${typeConfig.style}`}>{typeConfig.label}</span>
+                  {listing.isPromoted && <span className="absolute right-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-slate-700">Promoted</span>}
+                </div>
+              </Link>
+              <div className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link to={`/listing/${listing._id}`} className="block truncate text-base font-semibold text-slate-900 hover:text-rose-600 dark:text-white">{listing.name}</Link>
+                    <p className="mt-1 flex items-center gap-1 truncate text-sm text-slate-500 dark:text-slate-400"><MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{listing.address || listing.near || 'Location not provided'}</p>
                   </div>
-                  <h3 className="text-base font-black text-white leading-tight truncate mb-0.5">
-                    {listing.name}
-                  </h3>
-                  <p className="text-xs text-white/70 font-medium truncate flex items-center gap-1">
-                    {listing.address}
-                  </p>
+                  {Number(listing.rating) > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-slate-700 dark:text-slate-200"><Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />{Number(listing.rating).toFixed(1)}</span>}
                 </div>
-                <div className="text-right">
-                  <div className="text-xl font-black text-white tracking-tighter leading-none mb-1">
-                    R{listing.regularPrice?.toLocaleString()}
-                  </div>
-                  <div className="text-[8px] font-black text-white/50 uppercase tracking-[0.2em] leading-none text-nowrap">Perspective</div>
+                <p className="mt-3 text-lg font-semibold text-slate-900 dark:text-white">R{Number(listing.regularPrice || 0).toLocaleString()}<span className="ml-1 text-sm font-normal text-slate-500 dark:text-slate-400">{pricePeriod ? `/ ${pricePeriod}` : ''}</span></p>
+                <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3 dark:border-gray-800">
+                  <Link to={`/listing/${listing._id}`} className="flex-1 rounded-full bg-slate-900 px-3 py-2 text-center text-sm font-semibold text-white transition hover:bg-slate-700">View</Link>
+                  <button type="button" onClick={() => navigate(`/update-listing/${listing._id}`)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-gray-700 dark:text-slate-200 dark:hover:bg-gray-800"><Edit2 className="h-4 w-4" aria-hidden="true" />Edit</button>
+                  <button type="button" onClick={() => handleDelete(listing._id)} disabled={deletingId === listing._id} aria-label={`Delete ${listing.name}`} className="inline-flex items-center justify-center rounded-full border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />{deletingId === listing._id ? <span className="ml-1">Deleting…</span> : null}</button>
                 </div>
               </div>
-            </div>
-
-            {/* Hover Action Overlay */}
-            <div className="absolute inset-0 z-20 flex flex-col justify-center items-center p-8 bg-gray-900/50 backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-500 pointer-events-none group-hover:pointer-events-auto">
-              <div className="w-full space-y-4 transform translate-y-4 group-hover:translate-y-0 transition-all duration-500">
-                <div className="flex gap-2">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); navigate(`/update-listing/${listing._id}`); }}
-                    className="flex-1 py-3 bg-white/10 border border-white/20 backdrop-blur-sm text-green-400 hover:bg-green-500 hover:text-white transition-all rounded-2xl font-black uppercase tracking-[0.2em] text-[8px] flex items-center justify-center gap-1.5 shadow-sm"
-                  >
-                    <Edit2 className="w-4 h-4" />
-                    Edit
-                  </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); handleDelete(listing._id); }}
-                    disabled={deletingId === listing._id}
-                    className="flex-1 py-3 bg-white/10 border border-white/20 backdrop-blur-sm text-rose-400 hover:bg-rose-500 hover:text-white transition-all rounded-2xl font-black uppercase tracking-[0.2em] text-[8px] flex items-center justify-center gap-1.5 shadow-sm"
-                  >
-                    {deletingId === listing._id ? <Sparkles className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                    Delete
-                  </button>
-                </div>
-                <div 
-                  className="w-full py-4 bg-white dark:bg-gray-900 text-gray-900 dark:text-white rounded-2xl font-black uppercase tracking-[0.2em] text-center text-xs hover:bg-rose-500 hover:text-white transition-all shadow-2xl"
-                  onClick={(e) => { e.stopPropagation(); navigate(`/listing/${listing._id}`); }}
-                >
-                  Inspect Original Masterpiece
-                </div>
-              </div>
-            </div>
-          </div>
-        ))}
+            </article>
+          );
+        })}
       </div>
 
       {/* Empty State */}
-      {filteredListings.length === 0 && (
+      {filteredListings.length === 0 && !loadError && (
         <div className="text-center py-16 rounded-xl bg-gray-50 dark:bg-gray-800 mt-6">
           <div className="w-24 h-24 mx-auto mb-4 rounded-full bg-rose-50 flex items-center justify-center">
             <span className="text-4xl">🏡</span>
@@ -348,7 +329,7 @@ export default function PropertyListings() {
               : 'Try adjusting your filters'}
           </p>
           {canCreateListings(currentUser) && <Link
-            to="/create-listing"
+            to={currentUser?._id ? `/${currentUser._id}/create-listing` : '/sign-in'}
             className="inline-flex items-center px-6 py-3 mt-6 border border-transparent text-base font-medium rounded-lg shadow-sm text-white bg-rose-600 hover:bg-rose-700 transition-colors"
           >
             <span className="mr-2 -ml-1">➕</span>

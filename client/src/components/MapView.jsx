@@ -81,6 +81,7 @@ const MapView = ({
   const activeTileLayerRef = useRef(null);
   const mapStyleRef = useRef('googleRoad');
   const selectedItemRef = useRef(null);
+  const mappedItemsRef = useRef(items);
   const hasFittedResultPinsRef = useRef(false);
   // Keep references to marker layers for easy cleanup on data update
   const markersRef = useRef([]);
@@ -100,8 +101,12 @@ const MapView = ({
         const rawLat = item.latitude ?? item.lat ?? item.locationCoords?.lat ?? item.coords?.lat;
         const rawLng = item.longitude ?? item.lng ?? item.locationCoords?.lng ?? item.coords?.lng;
         if (isValidCoord(rawLat, rawLng)) continue;
-        const address = String(item.address || item.location || item.near || '').trim();
-        if (!address) continue;
+        const addressParts = [item.address, item.near, item.location]
+          .map((part) => typeof part === 'string' ? part.trim() : '')
+          .filter(Boolean)
+          .filter((part, index, parts) => parts.indexOf(part) === index);
+        if (!addressParts.length) continue;
+        const address = addressParts.join(', ');
         const key = `${address.toLowerCase()}|${String(location || '').toLowerCase()}`;
         if (geocodeCache.has(key)) {
           const cached = geocodeCache.get(key);
@@ -109,9 +114,22 @@ const MapView = ({
           continue;
         }
         if (!(await waitForGeocodeSlot(controller.signal))) return;
-        const point = await geocodeAddress([address, location].filter(Boolean).join(', '), controller.signal);
+        // Try the saved street address first, then add area context if the
+        // geocoder needs it. Long combined strings can be rejected or matched
+        // to the wrong place, especially for South African street addresses.
+        const addressQueries = [
+          addressParts[0],
+          addressParts.slice(0, 2).join(', '),
+          addressParts.join(', '),
+        ].filter((query, index, queries) => query && queries.indexOf(query) === index);
+        let point = null;
+        for (const query of addressQueries) {
+          point = await geocodeAddress([query, location].filter(Boolean).join(', '), controller.signal);
+          if (point || controller.signal.aborted) break;
+        }
         const validPoint = point && isValidCoord(point.lat, point.lng) ? { lat: Number(point.lat), lng: Number(point.lng) } : null;
-        geocodeCache.set(key, validPoint);
+        // Cache successful lookups only. Temporary network failures must be retryable.
+        if (validPoint) geocodeCache.set(key, validPoint);
         if (validPoint && active) setGeocodedCoordinates((current) => ({ ...current, [String(item._id || item.id || key)]: validPoint }));
       }
     };
@@ -128,6 +146,11 @@ const MapView = ({
       ? { ...item, latitude: point.lat, longitude: point.lng, _geocodedLocation: true }
       : item;
   }), [geocodedCoordinates, items]);
+
+  // Leaflet can finish loading after geocoding has completed. Keep its initial
+  // marker load pointed at the newest coordinates so an address pin isn't lost
+  // during that race.
+  mappedItemsRef.current = mappedItems;
 
   useEffect(() => {
     selectedItemRef.current = selectedItem;
@@ -269,7 +292,7 @@ const MapView = ({
       leafletMapRef.current = map;
 
       // Initial marker load (the ref must be set first or addMarkers will skip).
-      addMarkers(mappedItems);
+      addMarkers(mappedItemsRef.current);
 
       if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
         mapResizeObserver = new ResizeObserver(() => {

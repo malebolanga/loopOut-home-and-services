@@ -8,15 +8,25 @@ import { fuzzItemsLocation, fuzzSingleItemLocation } from '../utils/locationFuzz
 import { validateListingText, validateImages } from '../utils/moderationHelper.js';
 import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
 
-const PROPERTY_LISTING_TYPES = ['sale', 'rent', 'rent-short', 'rent-long', 'over', 'office', 'land', 'resort', 'guest_house', 'hotel', 'apartment', 'guesthouse'];
+const PROPERTY_LISTING_TYPES = ['sale', 'rent', 'rent-short', 'rent-long', 'over', 'office', 'land', 'resort', 'guest_house', 'guesthouse', 'hotel', 'motel', 'apartment'];
 
 const findVerifiedHostIds = () => User.distinct('_id', {
   kycStatus: 'verified',
-  idDocumentUrl: { $exists: true, $nin: ['', null] },
+  'faceData.verified': true,
+  'kycReviewChecks.numberMatches': true,
+  'kycReviewChecks.documentHasFace': true,
+  'kycReviewChecks.faceMatchesSelfie': true,
   avatar: { $not: /blank-profile-picture/i },
-  $or: [
-    { liveSelfieUrl: { $exists: true, $nin: ['', null] } },
-    { 'faceData.imageUrl': { $exists: true, $nin: ['', null] } },
+  $and: [
+    { $or: [
+      { idDocumentStoragePath: { $exists: true, $nin: ['', null] } },
+      { idDocumentUrl: { $exists: true, $nin: ['', null] } },
+    ] },
+    { $or: [
+      { liveSelfieStoragePath: { $exists: true, $nin: ['', null] } },
+      { liveSelfieUrl: { $exists: true, $nin: ['', null] } },
+      { 'faceData.imageUrl': { $exists: true, $nin: ['', null] } },
+    ] },
   ],
 });
 
@@ -55,6 +65,8 @@ export const createListing = async (req, res, next) => {
       parkingSpaces,
       regularPrice,
       pricePeriod,
+      checkInTime,
+      checkOutTime,
       discountPrice,
       parking,
       pool,
@@ -118,6 +130,8 @@ export const createListing = async (req, res, next) => {
         (kind === 'house' || kind === 'apartment') ? 'day' :
         'day'
       ),
+      checkInTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(checkInTime || '')) ? checkInTime : '14:00',
+      checkOutTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(checkOutTime || '')) ? checkOutTime : '11:00',
       discountPrice: Number(discountPrice) || 0,
       parking: (parking !== undefined) ? (Boolean(parking) || (Number(garages) > 0) || (Number(parkingSpaces) > 0)) : ((Number(garages) > 0) || (Number(parkingSpaces) > 0)),
       pool,
@@ -154,7 +168,7 @@ export const createListing = async (req, res, next) => {
 
     try { await createAreaNotifications(listing, 'listing'); } catch(e) { console.error('[createListing] createAreaNotifications failed:', e); }
 
-    return res.status(201).json(listing);
+    return res.status(201).json(listing.toObject());
   } catch (error) {
     next(error);
   }
@@ -224,19 +238,25 @@ export const updateListing = async (req, res, next) => {
   }
 
   const isPropertyListing = listing.listingType === 'property'
-    || ['rent', 'rent-short', 'rent-long', 'over', 'hotel', 'land', 'resort', 'apartment', 'guest_house', 'guesthouse', 'office'].includes(String(listing.type || '').toLowerCase());
+    || ['rent', 'rent-short', 'rent-long', 'over', 'hotel', 'motel', 'land', 'resort', 'apartment', 'guest_house', 'guesthouse', 'office'].includes(String(listing.type || '').toLowerCase());
   if (isPropertyListing) {
     let host;
     try {
-      host = await User.findById(req.user.id).select('idDocumentUrl liveSelfieUrl faceData avatar kycStatus');
+      host = await User.findById(req.user.id).select('+idDocumentUrl +liveSelfieUrl +idDocumentStoragePath +liveSelfieStoragePath +faceData avatar kycStatus kycReviewChecks');
     } catch (error) {
       return next(error);
     }
-    const hasIdDocument = Boolean(host?.idDocumentUrl?.trim());
-    const hasFaceScan = Boolean(host?.liveSelfieUrl?.trim() || host?.faceData?.imageUrl?.trim());
+    const hasIdDocument = Boolean(host?.idDocumentStoragePath || host?.idDocumentUrl?.trim());
+    const hasFaceScan = Boolean(host?.liveSelfieStoragePath || host?.liveSelfieUrl?.trim() || host?.faceData?.imageUrl?.trim());
     const hasProfilePicture = Boolean(host?.avatar?.trim() && !host.avatar.includes('blank-profile-picture'));
-    if (!hasIdDocument || !hasFaceScan || !hasProfilePicture || host?.kycStatus !== 'verified') {
-      return next(errorHandler(403, 'Hosts must complete identity review before updating a property listing. Please finish ID, selfie, profile photo, and administrator approval.'));
+    const reviewChecks = host?.kycReviewChecks || {};
+    const identityReviewed = host?.kycStatus === 'verified'
+      && host?.faceData?.verified === true
+      && reviewChecks.numberMatches === true
+      && reviewChecks.documentHasFace === true
+      && reviewChecks.faceMatchesSelfie === true;
+    if (!hasIdDocument || !hasFaceScan || !hasProfilePicture || !identityReviewed) {
+      return next(errorHandler(403, 'Hosts must complete administrator ID-number, document-photo, and live-selfie match review before updating a property listing.'));
     }
   }
 
@@ -252,7 +272,7 @@ export const updateListing = async (req, res, next) => {
     // Sanitize: only permit known listing fields; never allow overwriting userRef or _id
     const {
       imageUrls, videoUrl, name, description, near, rules, address, contact, host,
-      kind, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, discountPrice,
+      kind, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
       parking, pool, wifi, kitchen, stove, tv, storage, security, furnished, offer,
       hot, pets, prepaid, fridge, share, breakfast, party,
       instantConfirmation, kidFriendly, wheelchairAccessible, parkingAvailable, environmentallyFriendly,
@@ -262,7 +282,7 @@ export const updateListing = async (req, res, next) => {
 
     const allowedUpdate = {
       imageUrls, videoUrl, name, description, near, rules, address, contact, host,
-      kind, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, discountPrice,
+      kind, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
       parking, pool, wifi, kitchen, stove, tv, storage, security, furnished, offer,
       hot, pets, prepaid, fridge, share, breakfast, party,
       instantConfirmation, kidFriendly, wheelchairAccessible, parkingAvailable, environmentallyFriendly,
@@ -275,6 +295,11 @@ export const updateListing = async (req, res, next) => {
     // Strip empty strings for enum fields to avoid Mongoose validation errors
     if (allowedUpdate.pricePeriod === '') delete allowedUpdate.pricePeriod;
     if (allowedUpdate.kind === '') delete allowedUpdate.kind;
+    for (const field of ['checkInTime', 'checkOutTime']) {
+      if (allowedUpdate[field] !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(allowedUpdate[field]))) {
+        return next(errorHandler(400, 'Enter a valid check-in and checkout time.'));
+      }
+    }
 
     if (allowedUpdate.regularPrice !== undefined) {
       allowedUpdate.regularPrice = Number(allowedUpdate.regularPrice) || 0;
@@ -305,12 +330,13 @@ export const updateListing = async (req, res, next) => {
       allowedUpdate.pricePeriod = 'day';
     }
 
+
     const updatedListing = await Listing.findByIdAndUpdate(
       req.params.id,
       allowedUpdate,
       { new: true, runValidators: true }
     );
-    res.status(200).json(updatedListing);
+    res.status(200).json(updatedListing.toObject());
   } catch (error) {
     next(error);
   }
@@ -342,8 +368,14 @@ export const getListing = async (req, res, next) => {
       || PROPERTY_LISTING_TYPES.includes(String(listing.type || '').toLowerCase());
     if (isPropertyListing) {
       const hostId = listing.userRef?._id || listing.userRef;
-      const host = hostId ? await User.findById(hostId).select('kycStatus') : null;
-      if (host?.kycStatus !== 'verified') {
+      const host = hostId ? await User.findById(hostId).select('kycStatus +faceData kycReviewChecks') : null;
+      const reviewChecks = host?.kycReviewChecks || {};
+      const identityReviewed = host?.kycStatus === 'verified'
+        && host?.faceData?.verified === true
+        && reviewChecks.numberMatches === true
+        && reviewChecks.documentHasFace === true
+        && reviewChecks.faceMatchesSelfie === true;
+      if (!identityReviewed) {
         const viewerId = getOptionalViewerId(req);
         const isOwner = viewerId && hostId && String(viewerId) === String(hostId);
         let isAdmin = false;
@@ -357,9 +389,13 @@ export const getListing = async (req, res, next) => {
       }
     }
     
+    const viewerId = getOptionalViewerId(req);
+    const hostId = listing.userRef?._id || listing.userRef;
+    let listingPayload = listing.toObject();
+
     // Check if the user is the owner (if authenticated)
     // For now we fuzz for all public responses to be safe
-    res.status(200).json(fuzzSingleItemLocation(listing));
+    res.status(200).json(fuzzSingleItemLocation(listingPayload));
 
   } catch (error) {
     next(error);

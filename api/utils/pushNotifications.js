@@ -15,7 +15,7 @@ const normalizeServiceAccount = (account) => {
   return account;
 };
 
-const getAdminApp = () => {
+export const getAdminApp = () => {
   const existing = getApps().find((app) => app.name === '[DEFAULT]');
   if (existing) return existing;
 

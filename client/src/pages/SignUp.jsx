@@ -7,7 +7,6 @@ import AuthSideIllustration from '../components/AuthSideIllustration';
 import { useDispatch, useSelector } from 'react-redux';
 import { signInSuccess, signInFailure } from '../redux/user/userSlice';
 import { persistSessionToken, fetchWithRetry } from '../utils/authenticatedFetch';
-
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-900 placeholder-slate-400 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/15';
 
 export default function SignUp() {

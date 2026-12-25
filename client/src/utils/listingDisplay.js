@@ -14,9 +14,11 @@ export const getPropertyRatePeriod = (listing) => {
 
 export const isDirectPayAccommodation = (listing) => {
   const type = String(listing?.type || '').trim().toLowerCase();
+  const pricePeriod = String(listing?.pricePeriod || '').toLowerCase();
   return listing?.listingType === 'property'
-    || ['rent', 'rent-short', 'rent-long', 'apartment', 'over', 'hotel', 'land', 'resort'].includes(type)
-    || ['night', 'month'].includes(String(listing?.pricePeriod || '').toLowerCase());
+    || ['rent', 'rent-short', 'rent-long', 'apartment', 'over', 'hotel', 'motel', 'guesthouse', 'guest-house', 'guest_house', 'self_catering', 'holiday_park', 'land', 'resort'].includes(type)
+    || ['night', 'month'].includes(pricePeriod)
+    || (pricePeriod === 'hour' && ['hourly_room', 'room_hourly'].includes(type));
 };
 
 const knownTitleCorrections = [

@@ -2,7 +2,7 @@ import User from '../models/user.model.js';
 
 export const requireOfferingType = (...allowedTypes) => async (req, res, next) => {
   try {
-    const user = await User.findById(req.user?.id).select('offeringType isAdmin role idDocumentUrl liveSelfieUrl faceData avatar isVerified kycStatus');
+    const user = await User.findById(req.user?.id).select('offeringType isAdmin role +idDocumentUrl +liveSelfieUrl +idDocumentStoragePath +liveSelfieStoragePath +faceData avatar isVerified kycStatus kycReviewChecks');
     if (!user) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
 
     // Admins bypass offering type restrictions
@@ -26,17 +26,22 @@ export const requireOfferingType = (...allowedTypes) => async (req, res, next) =
     }
 
     if (allowedTypes.includes('property')) {
-      const hasIdDocument = Boolean(user.idDocumentUrl && user.idDocumentUrl.trim() !== '');
-      const hasFaceScan = Boolean(user.liveSelfieUrl?.trim() || user.faceData?.imageUrl?.trim());
+      const hasIdDocument = Boolean(user.idDocumentStoragePath || user.idDocumentUrl?.trim());
+      const hasFaceScan = Boolean(user.liveSelfieStoragePath || user.liveSelfieUrl?.trim() || user.faceData?.imageUrl?.trim());
       const isDefaultAvatar = !user.avatar || user.avatar.includes('blank-profile-picture') || user.avatar.trim() === '';
       const hasProfilePicture = !isDefaultAvatar;
-      const identityReviewed = user.kycStatus === 'verified';
+      const checks = user.kycReviewChecks || {};
+      const identityReviewed = user.kycStatus === 'verified'
+        && user.faceData?.verified === true
+        && checks.numberMatches === true
+        && checks.documentHasFace === true
+        && checks.faceMatchesSelfie === true;
       if (!hasIdDocument || !hasFaceScan || !hasProfilePicture || !identityReviewed) {
         const missing = [];
         if (!hasIdDocument) missing.push('ID document or passport');
         if (!hasFaceScan) missing.push('live selfie');
         if (!hasProfilePicture) missing.push('profile picture');
-        if (!identityReviewed) missing.push(user.kycStatus === 'rejected' ? 'resubmitted identity documents for review' : 'administrator identity approval');
+        if (!identityReviewed) missing.push(user.kycStatus === 'rejected' ? 'resubmitted identity documents for review' : 'administrator ID and live-selfie match approval');
         return res.status(403).json({
           success: false,
           requiresVerification: true,
@@ -47,8 +52,9 @@ export const requireOfferingType = (...allowedTypes) => async (req, res, next) =
 
     // Service providers & helpers must have submitted documents, completed face scan, and uploaded a profile picture
     if (allowedTypes.includes('services') || user.offeringType === 'services') {
-      const hasIdDocument = Boolean(user.idDocumentUrl && user.idDocumentUrl.trim() !== '');
+      const hasIdDocument = Boolean(user.idDocumentStoragePath || user.idDocumentUrl?.trim());
       const hasFaceScan = Boolean(
+        user.liveSelfieStoragePath ||
         (user.liveSelfieUrl && user.liveSelfieUrl.trim() !== '') ||
         (user.faceData?.imageUrl && user.faceData.imageUrl.trim() !== '')
       );

@@ -21,8 +21,10 @@ export const getServiceProviderVerificationStatus = (user) => {
     };
   }
 
-  const hasIdDocument = Boolean(user.idDocumentUrl && user.idDocumentUrl.trim() !== '');
+  const hasIdDocument = user.kycStatus === 'verified' || user.kycStatus === 'pending'
+    || Boolean(user.kycHasIdDocument || (user.idDocumentUrl && user.idDocumentUrl.trim() !== ''));
   const hasFaceScan = Boolean(
+    user.kycStatus === 'verified' || user.kycStatus === 'pending' || user.kycHasFaceScan ||
     (user.liveSelfieUrl && user.liveSelfieUrl.trim() !== '') ||
     (user.faceData?.imageUrl && user.faceData.imageUrl.trim() !== '')
   );

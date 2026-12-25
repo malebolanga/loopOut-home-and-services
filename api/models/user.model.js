@@ -150,11 +150,15 @@ const userSchema = new mongoose.Schema({
 
     // Face Recognition Data
     faceData: {
-        imageUrl: String,
-        descriptor: [Number],
-        verified: { type: Boolean, default: false },
-        detectedAt: Date,
-        method: { type: String, enum: ['camera', 'upload'], default: 'camera' }
+        type: new mongoose.Schema({
+            imageUrl: String,
+            descriptor: [Number],
+            verified: { type: Boolean, default: false },
+            detectedAt: Date,
+            method: { type: String, enum: ['camera', 'upload'], default: 'camera' }
+        }, { _id: false }),
+        default: () => ({}),
+        select: false,
     },
 
     // Add host rating fields
@@ -217,12 +221,16 @@ const userSchema = new mongoose.Schema({
     },
     idDocumentUrl: {
         type: String,
-        default: ""
+        default: "",
+        select: false,
     },
+    idDocumentStoragePath: { type: String, default: '', select: false },
     liveSelfieUrl: {
         type: String,
-        default: ""
+        default: "",
+        select: false,
     },
+    liveSelfieStoragePath: { type: String, default: '', select: false },
     coverPhoto: {
         type: String,
         default: ""

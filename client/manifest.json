@@ -4,9 +4,9 @@
   "display": "standalone",
   "scope": "/",
   "start_url": "/",
-  "name": "loupeOut Home",
-  "short_name": "loupeOut",
-  "description": "Demo PWA for A2HS feature",
+  "name": "LoopOut",
+  "short_name": "LoopOut",
+  "description": "Find homes, local services, shuttles and food on LoopOut.",
   "icons": [
     {
       "src": "/loopout_icon.svg",

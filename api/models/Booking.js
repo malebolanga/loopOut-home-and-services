@@ -16,6 +16,10 @@ const bookingSchema = new mongoose.Schema({
   paymentMethod: { type: String, default: 'Arrange directly with provider' },
   paymentStatus: { type: String, default: 'Not paid in LoopOut' },
   paymentConfirmedBy: { type: String, default: 'Provider confirms receipt directly' },
+  servicePayment: {
+    reportedPaidAt: { type: Date, default: null },
+    receivedAt: { type: Date, default: null },
+  },
   refundPolicy: { type: String, default: 'No automatic refund. Contact the provider or LoopOut support if there is a dispute.' },
   paymentFailureReason: { type: String, trim: true, maxlength: 500, default: '' },
   lastPaymentAttemptAt: { type: Date, default: null },
@@ -65,6 +69,20 @@ const bookingSchema = new mongoose.Schema({
   stayMilestones: {
     onTheWayAt: { type: Date, default: null },
     arrivedAt: { type: Date, default: null },
+    guestCheckedInAt: { type: Date, default: null },
+    hostAcknowledgedAt: { type: Date, default: null },
+    hostCheckedInAt: { type: Date, default: null },
+    hostCheckedOutAt: { type: Date, default: null },
+  },
+  staySchedule: {
+    checkInAt: { type: Date, default: null },
+    checkOutAt: { type: Date, default: null },
+  },
+  stayGuide: {
+    method: { type: String, enum: ['in_person', 'lockbox', 'keypad', 'other'], default: 'in_person' },
+    arrivalInstructions: { type: String, trim: true, maxlength: 1500, default: '' },
+    checkoutInstructions: { type: String, trim: true, maxlength: 1500, default: '' },
+    updatedAt: { type: Date, default: null },
   },
   serviceMilestones: {
     acceptedAt: { type: Date, default: null },

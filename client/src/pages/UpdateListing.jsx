@@ -40,6 +40,8 @@ export default function UpdateListing() {
     numberOfGuests: 1,
     regularPrice: 50,
     pricePeriod: 'day',
+    checkInTime: '14:00',
+    checkOutTime: '11:00',
     discountPrice: 0,
     parking: false,
     pool: false,
@@ -79,7 +81,11 @@ export default function UpdateListing() {
     const fetchListing = async () => {
       try {
         const listingId = params.listingId;
-        const res = await fetch(`/api/listing/get/${listingId}`);
+        const token = localStorage.getItem('access_token') || localStorage.getItem('token') || currentUser?.token || '';
+        const res = await fetch(`/api/listing/get/${listingId}`, {
+          credentials: 'include',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
         const data = await res.json();
         if (data.success === false) {
           setError(data.message || 'Listing not found or could not be loaded.');
@@ -244,6 +250,8 @@ export default function UpdateListing() {
     if (
       e.target.type === 'number' ||
       e.target.type === 'text' ||
+      e.target.type === 'time' ||
+      e.target.type === 'select-one' ||
       e.target.type === 'textarea'
     ) {
       setFormData({
@@ -327,6 +335,7 @@ export default function UpdateListing() {
                       { id: "rent", label: "Room / Home Rent", emoji: "🏠" },
                       { id: "over", label: "Guest House / B&B", emoji: "🛌" },
                       { id: "hotel", label: "Hotel / Lodge", emoji: "🏨" },
+                      { id: "motel", label: "Motel", emoji: "🚗" },
                       { id: "land", label: "Self Catering", emoji: "🍳" },
                       { id: "resort", label: "Resort & Holiday Park", emoji: "🏖️" },
                       { id: "office", label: "Room Per Hour", emoji: "🚪" },
@@ -347,6 +356,7 @@ export default function UpdateListing() {
                    ))}
                  </div>
                </div>
+
    
                {/* Section 2: Basic Information */}
                <div className="bg-white dark:bg-gray-900 p-6 rounded-xl shadow-sm space-y-6">
@@ -737,6 +747,13 @@ export default function UpdateListing() {
            <option value="month">Per month</option>
          </select>
        </div>
+       {['day', 'night', 'hour', 'month'].includes(formData.pricePeriod) && ['checkInTime', 'checkOutTime'].map((field) => (
+         <div key={field} className="space-y-2">
+           <label htmlFor={field} className="font-medium text-gray-700 dark:text-white">{field === 'checkInTime' ? 'Check-in time' : 'Checkout time'}</label>
+           <input id={field} type="time" required value={formData[field] || (field === 'checkInTime' ? '14:00' : '11:00')} onChange={handleChange}
+             className="w-full rounded-lg border border-gray-200 bg-white p-3 text-gray-900 dark:border-gray-800 dark:bg-gray-900 dark:text-white" />
+         </div>
+       ))}
        {[
          {
            id: "bedrooms",

@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { motion } from 'framer-motion';
 
 /**
  * BrandIcon renders the loopout logo SVG.
  */
-export const BrandIcon = ({ className = "h-12 w-12", color = "url(#logoGradient)" }) => (
+export const BrandIcon = ({ className = "h-12 w-12", color }) => {
+  const gradientId = `loopout-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const stroke = color || `url(#${gradientId})`;
+  return (
   <div className={`relative flex items-center justify-center ${className}`}>
     <svg
       viewBox="0 0 100 100"
@@ -15,25 +18,25 @@ export const BrandIcon = ({ className = "h-12 w-12", color = "url(#logoGradient)
       focusable="false"
     >
       <defs>
-        <linearGradient id="logoGradient" x1="0%" y1="100%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#E11D48" />
-          <stop offset="100%" stopColor="#BE123C" />
+        <linearGradient id={gradientId} x1="0%" y1="100%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#E61E4D" />
+          <stop offset="100%" stopColor="#FF6B6B" />
         </linearGradient>
       </defs>
-      <circle cx="50" cy="50" r="38" fill="rgba(255,255,255,0.08)" stroke={color} strokeWidth="9" />
-      {/* A simple route loops through the mark and ends at a destination pin. */}
-      <path d="M27 64h7c8 0 8-18 17-18 7 0 7 12 13 12 3 0 5-4 6-9" stroke={color} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M69 49s-10-9.3-10-16.5a10 10 0 1 1 20 0C79 39.7 69 49 69 49Z" fill={color} stroke={color} strokeWidth="2" strokeLinejoin="round" />
+      <circle cx="50" cy="50" r="38" stroke={stroke} strokeWidth="9" />
+      <path d="M66 47C58 43 49 47 40 57c-8 9-15 4-12-4 4-10 13-9 23 1 9 10 18 13 23 5 4-7 0-13-8-12Z" stroke={stroke} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M69 49s-10-9.3-10-16.5a10 10 0 1 1 20 0C79 39.7 69 49 69 49Z" fill={stroke} stroke={stroke} strokeWidth="2" strokeLinejoin="round" />
       <circle cx="69" cy="34.5" r="2.8" fill={color === 'white' ? '#BE123C' : '#FFFFFF'} />
-      <path d="M23 23 7 7" stroke={color} strokeWidth="10" strokeLinecap="round" />
+      <path d="M23 23 7 7" stroke={stroke} strokeWidth="10" strokeLinecap="round" />
     </svg>
   </div>
-);
+  );
+};
 
 /**
  * BrandLogo combines the animated BrandIcon with optional gradient text.
  */
-const BrandLogo = ({ className = "h-8 w-auto", showText = true, textColor = "text-[#222222]" }) => {
+const BrandLogo = ({ className = "h-8 w-auto", showText = true, textColor = "text-slate-900 dark:text-white" }) => {
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.9 }}
@@ -44,8 +47,8 @@ const BrandLogo = ({ className = "h-8 w-auto", showText = true, textColor = "tex
       <BrandIcon className="h-full w-auto aspect-square" />
       {showText && (
         <span className="text-2xl font-black tracking-tight">
-          <span className="text-rose-500">loop</span>
-          <span className="text-orange-500">Out</span>
+          <span className={textColor}>loop</span>
+          <span className="text-[#E61E4D]">Out</span>
         </span>
       )}
     </motion.div>

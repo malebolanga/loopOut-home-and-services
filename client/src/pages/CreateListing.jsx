@@ -508,6 +508,13 @@ export default function CreateListing() {
   const [newListingId, setNewListingId] = useState(null);
   const [promotionSteps, setPromotionSteps] = useState(0);
   const [promotionPackage, setPromotionPackage] = useState('');
+  const errorText = String(error || '');
+  const awaitingIdentityReview = verificationStatus.kycStatus === 'pending'
+    && verificationStatus.hasIdDocument
+    && verificationStatus.hasFaceScan;
+  const needsProfilePicture = Boolean(error && /profile picture|avatar/i.test(errorText) && !verificationStatus.hasProfilePicture);
+  const needsIdentityUpload = Boolean(error && !awaitingIdentityReview && !needsProfilePicture
+    && /id document|passport|face scan|live selfie|resubmit identity|identity review|document-photo/i.test(errorText));
 
   // Individual unit / room / apartment builder state
   const [newRoom, setNewRoom] = useState({
@@ -1566,7 +1573,7 @@ export default function CreateListing() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
+
     if (currentUser?.offeringType === 'services' && selectedCategory !== 'experiences' && selectedCategory !== 'online') {
       return setError("As a service provider, you can only create Services or Helper listings.");
     }
@@ -1589,7 +1596,7 @@ export default function CreateListing() {
             hasIdDocument: Boolean(data.hasIdDocument),
             hasFaceScan: Boolean(data.hasFaceScan),
             hasProfilePicture: Boolean(data.hasProfilePicture),
-            isIdentityReviewed: data.kycStatus === 'verified',
+            isIdentityReviewed: Boolean(data.isIdentityReviewed),
             kycStatus: data.kycStatus || 'unverified',
             missing: data.missing || [],
             missingCount: (data.missing || []).length,
@@ -1601,7 +1608,7 @@ export default function CreateListing() {
             liveSelfieUrl: data.liveSelfieUrl || user.liveSelfieUrl,
             faceData: data.faceData || user.faceData,
             avatar: data.avatar || user.avatar,
-            kycStatus: data.kycStatus || user.kycStatus,
+            kycStatus: data.needsKycResubmission ? 'unverified' : (data.kycStatus || user.kycStatus),
             kycReviewNote: data.kycReviewNote || user.kycReviewNote,
             isVerified: data.isVerified !== undefined ? data.isVerified : user.isVerified,
           }));
@@ -1970,6 +1977,7 @@ export default function CreateListing() {
           { id: "rent", label: "Room / House", emoji: "🏠", description: "A whole home or private room for guests" },
           { id: "over", label: "Guest House / B&B", emoji: "🛌", description: "A guest room or bed and breakfast stay" },
           { id: "hotel", label: "Hotel / Lodge", emoji: "🏨", description: "A hotel, lodge, or private guest unit" },
+          { id: "motel", label: "Motel", emoji: "🚗", description: "A motel room or roadside stay" },
         ];
       case 'experiences':
         return [
@@ -2106,6 +2114,31 @@ export default function CreateListing() {
         <p role="status" className={`mb-5 mt-2 text-xs ${draftSaveError ? 'text-red-600' : 'text-gray-500 dark:text-gray-400'}`}>
           {draftSaveError ? 'Draft could not be saved on this device.' : listingDraftKey ? 'Draft details and uploaded photo links are saved on this device.' : 'Sign in to save your draft on this device.'}
         </p>
+        {currentUser?._id && (
+          <section className="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <ShieldCheckIcon className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Identity documents</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  {verificationStatus.kycStatus === 'pending' && verificationStatus.hasIdDocument && verificationStatus.hasFaceScan
+                    ? 'Your ID and selfie are submitted and awaiting review.'
+                    : verificationStatus.isCompliant
+                      ? 'Your identity review is approved for future listings.'
+                      : 'Open the secure upload page to add your ID or passport and live selfie.'}
+                </p>
+              </div>
+            </div>
+            <button type="button" onClick={navigateToVerification} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+              {verificationStatus.kycStatus === 'pending' && verificationStatus.hasIdDocument && verificationStatus.hasFaceScan
+                ? 'View review status'
+                : verificationStatus.isCompliant
+                  ? 'View identity status'
+                  : 'Upload identity documents'}
+              <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </section>
+        )}
         {/* Main Form Container */}
         <div className={`transition-opacity duration-500 ${fadeIn ? 'opacity-100' : 'opacity-0'}`}>
           <form onSubmit={handleSubmit} ref={stepRef} className="space-y-8 pb-4">
@@ -3458,7 +3491,7 @@ export default function CreateListing() {
             {currentStep === 4 && (
               <>
               {/* Guest house / Hotel / Resort / Self-Catering → Check-in & Check-out */}
-              {selectedCategory === 'property' && (selectedType === 'over' || selectedType === 'hotel' || selectedType === 'resort' || selectedType === 'land') && (
+              {selectedCategory === 'property' && (selectedType === 'over' || selectedType === 'hotel' || selectedType === 'motel' || selectedType === 'resort' || selectedType === 'land') && (
                 <SectionCard title="Check-in & Check-out" subtitle="Set your standard check-in and check-out times so guests know when to arrive and depart.">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                     <div className="group/form">
@@ -4188,6 +4221,26 @@ export default function CreateListing() {
                 <ExclamationTriangleIcon className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
                 <div>
                   <p className="text-red-800 dark:text-red-200 text-xs sm:text-sm font-semibold">{error}</p>
+                  {needsProfilePicture && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/profile')}
+                      className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
+                    >
+                      Add profile picture
+                      <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  )}
+                  {needsIdentityUpload && (
+                    <button
+                      type="button"
+                      onClick={navigateToVerification}
+                      className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
+                    >
+                      Upload identity document
+                      <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -4474,13 +4527,13 @@ export default function CreateListing() {
               <div>
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 mb-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                  Provider Requirement
+                  Account requirement
                 </div>
                 <h3 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white tracking-tight">
-                  Verification Required to Post
+                  Verify once before publishing
                 </h3>
                 <p className="mt-1.5 text-xs sm:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
-                  Your PDF number and photo must be reviewed against your live selfie before you can post. Uploading a document or selfie alone does not verify identity.
+                  Complete this one-time ID and selfie review before your first listing. Once approved, you can reuse it for future listings.
                 </p>
               </div>
 

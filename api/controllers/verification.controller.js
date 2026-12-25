@@ -2,19 +2,34 @@ import User from '../models/user.model.js';
 import Notification from '../models/notification.model.js';
 import { errorHandler } from '../utils/error.js';
 import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
+import { getStorage } from 'firebase-admin/storage';
+import { getAdminApp } from '../utils/pushNotifications.js';
+import crypto from 'node:crypto';
 
-const isValidKycPdf = async (url) => {
+const getKycStoragePath = (value) => {
+  if (typeof value !== 'string') return '';
+  if (value.startsWith('kyc/')) return value;
   try {
-    const response = await fetch(url, {
-      headers: { Range: 'bytes=0-4' },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) return false;
-    const contentLength = Number(response.headers.get('content-length'));
-    if (Number.isFinite(contentLength) && contentLength > 10 * 1024 * 1024) return false;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    return bytes.length <= 10 * 1024 * 1024
-      && new TextDecoder().decode(bytes.subarray(0, 5)) === '%PDF-';
+    const url = new URL(value);
+    if (!['firebasestorage.googleapis.com', 'storage.googleapis.com'].includes(url.hostname)) return '';
+    const objectMatch = url.pathname.match(/\/o\/(.+)$/);
+    return objectMatch ? decodeURIComponent(objectMatch[1]) : '';
+  } catch {
+    return '';
+  }
+};
+
+const getKycFile = (path) => getStorage(getAdminApp())
+  .bucket(process.env.FIREBASE_STORAGE_BUCKET || 'central-cinema-218106.firebasestorage.app')
+  .file(path);
+
+const isValidKycPdf = async (storagePath) => {
+  try {
+    const file = getKycFile(storagePath);
+    const [metadata] = await file.getMetadata();
+    if (Number(metadata.size) > 10 * 1024 * 1024 || metadata.contentType !== 'application/pdf') return false;
+    const [bytes] = await file.download({ start: 0, end: 4 });
+    return new TextDecoder().decode(bytes.subarray(0, 5)) === '%PDF-';
   } catch {
     return false;
   }
@@ -76,13 +91,19 @@ export const verifyFace = async (req, res, next) => {
 };
 
 export const submitKyc = async (req, res, next) => {
-  const { idDocumentUrl, liveSelfieUrl, idDocumentNumber } = req.body;
+  const { idDocumentPath, liveSelfiePath, idDocumentNumber } = req.body;
   const userId = req.user.id;
 
   try {
-    const existingUser = await User.findById(userId).select('kycStatus');
+    const existingUser = await User.findById(userId).select('offeringType +firebaseUid kycStatus +faceData kycReviewChecks');
     if (!existingUser) return next(errorHandler(404, 'User not found'));
-    if (existingUser.kycStatus === 'verified') {
+    const oldChecks = existingUser.kycReviewChecks || {};
+    const approvedPropertyReview = existingUser.offeringType === 'property'
+      && existingUser.faceData?.verified === true
+      && oldChecks.numberMatches === true
+      && oldChecks.documentHasFace === true
+      && oldChecks.faceMatchesSelfie === true;
+    if (existingUser.kycStatus === 'verified' && (existingUser.offeringType !== 'property' || approvedPropertyReview)) {
       return res.status(200).json({ success: true, status: 'verified', message: 'Your identity is already approved. Continue with your listing.' });
     }
     if (existingUser.kycStatus === 'pending') {
@@ -94,28 +115,46 @@ export const submitKyc = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Enter the ID or passport number shown on your document (5–25 letters or numbers).' });
     }
 
-    const isKycStorageUrl = (value, folder) => {
-      try {
-        const parsed = new URL(value);
-        const path = decodeURIComponent(parsed.pathname);
-        return parsed.protocol === 'https:'
-          && ['firebasestorage.googleapis.com', 'storage.googleapis.com'].includes(parsed.hostname)
-          && path.includes(`kyc/${folder}/`);
-      } catch {
-        return false;
-      }
-    };
-    if (!isKycStorageUrl(idDocumentUrl, 'idDocuments') || !isKycStorageUrl(liveSelfieUrl, 'selfies')) {
+    const expectedPrefix = `kyc/${existingUser.firebaseUid}/`;
+    if (!existingUser.firebaseUid
+      || !idDocumentPath?.startsWith(`${expectedPrefix}idDocuments/`)
+      || !liveSelfiePath?.startsWith(`${expectedPrefix}selfies/`)
+      || idDocumentPath.includes('..') || liveSelfiePath.includes('..')) {
       return res.status(400).json({ success: false, message: 'Upload a PDF identity document and complete the live selfie before submitting.' });
     }
-    if (!(await isValidKycPdf(idDocumentUrl))) {
+    if (!(await isValidKycPdf(idDocumentPath))) {
       return res.status(400).json({ success: false, message: 'The uploaded identity document is not a valid PDF under 10 MB. Please upload it again.' });
     }
+    try {
+      const [selfieMetadata] = await getKycFile(liveSelfiePath).getMetadata();
+      if (!String(selfieMetadata.contentType || '').startsWith('image/') || Number(selfieMetadata.size) > 10 * 1024 * 1024) {
+        return res.status(400).json({ success: false, message: 'The live selfie upload is invalid. Capture it again and resubmit.' });
+      }
+    } catch {
+      return res.status(400).json({ success: false, message: 'The live selfie upload could not be found. Capture it again and resubmit.' });
+    }
 
-    const user = await User.findOneAndUpdate({ _id: userId, kycStatus: { $nin: ['pending', 'verified'] } }, {
+    const user = await User.findOneAndUpdate({
+      _id: userId,
+      $or: [
+        { kycStatus: { $nin: ['pending', 'verified'] } },
+        {
+          offeringType: 'property',
+          kycStatus: 'verified',
+          $or: [
+            { 'faceData.verified': { $ne: true } },
+            { 'kycReviewChecks.numberMatches': { $ne: true } },
+            { 'kycReviewChecks.documentHasFace': { $ne: true } },
+            { 'kycReviewChecks.faceMatchesSelfie': { $ne: true } },
+          ],
+        },
+      ],
+    }, {
       $set: {
-        idDocumentUrl,
-        liveSelfieUrl,
+        idDocumentStoragePath: idDocumentPath,
+        liveSelfieStoragePath: liveSelfiePath,
+        idDocumentUrl: '',
+        liveSelfieUrl: '',
         idDocumentNumber: normalizedNumber,
         kycStatus: 'pending',
         kycSubmittedAt: new Date(),
@@ -123,16 +162,23 @@ export const submitKyc = async (req, res, next) => {
         kycReviewedBy: null,
         kycReviewNote: '',
         kycReviewChecks: { numberMatches: false, documentHasFace: false, faceMatchesSelfie: false },
-        'faceData.imageUrl': liveSelfieUrl,
+        'faceData.imageUrl': liveSelfiePath,
         'faceData.verified': false,
         'faceData.detectedAt': new Date(),
       }
-    }, { new: true });
+    }, { new: true, select: '+faceData' });
 
     if (!user) {
-      const latestUser = await User.findById(userId).select('kycStatus');
+      const latestUser = await User.findById(userId).select('offeringType kycStatus +faceData kycReviewChecks');
       if (!latestUser) return next(errorHandler(404, 'User not found'));
-      if (latestUser.kycStatus === 'verified') {
+      const latestChecks = latestUser.kycReviewChecks || {};
+      const propertyReviewComplete = latestUser.offeringType !== 'property' || (
+        latestUser.faceData?.verified === true
+        && latestChecks.numberMatches === true
+        && latestChecks.documentHasFace === true
+        && latestChecks.faceMatchesSelfie === true
+      );
+      if (latestUser.kycStatus === 'verified' && propertyReviewComplete) {
         return res.status(200).json({ success: true, status: 'verified', message: 'Your identity is already approved. Continue with your listing.' });
       }
       if (latestUser.kycStatus === 'pending') {
@@ -155,17 +201,24 @@ export const submitKyc = async (req, res, next) => {
 
 export const getVerificationStatus = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user.id).select('offeringType idDocumentUrl liveSelfieUrl faceData avatar isVerified kycStatus kycReviewNote');
+    const user = await User.findById(req.user.id).select('offeringType +idDocumentUrl +liveSelfieUrl +idDocumentStoragePath +liveSelfieStoragePath +faceData avatar isVerified kycStatus kycReviewNote kycReviewChecks');
     if (!user) return next(errorHandler(404, 'User not found'));
 
-    const hasIdDocument = Boolean(user.idDocumentUrl && user.idDocumentUrl.trim() !== '');
+    const hasIdDocument = Boolean(user.idDocumentStoragePath || user.idDocumentUrl);
     const hasFaceScan = Boolean(
-      (user.liveSelfieUrl && user.liveSelfieUrl.trim() !== '') ||
+      user.liveSelfieStoragePath || user.liveSelfieUrl ||
       (user.faceData?.imageUrl && user.faceData.imageUrl.trim() !== '')
     );
     const isDefaultAvatar = !user.avatar || user.avatar.includes('blank-profile-picture') || user.avatar.trim() === '';
     const hasProfilePicture = !isDefaultAvatar;
-    const isIdentityReviewed = user.kycStatus === 'verified';
+    const checks = user.kycReviewChecks || {};
+    const isIdentityReviewed = user.kycStatus === 'verified'
+      && (user.offeringType !== 'property' || (
+        user.faceData?.verified === true
+        && checks.numberMatches === true
+        && checks.documentHasFace === true
+        && checks.faceMatchesSelfie === true
+      ));
     const isCompliant = hasIdDocument && hasFaceScan && hasProfilePicture && isIdentityReviewed;
 
     const missing = [];
@@ -180,13 +233,12 @@ export const getVerificationStatus = async (req, res, next) => {
       hasIdDocument,
       hasFaceScan,
       hasProfilePicture,
+      isIdentityReviewed,
       missing,
-      idDocumentUrl: user.idDocumentUrl || '',
-      liveSelfieUrl: user.liveSelfieUrl || '',
-      faceData: user.faceData || null,
       avatar: user.avatar || '',
       kycStatus: user.kycStatus || 'unverified',
       kycReviewNote: user.kycReviewNote || '',
+      needsKycResubmission: user.offeringType === 'property' && user.kycStatus === 'verified' && !isIdentityReviewed,
       isVerified: user.isVerified || false,
     });
   } catch (error) {
@@ -336,13 +388,91 @@ export const getPendingKycReviews = async (req, res, next) => {
   try {
     const submissions = await User.find({
       kycStatus: 'pending',
-      idDocumentUrl: { $type: 'string', $ne: '' },
-      liveSelfieUrl: { $type: 'string', $ne: '' },
+      $or: [
+        { idDocumentStoragePath: { $type: 'string', $ne: '' } },
+        { idDocumentUrl: { $type: 'string', $ne: '' } },
+      ],
+      $and: [{
+        $or: [
+          { liveSelfieStoragePath: { $type: 'string', $ne: '' } },
+          { liveSelfieUrl: { $type: 'string', $ne: '' } },
+        ],
+      }],
     })
-      .select('username email offeringType idDocumentUrl liveSelfieUrl kycStatus kycSubmittedAt +idDocumentNumber')
+      .select('username email offeringType +idDocumentUrl +liveSelfieUrl +idDocumentStoragePath +liveSelfieStoragePath kycStatus kycSubmittedAt +idDocumentNumber')
       .sort({ kycSubmittedAt: 1, _id: 1 })
       .lean();
-    res.json({ success: true, submissions });
+    res.json({ success: true, submissions: submissions.map((submission) => {
+      const { idDocumentUrl, liveSelfieUrl, ...safeSubmission } = submission;
+      return {
+        ...safeSubmission,
+        hasLegacyIdDocument: Boolean(idDocumentUrl),
+        hasLegacySelfie: Boolean(liveSelfieUrl),
+      };
+    }) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getKycReviewFile = async (req, res, next) => {
+  try {
+    const field = req.params.kind === 'id' ? 'idDocumentStoragePath' : req.params.kind === 'selfie' ? 'liveSelfieStoragePath' : '';
+    const legacyField = req.params.kind === 'id' ? 'idDocumentUrl' : req.params.kind === 'selfie' ? 'liveSelfieUrl' : '';
+    if (!field) return res.status(400).json({ success: false, message: 'Unknown identity file.' });
+    const user = await User.findById(req.params.userId).select(`+${field} +${legacyField}`);
+    if (!user) return res.status(404).json({ success: false, message: 'Identity submission not found.' });
+    const storagePath = user[field] || getKycStoragePath(user[legacyField]);
+    if (!storagePath.startsWith('kyc/')) return res.status(404).json({ success: false, message: 'Identity file is unavailable.' });
+    const file = getKycFile(storagePath);
+    const [metadata] = await file.getMetadata();
+    if (Number(metadata.size) > 10 * 1024 * 1024) return res.status(413).json({ success: false, message: 'Identity file exceeds the review limit.' });
+    const [bytes] = await file.download();
+    res.set('Content-Type', req.params.kind === 'id' ? 'application/pdf' : (metadata.contentType || 'image/jpeg'));
+    res.set('Cache-Control', 'private, no-store, max-age=0');
+    res.set('X-Content-Type-Options', 'nosniff');
+    return res.send(bytes);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const secureLegacyKycFiles = async (req, res, next) => {
+  try {
+    const users = await User.find({
+      $or: [
+        { idDocumentUrl: { $regex: 'kyc' } },
+        { liveSelfieUrl: { $regex: 'kyc' } },
+      ],
+    }).select('+idDocumentUrl +liveSelfieUrl +idDocumentStoragePath +liveSelfieStoragePath +faceData');
+    let securedFiles = 0;
+    for (const user of users) {
+      const updates = {};
+      for (const [legacyKey, pathKey] of [['idDocumentUrl', 'idDocumentStoragePath'], ['liveSelfieUrl', 'liveSelfieStoragePath']]) {
+        const storagePath = getKycStoragePath(user[legacyKey]);
+        if (!storagePath.startsWith('kyc/')) continue;
+        const file = getKycFile(storagePath);
+        try {
+          const [metadata] = await file.getMetadata();
+          if (metadata.metadata?.firebaseStorageDownloadTokens) {
+            await file.setMetadata({
+              metadata: { ...metadata.metadata, firebaseStorageDownloadTokens: crypto.randomUUID() },
+            });
+          }
+          updates[pathKey] = storagePath;
+          updates[legacyKey] = '';
+          securedFiles += 1;
+        } catch (fileError) {
+          console.warn('[secureLegacyKycFiles] could not secure one stored KYC file:', fileError.message);
+        }
+      }
+      if (user.faceData?.imageUrl) {
+        const facePath = getKycStoragePath(user.faceData.imageUrl);
+        if (facePath.startsWith('kyc/')) updates['faceData.imageUrl'] = facePath;
+      }
+      if (Object.keys(updates).length) await User.updateOne({ _id: user._id }, { $set: updates });
+    }
+    return res.json({ success: true, securedFiles, message: `Secured ${securedFiles} legacy identity file(s).` });
   } catch (error) {
     next(error);
   }
@@ -366,9 +496,9 @@ export const reviewKyc = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Add a reason so the applicant knows what to correct.' });
     }
 
-    const user = await User.findOne({ _id: req.params.userId, kycStatus: 'pending' }).select('+idDocumentNumber');
+    const user = await User.findOne({ _id: req.params.userId, kycStatus: 'pending' }).select('+idDocumentNumber +idDocumentUrl +liveSelfieUrl +idDocumentStoragePath +liveSelfieStoragePath +faceData');
     if (!user) return res.status(404).json({ success: false, message: 'Pending identity submission not found.' });
-    if (status === 'verified' && (!user.idDocumentNumber || !(await isValidKycPdf(user.idDocumentUrl)))) {
+    if (status === 'verified' && (!user.idDocumentNumber || !(await isValidKycPdf(user.idDocumentStoragePath || getKycStoragePath(user.idDocumentUrl))))) {
       return res.status(400).json({ success: false, message: 'This submission is missing a valid PDF or document number. Ask the applicant to resubmit it.' });
     }
     user.kycStatus = status;

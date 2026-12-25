@@ -6,24 +6,50 @@ import MovingIssuesReview from '../components/shuttle/MovingIssuesReview';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { storage } from '../firebase';
 
-function DocumentPreview({ src, label = 'Preview document' }) {
+function DocumentPreview({ src, label = 'Preview document', userId, kind }) {
   const dialog = useRef(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
   if (!src) return <p className="text-xs text-slate-500">Document unavailable</p>;
+  const openPreview = async () => {
+    setPreviewError('');
+    if (userId && kind) {
+      setLoading(true);
+      try {
+        const response = await authenticatedFetch(`/api/verification/admin/${userId}/kyc-file/${kind}`);
+        if (!response.ok) throw new Error('Private document could not be loaded.');
+        const blob = await response.blob();
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        const nextUrl = URL.createObjectURL(blob);
+        setPreviewUrl(nextUrl);
+        dialog.current?.showModal();
+      } catch (error) {
+        setPreviewError(error.message || 'Private document could not be loaded.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+    setPreviewUrl(src);
+    dialog.current?.showModal();
+  };
   return <>
-    <button type="button" onClick={() => dialog.current?.showModal()}
-      className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white dark:bg-slate-700">{label}</button>
+    <button type="button" disabled={loading} onClick={openPreview}
+      className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60 dark:bg-slate-700">{loading ? 'Loading…' : label}</button>
+    {previewError && <p role="alert" className="mt-2 text-xs text-red-600">{previewError}</p>}
     <dialog ref={dialog} className="m-auto max-h-[90vh] w-[min(900px,94vw)] rounded-2xl bg-white p-4 text-slate-900 backdrop:bg-black/60 dark:bg-gray-900 dark:text-white">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="font-semibold">Document preview</h2>
-        <button type="button" onClick={() => dialog.current?.close()} className="rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold dark:bg-gray-800">Close</button>
+        <button type="button" onClick={() => { dialog.current?.close(); if (userId && previewUrl) { URL.revokeObjectURL(previewUrl); setPreviewUrl(''); } }} className="rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold dark:bg-gray-800">Close</button>
       </div>
-      <iframe title="Submitted document" src={src} className="h-[65vh] w-full rounded-lg bg-slate-100" />
-      <a href={src} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-semibold text-teal-700 underline dark:text-teal-300">Open in a new tab</a>
+      <iframe title="Submitted document" src={previewUrl} className="h-[65vh] w-full rounded-lg bg-slate-100" />
+      {!userId && <a href={previewUrl} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-semibold text-teal-700 underline dark:text-teal-300">Open in a new tab</a>}
     </dialog>
   </>;
 }
 
-function PhotoEvidence({ src, alt, className = 'h-52 w-full' }) {
+function PhotoEvidence({ src, alt, className = 'h-52 w-full', userId, kind }) {
   const [imageSrc, setImageSrc] = useState(src || '');
   const [failed, setFailed] = useState(false);
   const [refreshAttempted, setRefreshAttempted] = useState(false);
@@ -32,7 +58,27 @@ function PhotoEvidence({ src, alt, className = 'h-52 w-full' }) {
     setImageSrc(src || '');
     setFailed(false);
     setRefreshAttempted(false);
-  }, [src]);
+    if (!userId || !kind) return undefined;
+    let active = true;
+    let objectUrl = '';
+    setImageSrc('');
+    authenticatedFetch(`/api/verification/admin/${userId}/kyc-file/${kind}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Private identity image could not be loaded.');
+        return response.blob();
+      })
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setImageSrc(objectUrl);
+      })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [src, userId, kind]);
+
+  if (userId && !imageSrc && !failed) {
+    return <div role="status" className={`${className} flex items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-500 dark:bg-gray-800 dark:text-slate-300`}>Loading private identity photo…</div>;
+  }
 
   const refreshImageUrl = async () => {
     if (!src || refreshAttempted) { setFailed(true); return; }
@@ -58,7 +104,7 @@ function PhotoEvidence({ src, alt, className = 'h-52 w-full' }) {
       <div role="status" className={`${className} flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-center dark:border-gray-700 dark:bg-gray-800`}>
         <span aria-hidden="true" className="text-2xl">📷</span>
         <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{src ? 'Photo could not be displayed' : 'No photo was submitted'}</span>
-        {src && <a href={imageSrc || src} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" className="text-xs font-bold text-teal-700 underline dark:text-teal-300">Open original photo</a>}
+        {src && !userId && <a href={imageSrc || src} target="_blank" rel="noreferrer" referrerPolicy="no-referrer" className="text-xs font-bold text-teal-700 underline dark:text-teal-300">Open original photo</a>}
       </div>
     );
   }
@@ -115,6 +161,8 @@ export default function AdminVerificationReview() {
   const [notes, setNotes] = useState({});
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState('');
+  const [securingLegacyFiles, setSecuringLegacyFiles] = useState(false);
+  const [legacyFileMigrationMessage, setLegacyFileMigrationMessage] = useState('');
   const [error, setError] = useState('');
   const [activePanel, setActivePanel] = useState('pending');
   const [reviewFilter, setReviewFilter] = useState('all');
@@ -651,7 +699,8 @@ export default function AdminVerificationReview() {
         {['all', 'moving'].includes(reviewFilter) && <MovingIssuesReview />}
         {['all', 'hosts', 'helpers'].includes(reviewFilter) && <>
 
-        <div className="mb-3"><h2 className="text-lg font-bold text-slate-900 dark:text-white">Identity reviews</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Open each PDF and compare its number and portrait with the live selfie. Approve only when all three checks are clear.</p></div>
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Identity reviews</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Review property hosts and service providers. Open each PDF and compare its number and portrait with the live selfie. Approve only when all three checks are clear.</p></div><button type="button" disabled={securingLegacyFiles} onClick={async () => { setSecuringLegacyFiles(true); setLegacyFileMigrationMessage(''); try { const response = await authenticatedFetch('/api/verification/admin/secure-legacy-files', { method: 'POST' }); const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.message || 'Could not secure existing identity files.'); setLegacyFileMigrationMessage(data.message || 'Existing identity files are private now.'); await loadSubmissions(); } catch (migrationError) { setLegacyFileMigrationMessage(migrationError.message || 'Could not secure existing identity files.'); } finally { setSecuringLegacyFiles(false); } }} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">{securingLegacyFiles ? 'Securing existing files…' : 'Secure existing ID files'}</button></div>
+        {legacyFileMigrationMessage && <p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">{legacyFileMigrationMessage}</p>}
 
         {error && <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
         {loading ? <p className="rounded-2xl bg-white p-6 text-sm text-slate-600 dark:bg-gray-900 dark:text-slate-300">Loading pending reviews…</p>
@@ -673,11 +722,11 @@ export default function AdminVerificationReview() {
                     <div className="rounded-xl border border-slate-200 p-4 dark:border-gray-700">
                       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">ID / passport PDF</p>
                       <p className="mb-3 break-all text-sm font-semibold text-slate-900 dark:text-white">Entered number: {submission.idDocumentNumber || 'Not provided'}</p>
-                      <DocumentPreview src={submission.idDocumentUrl} label="Preview PDF" />
+                      <DocumentPreview src={submission.idDocumentStoragePath || (submission.hasLegacyIdDocument ? 'private' : '')} userId={userId} kind="id" label="Preview PDF" />
                     </div>
                     <div className="rounded-xl border border-slate-200 p-4 dark:border-gray-700">
                       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Live selfie</p>
-                      <PhotoEvidence src={submission.liveSelfieUrl} alt="Applicant live selfie" className="h-64 w-full" />
+                      <PhotoEvidence src={submission.liveSelfieStoragePath || (submission.hasLegacySelfie ? 'private' : '')} alt="Applicant live selfie" className="h-64 w-full" userId={userId} kind="selfie" />
                     </div>
                   </div>
 

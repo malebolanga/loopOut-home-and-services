@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import SaveBookingProvider from './SaveBookingProvider';
 
@@ -18,6 +18,7 @@ const nextAction = {
 const displayDate = (value) => new Date(value).toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short' });
 
 export default function ServiceBookingJourney({ booking, viewerRole, onUpdated, onCompletionConfirmed }) {
+  const navigate = useNavigate();
   const [showReschedule, setShowReschedule] = useState(false);
   const [newTime, setNewTime] = useState('');
   const [showLate, setShowLate] = useState(false);
@@ -55,6 +56,21 @@ export default function ServiceBookingJourney({ booking, viewerRole, onUpdated, 
   const request = booking.rescheduleRequest;
   const canReschedule = ['confirmed', 'approved', 'assigned'].includes(booking.status) && new Date(booking.startDate) > new Date();
   const action = nextAction[booking.status];
+  const paymentDue = ['work_completed', 'completed'].includes(booking.status);
+  const payment = booking.servicePayment || {};
+  const openConversation = async () => {
+    const participant = viewerRole === 'customer' ? (booking.helper?.userRef || booking.service?.userRef || booking.service?.creator) : booking.user;
+    const id = participant?._id || participant;
+    if (!id) { setError('Contact details are unavailable for this booking.'); return; }
+    setBusy(true); setError('');
+    try {
+      const response = await authenticatedFetch(`/api/messages/conversation/${id}`);
+      const data = await response.json();
+      if (!response.ok || !data._id) throw new Error('Could not open the conversation.');
+      navigate(`/messages/${data._id}`);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  };
   const send = async (path, body) => {
     mutationRef.current += 1;
     setBusy(true);
@@ -78,7 +94,7 @@ export default function ServiceBookingJourney({ booking, viewerRole, onUpdated, 
   return (
     <section className="my-4 rounded-2xl bg-slate-50 p-4 dark:bg-gray-800" aria-label="Service booking progress">
       <h3 className="text-sm font-bold text-slate-900 dark:text-white">Booking progress</h3>
-      {['beauty', 'barber', 'barbar', 'chef', 'cooking'].includes(booking.helper?.type) && <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">Payment is arranged directly with the {booking.helper.type === 'beauty' ? 'beauty provider' : ['chef', 'cooking'].includes(booking.helper.type) ? 'chef' : 'barber'}. LoopOut has not collected payment for this request. Confirm the price and payment terms with the provider.</p>}
+      <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">Confirm the price and payment terms with the provider. Pay the provider directly after the work is finished. LoopOut does not collect this payment.</p>
       <ol className="mt-3 space-y-2">
         {stages.map(([stage, timeKey], i) => (
           <li key={stage} className="flex items-center gap-2.5">
@@ -108,6 +124,14 @@ export default function ServiceBookingJourney({ booking, viewerRole, onUpdated, 
         </div>
       )}
       {booking.status === 'work_completed' && <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">Provider marked work complete. Customer confirmation is still needed.</p>}
+      {paymentDue && <div className="mt-3 space-y-2 rounded-xl bg-white p-3 text-sm dark:bg-gray-900">
+        <h4 className="font-bold">Service payment</h4>
+        <p>Agreed booking total · R{Number(booking.totalPrice || 0).toLocaleString('en-ZA')}</p>
+        <p role="status" className="text-xs font-semibold">{payment.receivedAt ? 'Provider confirmed receipt' : payment.reportedPaidAt ? 'Customer reported payment · waiting for provider receipt' : 'Payment due directly to the provider'}</p>
+        {!payment.receivedAt && viewerRole === 'customer' && !payment.reportedPaidAt && <button type="button" disabled={busy} onClick={() => send(`/api/bookings/${booking._id}/service-payment`, { action: 'report_paid' })} className="min-h-11 rounded-xl border border-slate-300 px-3 text-xs font-bold">I paid the provider</button>}
+        {!payment.receivedAt && viewerRole === 'provider' && <button type="button" disabled={busy} onClick={() => send(`/api/bookings/${booking._id}/service-payment`, { action: 'confirm_received' })} className="min-h-11 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white">Confirm payment received</button>}
+        <p className="text-xs text-slate-500">These updates record what each party reports. No money is transferred in LoopOut.</p>
+      </div>}
       {booking.serviceMilestones?.arrivalConfirmedAt && <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">Customer confirmed arrival.</p>}
       {isOpen && new Date(booking.endDate) < new Date() && (
         <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">The scheduled time has passed. Confirm the outcome or <Link className="font-bold text-blue-700 dark:text-blue-300" to={`/contact?bookingId=${booking._id}`}>get booking help</Link>.</p>
@@ -121,6 +145,7 @@ export default function ServiceBookingJourney({ booking, viewerRole, onUpdated, 
       {viewerRole === 'provider' && action && (
         <button disabled={busy} type="button" onClick={() => send(`/api/bookings/update/${booking._id}`, { status: action[0] })} className="mt-3 min-h-11 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:opacity-50">{action[1]}</button>
       )}
+      <button type="button" disabled={busy} onClick={openConversation} className="mt-3 min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold text-blue-700 dark:text-blue-300">Message {viewerRole === 'customer' ? 'provider' : 'customer'}</button>
       {request?.status && (
         <p className="mt-3 rounded-xl bg-white p-3 text-xs text-slate-700 dark:bg-gray-900 dark:text-slate-200">
           New time {request.status}: {displayDate(request.proposedStart)}

@@ -237,7 +237,7 @@ export default function AIAssistantWidget() {
           cursor: 'grabbing'
         }}
         transition={{ type: 'spring', stiffness: 280, damping: 22 }}
-        className={`fixed ${isNativeApp() ? 'bottom-44' : 'bottom-[5.25rem]'} right-3 sm:bottom-6 sm:right-6 z-50 touch-none select-none cursor-grab active:cursor-grabbing`}
+        className={`fixed ${isNativeApp() ? 'bottom-44' : 'bottom-[calc(6.5rem+env(safe-area-inset-bottom))] sm:bottom-[calc(6.5rem+env(safe-area-inset-bottom))] md:bottom-6'} right-3 sm:right-6 z-50 touch-none select-none cursor-grab active:cursor-grabbing`}
         title="Hold & drag anywhere to move LoopBot • Tap to open"
       >
         <button

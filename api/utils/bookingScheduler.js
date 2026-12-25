@@ -13,12 +13,54 @@ import { advanceShuttleDeparture, getScheduledShuttleDeparture } from './shuttle
 import { emitPublicShuttleEvent, emitUserShuttleEvent } from './shuttleRealtime.js';
 import { sendFoodTableReminders } from '../controllers/foodTableBooking.controller.js';
 import { sendFoodOrderReminders } from '../controllers/foodOrderJourney.controller.js';
+import { isStayListing } from '../controllers/booking.js';
+import { getStaySchedule } from './staySchedule.js';
 
 const isBookingAlertsEnabled = async (userId) => {
   if (!userId) return false;
   const user = await User.findById(userId).select('notificationPreferences').lean();
   return user?.notificationPreferences?.activity?.bookingUpdates !== false;
 };
+
+async function sendStayCheckoutReminders(now) {
+  const day = 24 * 60 * 60 * 1000;
+  const bookings = await Booking.find({
+    listing: { $ne: null }, status: { $in: ['confirmed', 'approved'] },
+    endDate: { $gte: new Date(now.getTime() - day), $lte: new Date(now.getTime() + 2 * day) },
+  }).populate({ path: 'listing', select: 'name type kind listingType pricePeriod checkInTime checkOutTime userRef' });
+  for (const booking of bookings) {
+    if (!isStayListing(booking.listing)) continue;
+    const checkout = booking.staySchedule?.checkOutAt || getStaySchedule(booking.startDate, booking.endDate, booking.listing).checkOutAt;
+    if (!checkout) continue;
+    const remaining = new Date(checkout).getTime() - now.getTime();
+    const key = remaining > 0 && remaining <= day ? 'stay_checkout_24h' : remaining <= 0 && remaining > -6 * 60 * 60 * 1000 ? 'stay_checkout_due' : null;
+    if (!key || booking.remindersSent.includes(key)) continue;
+    const claim = await Booking.updateOne({ _id: booking._id, status: { $in: ['confirmed', 'approved'] }, remindersSent: { $ne: key } }, { $addToSet: { remindersSent: key } });
+    if (claim.modifiedCount !== 1) continue;
+    try {
+      const formatted = new Date(checkout).toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Johannesburg' });
+      const recipients = [
+        ...(booking.customerRemindersEnabled !== false ? [{ id: booking.user, host: false }] : []),
+        { id: booking.listing.userRef, host: true },
+      ];
+      const notifications = [];
+      for (const recipient of recipients) {
+        if (!recipient.id || !(await isBookingAlertsEnabled(recipient.id))) continue;
+        notifications.push({
+          userId: recipient.id, type: 'booking', title: key === 'stay_checkout_due' ? 'Stay checkout is due' : 'Upcoming stay checkout',
+          message: recipient.host
+            ? `Checkout for "${booking.listing.name}" is ${formatted}. Record checkout in Calendar when the guest leaves.`
+            : `Checkout for "${booking.listing.name}" is ${formatted}. Review your checkout instructions or message your host.`,
+          data: { bookingId: booking._id, route: `/calendar?bookingId=${booking._id}`, reminderStage: key },
+        });
+      }
+      if (notifications.length) await Notification.insertMany(notifications);
+    } catch (error) {
+      await Booking.updateOne({ _id: booking._id }, { $pull: { remindersSent: key } });
+      console.error('[STAY CHECKOUT REMINDER]', error.message);
+    }
+  }
+}
 
 const checkShuttleDepartureReminders = async (now) => {
   try {
@@ -251,6 +293,7 @@ export const checkBookingsAndActions = async () => {
     const now = new Date();
     await sendFoodTableReminders(now).catch((error) => console.error('[FOOD TABLE REMINDERS]', error.message));
     await sendFoodOrderReminders(now).catch((error) => console.error('[FOOD ORDER REMINDERS]', error.message));
+    await sendStayCheckoutReminders(now).catch((error) => console.error('[STAY CHECKOUT REMINDERS]', error.message));
     await checkShuttleDepartureReminders(now);
     await expireStaleShuttleAndMovingRides(now);
     
@@ -259,7 +302,10 @@ export const checkBookingsAndActions = async () => {
     // -------------------------------------------------------------
     const oneDayLater = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     const upcomingBookings = await Booking.find({
-      startDate: { $gt: now, $lte: oneDayLater },
+      $or: [
+        { 'staySchedule.checkInAt': { $gt: now, $lte: oneDayLater } },
+        { startDate: { $gt: new Date(now.getTime() - 24 * 60 * 60 * 1000), $lte: oneDayLater } },
+      ],
       status: { $in: ['pending', 'confirmed', 'approved', 'assigned', 'enroute', 'ongoing'] }
     })
     .populate('user', 'username')
@@ -275,7 +321,10 @@ export const checkBookingsAndActions = async () => {
       const providerId = provider?._id?.toString();
       if (!clientId) continue;
 
-      const timeUntilStartMs = new Date(booking.startDate).getTime() - now.getTime();
+      const scheduledStart = booking.listing && isStayListing(booking.listing)
+        ? booking.staySchedule?.checkInAt || getStaySchedule(booking.startDate, booking.endDate, booking.listing).checkInAt
+        : booking.startDate;
+      const timeUntilStartMs = new Date(scheduledStart).getTime() - now.getTime();
       const reminderStages = [
         { key: '24h', minutes: 1440, window: 60, label: '24-hour' },
         { key: '8h', minutes: 480, window: 60, label: '8-hour' },
@@ -299,14 +348,14 @@ export const checkBookingsAndActions = async () => {
       const itemName = item ? item.name || item.title : 'Service Request';
       const providerName = provider?.username || item?.name || item?.title || 'your service provider';
       const clientName = booking.user?.username || 'the client';
-      const formattedDate = new Date(booking.startDate).toLocaleDateString('en-ZA', {
+      const formattedDate = new Date(scheduledStart).toLocaleDateString('en-ZA', {
         weekday: 'long', 
         day: 'numeric', 
         month: 'long', 
         year: 'numeric',
         timeZone: 'Africa/Johannesburg'
       });
-      const formattedTime = new Date(booking.startDate).toLocaleTimeString('en-ZA', {
+      const formattedTime = new Date(scheduledStart).toLocaleTimeString('en-ZA', {
         hour: '2-digit', 
         minute: '2-digit',
         timeZone: 'Africa/Johannesburg'
@@ -334,7 +383,7 @@ export const checkBookingsAndActions = async () => {
           type: 'booking',
           title,
           message: `${message} This is your ${stage.label} reminder.`,
-          data: { bookingId: booking._id, type: 'reminder', reminderStage: stage.key, audience: recipient.role }
+          data: { bookingId: booking._id, type: 'reminder', reminderStage: stage.key, audience: recipient.role, route: `/calendar?bookingId=${booking._id}` }
         };
       });
 

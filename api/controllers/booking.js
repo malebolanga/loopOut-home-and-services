@@ -15,6 +15,7 @@ import BookingSlotLock from '../models/BookingSlotLock.js';
 import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
+import { getStaySchedule, getStayGuideVisibility } from '../utils/staySchedule.js';
 
 const shouldSendBookingPush = async (userId, preference = 'activity.bookingUpdates') => {
   try {
@@ -37,11 +38,11 @@ export const isStayListing = (listing) => {
   if (!listing) return false;
   const type = String(listing.type || '').toLowerCase();
   const isProperty = listing.listingType === 'property'
-    || ['over', 'hotel', 'guesthouse', 'self_catering', 'holiday_park', 'rent', 'rent-short', 'rent-long', 'apartment'].includes(type);
+    || ['over', 'hotel', 'motel', 'guesthouse', 'guest-house', 'guest_house', 'self_catering', 'holiday_park', 'rent', 'rent-short', 'rent-long', 'apartment'].includes(type);
   return isProperty && (
-    ['day', 'night', 'month'].includes(String(listing.pricePeriod || ''))
-    || ['over', 'hotel', 'guesthouse', 'self_catering', 'holiday_park', 'rent', 'rent-short', 'rent-long', 'apartment'].includes(type)
-    || ['house', 'apartment', 'townhouse', 'villa', 'cottage', 'home'].includes(String(listing.kind || '').toLowerCase())
+    ['hour', 'day', 'night', 'month'].includes(String(listing.pricePeriod || ''))
+    || ['over', 'hotel', 'motel', 'guesthouse', 'guest-house', 'guest_house', 'self_catering', 'holiday_park', 'rent', 'rent-short', 'rent-long', 'apartment'].includes(type)
+    || ['house', 'apartment', 'townhouse', 'villa', 'cottage', 'home', 'hotel', 'motel', 'guesthouse', 'guest-house', 'guest_house'].includes(String(listing.kind || '').toLowerCase())
   );
 };
 
@@ -374,9 +375,10 @@ export const createBooking = async (req, res) => {
       moveInDate: moveInDate ? new Date(moveInDate) : undefined,
       leaseDuration: typeof leaseDuration === 'string' ? leaseDuration.trim().slice(0, 50) : undefined,
       ...(directStayBooking ? {
-        paymentMethod: 'Arrange directly with host',
+        staySchedule: getStaySchedule(slotStart, slotEnd, item),
+        paymentMethod: 'Pay directly to host after arrival and inspection',
         paymentStatus: 'Not paid in LoopOut',
-        paymentConfirmedBy: 'Host confirms receipt directly',
+        paymentConfirmedBy: 'Guest pays the full amount directly after arrival and inspection',
       } : {}),
       ...(helperId && ['beauty', 'barber', 'barbar', 'chef', 'cooking'].includes(String(item.type).toLowerCase()) ? {
         paymentMethod: String(item.type).toLowerCase() === 'beauty' ? 'Arrange directly with beauty provider' : ['chef', 'cooking'].includes(String(item.type).toLowerCase()) ? 'Arrange directly with chef' : 'Arrange directly with barber',
@@ -446,7 +448,7 @@ export const createBooking = async (req, res) => {
           type: 'booking',
           title: directStayBooking ? (isMonthlyRentalListing(item) ? 'New Rental Inquiry' : 'New Stay Request') : 'New Booking Request',
           message: directStayBooking
-            ? `New request for "${itemName}": ${bookingDatesText}. Requested amount: ZAR ${resolvedTotalPrice.toLocaleString()}. Review and accept or decline in LoopOut. Payment is arranged directly with you after acceptance.`
+            ? `New request for "${itemName}": ${bookingDatesText}. Requested amount: ZAR ${resolvedTotalPrice.toLocaleString()}. Review and accept or decline in LoopOut. The guest pays the full amount directly after arrival and inspecting the accommodation.`
             : `You have a new booking request for "${itemName}" - ZAR ${resolvedTotalPrice.toLocaleString()}`,
           data: {
             bookingId: newBooking._id,
@@ -483,7 +485,7 @@ export const createBooking = async (req, res) => {
           message: directStayBooking
             ? (isMonthlyRentalListing(item)
               ? `Your rental inquiry for "${itemName}" was sent to the host. Wait for them to accept, then agree lease and payment terms directly.`
-              : `Your stay request for "${itemName}" was sent to the host. It is not confirmed until the host accepts your dates.`)
+              : `Your stay request for "${itemName}" was sent to the host. It is not confirmed until the host accepts your dates. Pay the full amount directly after arrival and inspection; do not send a deposit before seeing the property.`)
             : `Your booking request for "${itemName}" has been submitted (ZAR ${resolvedTotalPrice.toLocaleString()}).`,
           data: {
             bookingId: newBooking._id,
@@ -588,7 +590,7 @@ export const getHostBookings = async (req, res) => {
     })
       // Return only fields the host dashboard renders. Populating a User
       // without a projection would expose private profile fields to the API.
-      .populate({ path: 'listing', select: 'name title kind type listingType pricePeriod bedrooms imageUrls address regularPrice userRef totalUnits numberOfRooms numberOfApartments roomTypes', populate: { path: 'userRef', select: 'username avatar location' } })
+      .populate({ path: 'listing', select: 'name title kind type listingType pricePeriod checkInTime checkOutTime bedrooms imageUrls address regularPrice userRef totalUnits numberOfRooms numberOfApartments roomTypes', populate: { path: 'userRef', select: 'username avatar location' } })
       .populate({ path: 'helper', select: 'name title imageUrls address regularPrice userRef', populate: { path: 'userRef', select: 'username avatar location' } })
       .populate({ path: 'service', select: 'name title imageUrls address regularPrice price userRef creator', populate: [{ path: 'userRef', select: 'username avatar location' }, { path: 'creator', select: 'username avatar location' }] })
       .populate({ path: 'event', select: 'name title imageUrls address regularPrice userRef', populate: { path: 'userRef', select: 'username avatar location' } })
@@ -622,7 +624,7 @@ export const getUserBookings = async (req, res) => {
     let bookings;
     try {
       bookings = await Booking.find({ user: userId })
-        .populate({ path: 'listing', select: 'name title kind type listingType pricePeriod bedrooms imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
+        .populate({ path: 'listing', select: 'name title kind type listingType pricePeriod checkInTime checkOutTime bedrooms imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
         .populate({ path: 'helper', select: 'name title type imageUrls address businessAddress location regularPrice userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
         .populate({ path: 'service', select: 'name title type imageUrls address businessAddress location price userRef creator contact phone', populate: [{ path: 'userRef', select: 'username avatar phone' }, { path: 'creator', select: 'username avatar phone' }] })
         .populate({ path: 'event', select: 'name title imageUrls address businessAddress location price userRef contact phone', populate: { path: 'userRef', select: 'username avatar phone' } })
@@ -643,7 +645,9 @@ export const getUserBookings = async (req, res) => {
     ]);
     const reviewedBookingIds = new Set([...listingReviews, ...helperReviews, ...serviceReviews, ...eventReviews].map((review) => String(review.bookingId)));
 
-    return res.json(bookings.map((booking) => ({ ...booking, isReviewed: reviewedBookingIds.has(String(booking._id)) })));
+    return res.json(bookings.map((booking) => ({ ...booking,
+      ...(booking.listing ? getStayGuideVisibility(booking, booking.listing) : {}),
+      isReviewed: reviewedBookingIds.has(String(booking._id)) })));
   } catch (error) {
     console.error('[BOOKINGS] getUserBookings error:', error.message);
     return res.status(500).json({ error: 'Server error', details: error.message });
@@ -683,7 +687,9 @@ export const getBookingById = async (req, res) => {
           : booking.event
             ? Boolean(await EventComment.exists({ bookingId: booking._id }))
             : false;
-    res.json({ ...booking.toObject(), isReviewed });
+    res.json({ ...booking.toObject(),
+      ...(isStayListing(booking.listing) ? getStayGuideVisibility(booking, booking.listing, callerId === hostId || req.user.isAdmin) : {}),
+      isReviewed });
   } catch (error) {
     res.status(500).json({ error: 'Server error' });
   }
@@ -997,7 +1003,7 @@ export const updateBookingStatus = async (req, res) => {
     const isStayBooking = isStayListing(booking.listing);
     const isMonthlyRental = isMonthlyRentalListing(booking.listing);
     const allowedByGuest = ['cancelled', 'completed'];
-    const allowedByHost = ['confirmed', 'approved', 'declined', 'cancelled', 'assigned', 'enroute', 'ongoing', 'work_completed'];
+    const allowedByHost = ['confirmed', 'approved', 'declined', 'cancelled', 'assigned', 'enroute', 'ongoing', 'work_completed', ...(isStayBooking ? ['completed'] : [])];
     if (!req.user.isAdmin) {
       const allowedStatuses = isGuest ? allowedByGuest : allowedByHost;
       if (!allowedStatuses.includes(status)) {
@@ -1006,6 +1012,9 @@ export const updateBookingStatus = async (req, res) => {
     }
 
     const previousStatus = booking.status;
+    if (isStayBooking && status === 'work_completed') {
+      return res.status(409).json({ error: 'Use the stay check-in and checkout process to complete this booking.' });
+    }
     if (status === 'cancelled' && !cancellationReason) {
       return res.status(400).json({ error: 'Please provide a reason for cancelling this booking.' });
     }
@@ -1016,8 +1025,13 @@ export const updateBookingStatus = async (req, res) => {
       return res.status(409).json({ error: 'Mark arrival and start the service before finishing it.' });
     }
     if (status === 'completed' && isStayBooking) {
-      if (!isGuest || !['confirmed', 'approved'].includes(previousStatus) || new Date(booking.endDate).getTime() > Date.now()) {
-        return res.status(409).json({ error: 'You can mark this stay complete after the host confirms it and the check-out date has arrived.' });
+      if (callerId !== hostId) return res.status(403).json({ error: 'Only the host can check the guest out.' });
+      if (!booking.stayMilestones?.hostCheckedInAt) {
+        return res.status(409).json({ error: 'The host must check the guest in before checking them out.' });
+      }
+      const checkout = booking.staySchedule?.checkOutAt || getStaySchedule(booking.startDate, booking.endDate, booking.listing).checkOutAt;
+      if (!['confirmed', 'approved'].includes(previousStatus) || !checkout || new Date(checkout).getTime() > Date.now()) {
+        return res.status(409).json({ error: 'Checkout is available after the agreed checkout time.' });
       }
     } else if (status === 'completed' && (!isGuest || previousStatus !== 'work_completed')) {
       return res.status(409).json({ error: 'The client can confirm completion only after the provider marks the work complete.' });
@@ -1048,6 +1062,7 @@ export const updateBookingStatus = async (req, res) => {
       }
     }
     booking.status = status;
+    if (status === 'completed' && isStayBooking) booking.set('stayMilestones.hostCheckedOutAt', new Date());
     if ((booking.helper || booking.service) && previousStatus !== status) {
       const milestone = {
         confirmed: 'acceptedAt', approved: 'acceptedAt', enroute: 'enrouteAt',
@@ -1113,7 +1128,7 @@ export const updateBookingStatus = async (req, res) => {
           messageText = isMonthlyRental
             ? `The host accepted your rental inquiry for "${itemName}". Agree on the lease, deposit, payment schedule, and move-in details directly with the host. LoopOut does not collect rent.`
             : isStayBooking
-              ? `Your stay dates for "${itemName}" are confirmed. Arrange payment and check-in details directly with the host; LoopOut does not collect accommodation payments.`
+              ? `Your stay dates for "${itemName}" are confirmed. Pay the full amount directly to the host after you arrive and inspect the accommodation. Do not send a deposit before seeing the property; LoopOut does not collect accommodation payments.`
               : `Your appointment for "${itemName}" has been confirmed! View your schedule on the Calendar.`;
 
           // Also notify the service provider / host so both parties receive the calendar confirmation
@@ -1149,7 +1164,7 @@ export const updateBookingStatus = async (req, res) => {
         } else if (status === 'work_completed') {
           title = '✅ Work Completed by Provider';
           recipientId = bookingUserId;
-          messageText = `The service provider marked "${itemName}" finished. Please review the work and confirm completion.`;
+          messageText = `Your provider marked "${itemName}" finished. Review the work, pay the provider directly, and confirm completion in your booking.`;
         } else if (status === 'completed') {
           // If guest closed it, notify host of payment/completion
           if (callerId === bookingUserId) {
@@ -1158,14 +1173,16 @@ export const updateBookingStatus = async (req, res) => {
                 userId: hostId,
                 type: 'booking',
                 title: booking.helper || booking.service ? 'Completion confirmed' : 'Booking completed',
-                message: `Client ${booking.user?.username || 'User'} confirmed completion for "${itemName}".`,
+              message: `Client ${booking.user?.username || 'User'} confirmed completion for "${itemName}".`,
                 data: { bookingId: booking._id, itemType, itemId, status: 'completed', price: booking.totalPrice, totalPrice: booking.totalPrice }
               }).save();
             }
           }
-          title = 'Booking Completed - Rate & Review';
+          title = isStayBooking && !isGuest ? 'Host checked you out' : 'Booking Completed - Rate & Review';
           recipientId = bookingUserId;
-          messageText = `Your booking for "${itemName}" is completed! Please leave a review to share your experience.`;
+          messageText = isStayBooking && !isGuest
+            ? `Your host checked you out of "${itemName}". You can now leave a review.`
+            : `Your booking for "${itemName}" is completed! Please leave a review to share your experience.`;
         } else {
           recipientId = bookingUserId;
         }
@@ -1176,7 +1193,8 @@ export const updateBookingStatus = async (req, res) => {
             type: status === 'completed' ? 'review' : 'booking',
             title,
             message: messageText,
-            data: { bookingId: booking._id, itemType, itemId, status, price: booking.totalPrice, totalPrice: booking.totalPrice, canReview: status === 'completed' }
+            data: { bookingId: booking._id, itemType, itemId, status, price: booking.totalPrice, totalPrice: booking.totalPrice, canReview: status === 'completed',
+              ...((isStayBooking && status === 'completed') || booking.helper || booking.service ? { route: `/calendar?bookingId=${booking._id}` } : {}) }
           }).save();
 
         }
@@ -1185,7 +1203,8 @@ export const updateBookingStatus = async (req, res) => {
       }
     }
 
-    res.json(booking);
+    res.json({ ...booking.toObject(),
+      ...(isStayBooking ? getStayGuideVisibility(booking, booking.listing, callerId === hostId || req.user.isAdmin) : {}) });
   } catch (error) {
     res.status(500).json({ error: 'Server error' });
   }
@@ -1410,6 +1429,7 @@ export const recoverBookingPayment = async (req, res) => {
     return res.status(500).json({ error: 'Unable to update payment recovery option' });
   }
 };
+
 export const getEventBookingSummary = async (req, res) => {
   try {
     const { eventId } = req.params;

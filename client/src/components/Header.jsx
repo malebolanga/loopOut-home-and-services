@@ -921,7 +921,7 @@ export default function Header() {
                 </div>
                 <div className="hidden sm:block">
                   <h1 className="text-xl font-black leading-none tracking-tight">
-                    <span className="text-rose-500">loop</span><span className="text-orange-500">Out</span>
+                    <span className="text-slate-900 dark:text-white">loop</span><span className="text-[#E61E4D]">Out</span>
                   </h1>
                   <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">Your local hub</p>
                 </div>

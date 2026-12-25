@@ -101,7 +101,7 @@ export const getBookingOutcomeSummary = (booking = {}, now = new Date()) => {
         nextAction: paymentArrangedDirectly
           ? isMonthlyRental
             ? 'The host accepted your rental inquiry. Agree and sign the lease, deposit, payment schedule, and move-in arrangements directly with the host. LoopOut does not collect rent.'
-            : 'Your dates are confirmed. Arrange payment and check-in details directly with the host; LoopOut does not collect accommodation payments.'
+            : 'Your dates are confirmed. Pay the full amount directly to the host after arrival and after you have inspected the accommodation. Do not send money before seeing the property; LoopOut does not collect accommodation payments.'
           : 'Booking confirmed. Verify payment instructions and pickup/check-in timing with your provider before arrival.',
         canCancel,
         cancelDisabledReason,

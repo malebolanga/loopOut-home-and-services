@@ -4,6 +4,7 @@ import { verifyToken } from '../utils/verifyUser.js';
 import { requestReschedule, respondReschedule } from '../controllers/bookingReschedule.controller.js';
 import { updateStayJourney } from '../controllers/stayBookingJourney.controller.js';
 import { confirmServiceArrival, sendServiceArrivalUpdate, setCustomerBookingReminders } from '../controllers/booking.js';
+import { recordServicePayment } from '../controllers/servicePayment.controller.js';
 
 const router = express.Router();
 
@@ -25,6 +26,7 @@ router.delete('/:bookingId/live-location', verifyToken, stopProviderLocation);
 router.post('/:bookingId/check-ins', verifyToken, requestBookingCheckIn);
 router.post('/:bookingId/stay-journey', verifyToken, updateStayJourney);
 router.post('/:bookingId/confirm-arrival', verifyToken, confirmServiceArrival);
+router.post('/:bookingId/service-payment', verifyToken, recordServicePayment);
 router.post('/:bookingId/arrival-update', verifyToken, sendServiceArrivalUpdate);
 router.put('/:bookingId/reminders', verifyToken, setCustomerBookingReminders);
 router.post('/:bookingId/check-ins/:checkInId/respond', verifyToken, respondToBookingCheckIn);

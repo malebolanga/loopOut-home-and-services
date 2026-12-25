@@ -709,6 +709,10 @@ export default function ListingBookingSheet({
         : new Date(Date.now() + 86400000).toISOString().split('T')[0];
 
       if (isDailyStay) { startDateStr = bookingDetails.checkIn; endDateStr = bookingDetails.checkOut; }
+      if (isHourlyRoom && bookingDetails.selectedDate) {
+        startDateStr += '+02:00';
+        endDateStr += '+02:00';
+      }
       if (isRent && bookingDetails.moveInDate) {
         const moveIn = new Date(`${bookingDetails.moveInDate}T12:00:00`);
         const months = bookingDetails.leaseDuration === '6 Months' ? 6 : bookingDetails.leaseDuration === '24 Months' ? 24 : bookingDetails.leaseDuration === 'Month-to-month' ? 1 : 12;

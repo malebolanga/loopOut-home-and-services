@@ -18,8 +18,6 @@ const WEB_TARGETS = [
   { name: 'logo256.jpg', size: 256, isTransparent: false, bgColor: '#FFFFFF', isJpg: true, writeToRootOnly: true },
   { name: 'logo384.jpg', size: 384, isTransparent: false, bgColor: '#FFFFFF', isJpg: true, writeToRootOnly: true },
   { name: 'logo512.jpg', size: 512, isTransparent: false, bgColor: '#FFFFFF', isJpg: true, writeToRootOnly: true },
-  // Favicon.ico in root and public
-  { name: 'favicon.ico', size: 32, isTransparent: true, writeToRoot: true }
 ];
 
 // Android launcher targets inside client/android/app/src/main/res/
@@ -174,8 +172,58 @@ async function generateIosIcon() {
     return;
   }
   const iosIconPath = path.join(iosIconDir, 'AppIcon-512@2x.png');
-  await sharp(SVG_PATH).resize(1024, 1024).png().toFile(iosIconPath);
+  await sharp(SVG_PATH).resize(1024, 1024).flatten({ background: '#FFFFFF' }).png().toFile(iosIconPath);
   console.log('- Generated iOS AppIcon-512@2x.png (1024x1024)');
+}
+
+async function generateFavicon() {
+  const png = await sharp(SVG_PATH).resize(32, 32).png().toBuffer();
+  const header = Buffer.alloc(22);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(1, 4);
+  header[6] = 32;
+  header[7] = 32;
+  header.writeUInt16LE(1, 10);
+  header.writeUInt16LE(32, 12);
+  header.writeUInt32LE(png.length, 14);
+  header.writeUInt32LE(22, 18);
+  const ico = Buffer.concat([header, png]);
+  fs.writeFileSync(path.join(__dirname, 'favicon.ico'), ico);
+  fs.writeFileSync(path.join(__dirname, 'public', 'favicon.ico'), ico);
+}
+
+async function generateNativeSplashes() {
+  const androidRes = path.join(__dirname, 'android', 'app', 'src', 'main', 'res');
+  const iosSplash = path.join(__dirname, 'ios', 'App', 'App', 'Assets.xcassets', 'Splash.imageset');
+  const files = fs.readdirSync(androidRes, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && entry.name.startsWith('drawable'))
+    .map(entry => path.join(androidRes, entry.name, 'splash.png'))
+    .filter(file => fs.existsSync(file));
+  if (fs.existsSync(iosSplash)) {
+    files.push(...fs.readdirSync(iosSplash).filter(name => name.endsWith('.png')).map(name => path.join(iosSplash, name)));
+  }
+  for (const file of files) {
+    const { width, height } = await sharp(file).metadata();
+    const unit = Math.min(width, height);
+    const size = unit * 0.24;
+    const left = (width - size) / 2;
+    const top = height / 2 - unit * 0.17;
+    const splash = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+      <defs><linearGradient id="g" x1="0%" y1="100%" x2="100%" y2="0%"><stop stop-color="#E61E4D"/><stop offset="1" stop-color="#FF6B6B"/></linearGradient></defs>
+      <rect width="100%" height="100%" fill="#F8F8F8"/>
+      <rect x="${left}" y="${top}" width="${size}" height="${size}" rx="${size * 0.22}" fill="#FFF1F2"/>
+      <g transform="translate(${left} ${top}) scale(${size / 160})" fill="none" stroke="url(#g)" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="80" cy="80" r="55" stroke-width="12"/>
+        <path d="M80 80C62 58 43 59 43 80s19 22 37 0 37-21 37 0-19 22-37 0Z" stroke-width="8"/>
+        <path d="M40 40 20 20" stroke-width="13"/>
+      </g>
+      <text x="${width / 2}" y="${top + size + unit * 0.075}" text-anchor="middle" font-family="Arial, sans-serif" font-weight="bold" font-size="${unit * 0.065}" fill="#20212A">loop<tspan fill="#E61E4D">Out</tspan></text>
+      <text x="${width / 2}" y="${top + size + unit * 0.12}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${unit * 0.022}" fill="#64748B">Everything around you, in one place</text>
+    </svg>`;
+    const output = await sharp(Buffer.from(splash)).png().toBuffer();
+    fs.writeFileSync(file, output);
+  }
+  console.log(`- Generated ${files.length} native splash images`);
 }
 
 const LOGO_SVG_PATH = path.join(__dirname, 'public', 'loopout_logo.svg');
@@ -211,8 +259,10 @@ async function generateSrcLogos() {
 async function main() {
   try {
     await generateWebIcons();
+    await generateFavicon();
     await generateAndroidIcons();
     await generateIosIcon();
+    await generateNativeSplashes();
     await generateSrcLogos();
     console.log('\nAll assets generated successfully!');
   } catch (err) {

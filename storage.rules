@@ -1,10 +1,28 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // Listing images are public; uploads require a signed-in Firebase user.
-    match /{path=**} {
+    // Identity files are private; all access to them goes through authenticated API routes.
+    match /kyc/{uid}/{path=**} {
+      allow read: if false;
+      allow write: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*|application/pdf');
+    }
+
+    // Root-level assets retain their previous public-read behavior.
+    match /{fileName} {
       allow read: if true;
       allow write: if request.auth != null
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*|application/pdf');
+    }
+
+    // Non-KYC folders retain their previous behavior. The first path segment is a string.
+    match /{folder}/{path=**} {
+      allow read: if folder != 'kyc';
+      allow write: if folder != 'kyc'
+        && request.auth != null
         && request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches('image/.*|application/pdf');
     }

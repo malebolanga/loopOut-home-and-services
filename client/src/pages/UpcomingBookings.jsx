@@ -80,8 +80,9 @@ export default function UpcomingBookings() {
             const type = b.listing ? 'listing' : b.helper ? 'helper' : b.event ? 'event' : 'service';
             const targetItem = b.listing || b.helper || b.service || b.event || {};
             const ratePeriod = type === 'listing' ? getPropertyRatePeriod(targetItem) : '';
-            const isStay = type === 'listing' && isDirectPayAccommodation(targetItem) && ['day', 'night', 'month'].includes(ratePeriod);
+            const isStay = type === 'listing' && isDirectPayAccommodation(targetItem) && ['hour', 'day', 'night', 'month'].includes(ratePeriod);
             const isMonthlyRental = isStay && ratePeriod === 'month';
+            const isHourlyStay = isStay && ratePeriod === 'hour';
             const effectiveDue = isStay && due < now ? now : due;
             const diffDays = Math.round((dayKey(effectiveDue) - dayKey(now)) / 86400000);
             const isToday = diffDays === 0;
@@ -120,12 +121,14 @@ export default function UpcomingBookings() {
               awaitingOutcome,
               isStay,
               isMonthlyRental,
+              isHourlyStay,
               endDate: b.endDate || b.startDate,
               moveInDate: b.moveInDate || b.startDate,
               leaseDuration: b.leaseDuration || '',
               numberOfGuests: b.numberOfGuests || null,
               numberOfRooms: b.numberOfRooms || null,
               stayNights: isStay && !isMonthlyRental ? Math.max(1, Math.ceil((checkout - due) / 86400000)) : null,
+              stayHours: isHourlyStay ? Math.max(1, Math.ceil((checkout - due) / 3600000)) : null,
               urgency,
               isToday,
               isTomorrow,
@@ -711,7 +714,7 @@ export default function UpcomingBookings() {
                       <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{selectedBooking.isMonthlyRental ? 'Rental move-in & lease' : selectedBooking.isStay ? 'Stay dates' : 'Scheduled Date &amp; Time'}</p>
                       <p className="font-bold text-gray-900 text-xs sm:text-sm">{selectedBooking.dateStr}</p>
                       {selectedBooking.timeStr && <p className="text-xs text-gray-500 font-semibold">{selectedBooking.timeStr}</p>}
-                      {selectedBooking.isStay && !selectedBooking.isMonthlyRental && <p className="text-xs text-gray-500 font-semibold">{selectedBooking.stayNights} night{selectedBooking.stayNights === 1 ? '' : 's'} · {selectedBooking.numberOfRooms || 1} room{selectedBooking.numberOfRooms === 1 ? '' : 's'} · {selectedBooking.numberOfGuests || 1} guest{selectedBooking.numberOfGuests === 1 ? '' : 's'}</p>}
+                      {selectedBooking.isStay && !selectedBooking.isMonthlyRental && <p className="text-xs text-gray-500 font-semibold">{selectedBooking.isHourlyStay ? `${selectedBooking.stayHours} hour${selectedBooking.stayHours === 1 ? '' : 's'}` : `${selectedBooking.stayNights} night${selectedBooking.stayNights === 1 ? '' : 's'}`} · {selectedBooking.numberOfRooms || 1} room{selectedBooking.numberOfRooms === 1 ? '' : 's'} · {selectedBooking.numberOfGuests || 1} guest{selectedBooking.numberOfGuests === 1 ? '' : 's'}</p>}
                       {selectedBooking.isMonthlyRental && <p className="text-xs text-gray-500 font-semibold">{selectedBooking.leaseDuration || 'Lease terms to be agreed with the host'}</p>}
                     </div>
                   </div>
@@ -862,7 +865,7 @@ export default function UpcomingBookings() {
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Payment status</dt><dd className="text-right font-bold">{selectedBooking.paymentStatus}</dd></div>
                     <div className="flex items-start justify-between gap-4"><dt className="text-slate-500 dark:text-gray-400">Confirmation</dt><dd className="text-right font-bold">{selectedBooking.paymentConfirmedBy}</dd></div>
                   </dl>
-                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Payment and cancellation:</strong> {selectedBooking.isMonthlyRental ? 'LoopOut does not collect rent. Withdraw an unaccepted inquiry here; after the host accepts, follow the lease and cancellation terms you agree directly with the host.' : selectedBooking.isStay ? 'LoopOut does not collect accommodation payments. Arrange payment directly with the host. You can withdraw an unaccepted request before check-in or cancel a confirmed stay up to 48 hours before check-in. Contact the host and LoopOut support after that.' : 'Withdraw an unaccepted request before it starts. Confirmed bookings can be cancelled up to 48 hours before the start. LoopOut does not automatically refund direct payments. Contact the provider or support if needed.'}</p>
+                  <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-600 dark:border-gray-800 dark:text-gray-300"><strong>Payment and cancellation:</strong> {selectedBooking.isMonthlyRental ? 'LoopOut does not collect rent. Withdraw an unaccepted inquiry here; after the host accepts, follow the lease and cancellation terms you agree directly with the host.' : selectedBooking.isStay ? 'Pay the full accommodation amount directly to the host after arrival and after you have inspected the property. Do not send money before seeing the accommodation. LoopOut does not collect accommodation payments. You can withdraw an unaccepted request here or cancel under the booking terms.' : 'Withdraw an unaccepted request before it starts. Confirmed bookings can be cancelled up to 48 hours before the start. LoopOut does not automatically refund direct payments. Contact the provider or support if needed.'}</p>
                   {selectedOutcome?.cancelDisabledReason && (
                     <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">{selectedOutcome.cancelDisabledReason}</p>
                   )}
@@ -972,13 +975,6 @@ export default function UpcomingBookings() {
                         </>
                       )}
                     </button>
-                  </div>
-                )}
-
-                {selectedBooking.isStay && !selectedBooking.isMonthlyRental && ['confirmed', 'approved'].includes(selectedBooking.status) && new Date(selectedBooking.endDate).getTime() <= Date.now() && (
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-3">
-                    <p className="text-xs font-bold text-emerald-900">Your checkout date has arrived. Confirm the stay is complete when you have checked out, then leave a review.</p>
-                    <button type="button" onClick={() => handleCloseWork(selectedBooking)} disabled={closingId === selectedBooking.id} className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-xs font-black text-white disabled:opacity-50">{closingId === selectedBooking.id ? 'Closing stay…' : 'Confirm stay complete'}</button>
                   </div>
                 )}
 

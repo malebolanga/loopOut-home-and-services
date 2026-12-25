@@ -1,16 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 190" role="img" aria-labelledby="title description">
   <title id="title">LoopOut</title>
-  <desc id="description">LoopOut marketplace logo with a coral discovery loop symbol.</desc>
+  <desc id="description">LoopOut marketplace logo with a route and location pin.</desc>
   <defs>
     <linearGradient id="loopout-gradient" x1="18" y1="146" x2="151" y2="22" gradientUnits="userSpaceOnUse">
       <stop stop-color="#E61E4D"/>
       <stop offset="1" stop-color="#FF6B6B"/>
     </linearGradient>
   </defs>
-  <g transform="translate(18 18)" fill="none" stroke="url(#loopout-gradient)" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="78" cy="78" r="55" stroke-width="12"/>
-    <path d="M78 78C54 49 24 50 24 78s30 29 54 0 54-28 54 0-30 29-54 0Z" stroke-width="9"/>
-    <path d="m38 38-20-20" stroke-width="13"/>
+  <g transform="translate(16 15) scale(1.6)" fill="none" stroke="url(#loopout-gradient)" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="50" cy="50" r="38" stroke-width="9"/>
+    <path d="M66 47C58 43 49 47 40 57c-8 9-15 4-12-4 4-10 13-9 23 1 9 10 18 13 23 5 4-7 0-13-8-12Z" stroke-width="5"/>
+    <path d="M69 49s-10-9.3-10-16.5a10 10 0 1 1 20 0C79 39.7 69 49 69 49Z" fill="url(#loopout-gradient)" stroke-width="2"/>
+    <circle cx="69" cy="34.5" r="2.8" fill="white" stroke="none"/>
+    <path d="M23 23 7 7" stroke-width="10"/>
   </g>
   <text x="190" y="122" font-family="Inter, Manrope, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="88" font-weight="750" letter-spacing="-5">
     <tspan fill="#20212A">loop</tspan><tspan fill="#E61E4D">Out</tspan>

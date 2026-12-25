@@ -27,23 +27,53 @@ import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
 import FooterDock from '../components/FooterDock';
 import BrandLogo from '../components/BrandLogo';
+import { isDirectPayAccommodation } from '../utils/listingDisplay';
+
+const ProfileAvatar = ({ src, name, className = 'h-12 w-12' }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  const initials = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join('')
+    .toUpperCase() || 'L';
+
+  if (!src || failed) {
+    return <div role="img" aria-label={`${name || 'LoopOut user'} profile image`} className={`${className} flex shrink-0 items-center justify-center rounded-full border border-rose-100 bg-rose-50 text-sm font-semibold text-rose-700`}>{initials}</div>;
+  }
+
+  return <img src={src} alt={`${name || 'LoopOut user'} profile`} onError={() => setFailed(true)} className={`${className} shrink-0 rounded-full border border-slate-200 bg-slate-100 object-cover`} />;
+};
 
 // Sub-components moved to top level for stability
 const BookingProtocolCard = ({ booking, idx, handleUpdateStatusGlobal }) => {
   const navigate = useNavigate();
+  const [updating, setUpdating] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const bookingDate = booking.startDate || booking.date || booking.createdAt;
   
   const handleStatusUpdate = async (newStatus) => {
     try {
+      setUpdating(true);
+      setActionError('');
       const res = await fetch(`/api/bookings/update/${booking._id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus })
       });
       if (res.ok) {
-        handleUpdateStatusGlobal();
+        await handleUpdateStatusGlobal();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setActionError(data.message || data.error || 'Could not update this booking. Please try again.');
       }
     } catch (error) {
       console.error('Status update failed:', error);
+      setActionError('Could not update this booking. Check your connection and try again.');
+    } finally {
+      setUpdating(false);
     }
   };
 
@@ -52,42 +82,33 @@ const BookingProtocolCard = ({ booking, idx, handleUpdateStatusGlobal }) => {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: idx * 0.1 }}
-      className="group relative overflow-hidden rounded-[3rem] bg-white/5 border border-white/5 hover:border-white/10 transition-all duration-500 hover:shadow-2xl hover:shadow-rose-500/5"
+      className="group relative overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-sm transition hover:shadow-md"
     >
-      <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-rose-500/5 to-transparent blur-3xl pointer-events-none" />
-      
-      <div className="p-10 flex flex-col lg:flex-row lg:items-center gap-12">
+      <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center gap-6">
         {/* Profile Signal */}
         <div className="lg:w-1/4">
            <div className="flex items-center gap-6">
               <div className="relative flex-shrink-0">
-                 <div className="w-20 h-20 rounded-full bg-gray-900 border-2 border-white/10 p-1 group-hover:border-rose-500 transition-colors duration-500">
-                    <img src={booking.user?.avatar || "https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_1280.png"} alt="User" className="w-full h-full rounded-full object-cover" />
+              <div className="w-14 h-14 rounded-full bg-slate-100 border border-slate-200 p-1">
+                    <ProfileAvatar src={booking.user?.avatar || booking.user?.picture} name={booking.user?.username} className="h-full w-full" />
                  </div>
-                 <div className="absolute -bottom-1 -right-1 w-7 h-7 bg-blue-500 rounded-full border-4 border-[#020617] flex items-center justify-center shadow-2xl scale-0 group-hover:scale-100 transition-transform duration-500 delay-200">
+                 <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 rounded-full border-2 border-white flex items-center justify-center">
                     <CheckBadgeIcon className="w-3.5 h-3.5 text-white" />
                  </div>
               </div>
               <div className="min-w-0">
-                 <div className="text-[10px] font-black text-rose-500 uppercase tracking-widest mb-1.5 flex items-center gap-2">
-                    <div className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                    Neural Verified
-                 </div>
-                 <h4 className="text-xl font-black text-white leading-tight truncate">{booking.user?.username || 'GUEST-01'}</h4>
-                 <div className="flex items-center gap-2 mt-2">
-                    <div className="px-2 py-0.5 bg-white/5 border border-white/5 rounded text-[8px] font-black text-white/40 uppercase tracking-tighter">Score: 99.5</div>
-                    <FaWhatsapp className="text-emerald-400 w-3 h-3 cursor-pointer hover:scale-125 transition-transform" />
-                 </div>
+                 <p className="text-xs font-medium text-slate-500 mb-1">Guest</p>
+                 <h4 className="text-base font-semibold text-slate-900 leading-tight truncate">{booking.user?.username || 'LoopOut guest'}</h4>
               </div>
            </div>
         </div>
 
         {/* Operational Context */}
-        <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-8 p-8 bg-white/[0.02] border border-white/5 rounded-[2.5rem]">
+        <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-slate-50 rounded-2xl">
            <div>
-               <p className="text-[8px] font-black text-white/20 uppercase tracking-widest mb-2">Subject Node</p>
-               <h5 className="text-xs font-black text-white uppercase tracking-tight truncate">{booking.listing?.name || booking.helper?.name || 'Manual Deploy'}</h5>
-               <p className="text-[8px] font-bold text-rose-500/60 uppercase mt-1">Sector: {booking.type?.toUpperCase() || 'GENERAL'}</p>
+               <p className="text-xs font-medium text-slate-500 mb-1">Booking</p>
+               <h5 className="text-sm font-semibold text-slate-900 truncate">{booking.listing?.name || booking.helper?.name || booking.service?.name || booking.event?.name || 'Service booking'}</h5>
+               <p className="text-xs text-slate-500 mt-1">{booking.type || (booking.helper ? 'Helper' : booking.listing ? 'Stay' : booking.service ? 'Service' : 'Booking')}</p>
                {booking.selectedPerformer && (
                   <div 
                     onClick={(e) => {
@@ -96,17 +117,17 @@ const BookingProtocolCard = ({ booking, idx, handleUpdateStatusGlobal }) => {
                       const type = booking.listing ? 'listing' : (booking.helper ? 'helper' : 'service');
                       navigate(`/${type}/${id}`);
                     }}
-                    className="mt-3 pt-3 border-t border-white/5 cursor-pointer hover:bg-white/5 rounded-xl transition-all active:scale-95 group/perf"
+                    className="mt-3 pt-3 border-t border-slate-200"
                   >
-                     <p className="text-[7px] font-black text-white/30 uppercase tracking-[0.2em] mb-1 group-hover/perf:text-rose-500 transition-colors">Assigned Performer</p>
+                     <p className="text-xs font-medium text-slate-500 mb-1">Requested provider</p>
                      <div className="flex items-center gap-3">
                         {booking.performerImage && (
                            <img src={booking.performerImage} alt={booking.selectedPerformer} className="w-8 h-8 rounded-full object-cover border border-white/10" />
                         )}
                         <div className="min-w-0">
-                           <p className="text-[10px] font-black text-emerald-400 uppercase tracking-tight">{booking.selectedPerformer}</p>
+                           <p className="text-xs font-semibold text-slate-800">{booking.selectedPerformer}</p>
                            {booking.performerExperience && (
-                              <p className="text-[7px] font-bold text-white/40 uppercase mt-0.5">{booking.performerExperience} Exp</p>
+                              <p className="text-xs text-slate-500 mt-0.5">{booking.performerExperience} experience</p>
                            )}
                         </div>
                      </div>
@@ -114,73 +135,63 @@ const BookingProtocolCard = ({ booking, idx, handleUpdateStatusGlobal }) => {
                )}
             </div>
            <div>
-              <p className="text-[8px] font-black text-white/20 uppercase tracking-widest mb-2">Schedule Window</p>
+              <p className="text-xs font-medium text-slate-500 mb-1">{booking.startDate || booking.date ? 'Booking date' : 'Request received'}</p>
               <div className="flex items-center gap-2">
-                 <ClockIcon className="w-3.5 h-3.5 text-rose-500" />
-                 <span className="text-xs font-black text-white">{new Date(booking.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                 <ClockIcon className="w-4 h-4 text-slate-400" />
+                 <span className="text-sm font-semibold text-slate-800">{new Date(bookingDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
               </div>
-              <p className="text-[8px] text-white/40 font-bold uppercase mt-1">{new Date(booking.createdAt).toLocaleDateString()}</p>
+              <p className="text-xs text-slate-500 mt-1">{new Date(bookingDate).toLocaleDateString()}</p>
            </div>
            <div>
-              <p className="text-[8px] font-black text-white/20 uppercase tracking-widest mb-2">Neural Value</p>
-              <div className="text-xl font-black italic tracking-tighter text-white">R{(Number(booking.totalAmount) || Number(booking.totalPrice) || 0).toLocaleString()}</div>
+              <p className="text-xs font-medium text-slate-500 mb-1">Booking total</p>
+              <div className="text-lg font-semibold text-slate-900">R{(Number(booking.totalAmount) || Number(booking.totalPrice) || 0).toLocaleString()}</div>
            </div>
         </div>
 
         {/* Action Protocol */}
-        <div className="lg:w-1/4 flex flex-col gap-3">
+        <div className="lg:w-1/4 flex flex-col gap-2">
            {booking.status === 'pending' ? (
               <div className="grid grid-cols-2 gap-3">
-                 <button onClick={() => handleStatusUpdate('confirmed')} className="py-4 bg-emerald-500 hover:bg-emerald-400 text-gray-950 text-[10px] font-black uppercase tracking-widest rounded-2xl transition-all hover:scale-105 active:scale-95 shadow-lg shadow-emerald-500/20">Authorize</button>
-                 <button onClick={() => handleStatusUpdate('declined')} className="py-4 bg-white/5 border border-white/10 hover:bg-white/10 text-white text-[10px] font-black uppercase tracking-widest rounded-2xl transition-all">Deny</button>
+                 <button disabled={updating} onClick={() => handleStatusUpdate('confirmed')} className="py-3 bg-rose-500 hover:bg-rose-600 disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition">{updating ? 'Saving…' : 'Accept'}</button>
+                 <button disabled={updating} onClick={() => handleStatusUpdate('declined')} className="py-3 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-sm font-semibold rounded-xl transition">Decline</button>
               </div>
            ) : booking.status === 'confirmed' || booking.status === 'approved' ? (
-              <button 
-                onClick={() => handleStatusUpdate('work_completed')}
-                className="w-full py-5 bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black uppercase tracking-[0.3em] rounded-2xl transition-all shadow-[0_15px_30px_rgba(225,29,72,0.2)] flex items-center justify-center gap-2 group-hover:animate-pulse"
-              >
-                 <SignalIcon className="w-4 h-4" />
-                 Mark Work Complete
-              </button>
+              <button onClick={() => navigate(isDirectPayAccommodation(booking.listing) ? `/calendar?bookingId=${booking._id}` : '/upcoming-bookings')} className="w-full py-3 bg-slate-900 hover:bg-slate-700 text-white text-sm font-semibold rounded-xl transition">View booking</button>
            ) : (
-              <div className="w-full py-4 bg-white/5 border border-white/5 rounded-2xl text-center">
-                 <span className="text-[10px] font-black text-white/20 uppercase tracking-widest italic">{booking.status.toUpperCase()}</span>
+              <div className="w-full py-3 bg-slate-50 border border-slate-200 rounded-xl text-center">
+                 <span className="text-sm font-semibold text-slate-700">{booking.status.replaceAll('_', ' ')}</span>
               </div>
            )}
         </div>
+        {actionError && <p role="alert" className="lg:w-full -mt-3 text-sm text-rose-600">{actionError}</p>}
       </div>
     </motion.div>
   );
 };
 
 const NeuralAnalytics = ({ bookings }) => {
-  const totalRev = bookings.reduce((sum, b) => (b.status === 'completed' || b.status === 'confirmed') ? sum + (Number(b.totalAmount) || Number(b.totalPrice) || 0) : sum, 0);
-  const pendingRev = bookings.filter(b => b.status === 'pending').reduce((sum, b) => sum + (Number(b.totalAmount) || Number(b.totalPrice) || 0), 0);
+  const completedValue = bookings.filter(b => b.status === 'completed').reduce((sum, b) => sum + (Number(b.totalAmount) || Number(b.totalPrice) || 0), 0);
+  const pendingCount = bookings.filter(b => b.status === 'pending').length;
+  const confirmedCount = bookings.filter(b => ['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(b.status)).length;
   
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-       <div className="bg-white/5 border border-white/5 p-12 rounded-[3.5rem] relative overflow-hidden group">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 blur-[100px] pointer-events-none" />
-          <h4 className="text-[10px] font-black text-emerald-400 uppercase tracking-[0.4em] mb-8">Yield Intensity</h4>
-          <div className="text-7xl font-black italic tracking-tighter mb-4">R{totalRev.toLocaleString()}</div>
-          <p className="text-[10px] font-bold text-white/20 uppercase tracking-widest">Aggregate platform-wide inflow</p>
-          
-          <div className="mt-12 flex items-center gap-4">
-             <div className="px-4 py-2 bg-emerald-500/10 rounded-xl border border-emerald-500/20 text-emerald-400 text-[10px] font-black italic">+24.5%</div>
-             <p className="text-[8px] font-bold text-white/30 uppercase tracking-tighter">Neural growth compared to previous quadrant</p>
-          </div>
+       <div className="bg-white border border-slate-200 p-7 sm:p-9 rounded-3xl shadow-sm">
+          <h4 className="text-sm font-semibold text-slate-500 mb-3">Completed booking value</h4>
+          <div className="text-4xl sm:text-5xl font-semibold tracking-tight text-slate-900">R{completedValue.toLocaleString()}</div>
+          <p className="mt-3 text-sm text-slate-500">Based on bookings marked complete. Payments are arranged directly with each provider.</p>
        </div>
 
        <div className="grid grid-cols-2 gap-6">
-          <div className="bg-white/5 border border-white/5 p-10 rounded-[3rem] group hover:bg-white/10 transition-colors">
-             <p className="text-[10px] font-black text-white/20 uppercase tracking-widest mb-6">Neural Holding</p>
-             <h5 className="text-3xl font-black italic text-amber-500">R{pendingRev.toLocaleString()}</h5>
-             <p className="text-[7px] font-bold text-white/40 uppercase mt-4">Pending signals awaiting logic verification</p>
+          <div className="bg-white border border-slate-200 p-6 rounded-3xl shadow-sm">
+             <p className="text-sm font-medium text-slate-500 mb-4">Requests to review</p>
+             <h5 className="text-3xl font-semibold text-slate-900">{pendingCount}</h5>
+             <p className="text-sm text-slate-500 mt-2">Waiting for your response</p>
           </div>
-          <div className="bg-white/5 border border-white/5 p-10 rounded-[3rem] group hover:bg-white/10 transition-colors">
-             <p className="text-[10px] font-black text-white/20 uppercase tracking-widest mb-6">Network Health</p>
-             <h5 className="text-3xl font-black italic text-blue-400">99.8%</h5>
-             <p className="text-[7px] font-bold text-white/40 uppercase mt-4">System integrity and signal response rate</p>
+          <div className="bg-white border border-slate-200 p-6 rounded-3xl shadow-sm">
+             <p className="text-sm font-medium text-slate-500 mb-4">Confirmed bookings</p>
+             <h5 className="text-3xl font-semibold text-slate-900">{confirmedCount}</h5>
+             <p className="text-sm text-slate-500 mt-2">Accepted and in progress</p>
           </div>
        </div>
     </div>
@@ -189,18 +200,26 @@ const NeuralAnalytics = ({ bookings }) => {
 
 const TacticalCalendar = ({ bookings }) => {
   const [value, onChange] = useState(new Date());
+  const dayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const selectedBookings = bookings.filter((booking) => {
+    const date = booking.startDate || booking.date || booking.createdAt;
+    return date && dayKey(new Date(date)) === dayKey(value);
+  });
   
   const tileClassName = ({ date, view }) => {
     if (view === 'month') {
-      const dateStr = date.toISOString().split('T')[0];
-      const hasBooking = bookings.some(b => b.createdAt.startsWith(dateStr));
-      if (hasBooking) return 'bg-rose-500 rounded-full text-white font-black';
+      const dateStr = dayKey(date);
+      const hasBooking = bookings.some((booking) => {
+        const bookingDate = booking.startDate || booking.date || booking.createdAt;
+        return bookingDate && dayKey(new Date(bookingDate)) === dateStr;
+      });
+      if (hasBooking) return 'bg-rose-100 rounded-full text-rose-700 font-semibold';
     }
     return '';
   };
 
   return (
-    <div className="bg-white/5 border border-white/5 p-12 rounded-[3.5rem] relative overflow-hidden">
+    <div className="bg-white border border-slate-200 p-5 sm:p-8 rounded-3xl shadow-sm relative overflow-hidden">
         <style>{`
           .react-calendar {
             background: transparent !important;
@@ -209,28 +228,28 @@ const TacticalCalendar = ({ bookings }) => {
             width: 100% !important;
           }
           .react-calendar__navigation button {
-            color: white !important;
-            font-weight: 900 !important;
+            color: #0f172a !important;
+            font-weight: 600 !important;
             text-transform: uppercase !important;
             font-size: 14px !important;
           }
           .react-calendar__month-view__weekdays__weekday {
-            color: rgba(255,255,255,0.3) !important;
+            color: #64748b !important;
             font-size: 10px !important;
             font-weight: 900 !important;
             text-transform: uppercase !important;
           }
           .react-calendar__tile {
-            color: white !important;
+            color: #334155 !important;
             padding: 1.5em 0.5em !important;
             font-weight: 700 !important;
           }
           .react-calendar__tile:enabled:hover, .react-calendar__tile:enabled:focus {
-            background-color: rgba(255,255,255,0.05) !important;
+            background-color: #f1f5f9 !important;
             border-radius: 1rem !important;
           }
           .react-calendar__tile--now {
-            background: rgba(255,255,255,0.1) !important;
+            background: #f1f5f9 !important;
             border-radius: 1rem !important;
           }
           .react-calendar__tile--active {
@@ -239,7 +258,7 @@ const TacticalCalendar = ({ bookings }) => {
             color: white !important;
           }
         `}</style>
-        <h3 className="text-2xl font-black italic tracking-tighter mb-8 uppercase">Neural Deployment <span className="text-rose-500">Timeline</span></h3>
+        <h3 className="text-2xl font-semibold tracking-tight mb-8 text-slate-900">Booking calendar</h3>
         <Calendar 
           onChange={onChange} 
           value={value} 
@@ -247,10 +266,13 @@ const TacticalCalendar = ({ bookings }) => {
           className="mx-auto"
         />
         <div className="mt-12 w-full grid grid-cols-1 gap-4">
-           <p className="text-[10px] font-black text-white/30 uppercase tracking-[0.4em] mb-4">Selected Date Operations</p>
-           {/* Placeholder for daily logs */}
-           <div className="p-8 border border-white/5 rounded-3xl bg-white/2 text-center">
-              <p className="text-[10px] font-black text-white/20 uppercase tracking-widest italic">No deployments found for this neural window</p>
+           <p className="text-sm font-semibold text-slate-800 mb-4">Selected date</p>
+           <div className="p-5 border border-slate-200 rounded-2xl bg-slate-50">
+              {selectedBookings.length ? (
+                <ul className="space-y-3 text-left">
+                  {selectedBookings.map((booking) => <li key={booking._id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-medium text-slate-800">{booking.listing?.name || booking.helper?.name || booking.service?.name || booking.event?.name || 'Booking'}</span><span className="capitalize text-slate-500">{booking.status.replaceAll('_', ' ')}</span></li>)}
+                </ul>
+              ) : <p className="text-sm font-medium text-slate-500">No bookings on this date.</p>}
            </div>
         </div>
     </div>
@@ -272,22 +294,30 @@ export default function HostDashboard() {
   const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [activeTab, setActiveTab] = useState('operations');
   const [filter, setFilter] = useState('all');
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
   const fetchHostData = async () => {
-    if (!currentUser?._id) return;
+    if (!currentUser?._id) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       const res = await fetch(`/api/bookings/host/${currentUser._id}`);
       if (res.ok) {
         const data = await res.json();
         setBookings(data);
+        setLoadError('');
+      } else {
+        setLoadError('We could not load your bookings. Please refresh to try again.');
       }
     } catch (error) {
       console.error('Error fetching host data:', error);
+      setLoadError('We could not load your bookings. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -328,25 +358,25 @@ export default function HostDashboard() {
     return () => clearInterval(interval);
   }, [currentUser?._id]);
 
-  const totalRevenue = bookings.reduce((sum, b) => (b.status === 'completed' || b.status === 'confirmed') ? sum + (Number(b.totalAmount) || Number(b.totalPrice) || 0) : sum, 0);
+  const completedValue = bookings.filter(b => b.status === 'completed').reduce((sum, b) => sum + (Number(b.totalAmount) || Number(b.totalPrice) || 0), 0);
   const totalHelperBookings = bookings.filter(b => b.helper).length;
 
   const stats = [
-    { label: 'Active Revenue', value: `R${totalRevenue.toLocaleString()}`, sub: 'Total Earned', icon: BanknotesIcon, color: 'text-emerald-400', route: '/host-earnings' },
-    { label: 'Service Ops', value: totalHelperBookings, sub: 'Helper Bookings', icon: ShieldCheckIcon, color: 'text-blue-400' },
-    { label: 'Deployments', value: bookings.length, sub: 'All Signals', icon: CpuChipIcon, color: 'text-rose-400' },
-    { label: 'Operator Rank', value: '#1', sub: 'Regional Hub', icon: ArrowTrendingUpIcon, color: 'text-amber-400' },
+    { label: 'Requests to review', value: bookings.filter(b => b.status === 'pending').length, sub: 'Awaiting your response', icon: TicketIcon, color: 'text-rose-500' },
+    { label: 'Confirmed bookings', value: bookings.filter(b => ['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(b.status)).length, sub: 'Accepted and in progress', icon: CalendarIcon, color: 'text-blue-600' },
+    { label: 'Completed booking total', value: `R${completedValue.toLocaleString()}`, sub: 'Payments arranged directly', icon: BanknotesIcon, color: 'text-emerald-600', route: '/host-earnings' },
+    { label: 'Helper bookings', value: totalHelperBookings, sub: 'Across your services', icon: ShieldCheckIcon, color: 'text-amber-600' },
   ];
 
   const [showSettings, setShowSettings] = useState(false);
   const [protocolState, setProtocolState] = useState({
      audio: true,
-     thermal: true,
+     thermal: false,
      frequency: 85
   });
 
   return (
-    <div className="min-h-screen bg-[#020617] text-white selection:bg-rose-500/30 overflow-x-hidden relative">
+    <div className="min-h-screen bg-[#f7f7f7] text-slate-900 selection:bg-rose-100 overflow-x-hidden relative">
       <AnimatePresence>
         {showSettings && (
           <motion.div 
@@ -459,31 +489,38 @@ export default function HostDashboard() {
         <div className="absolute inset-0 opacity-[0.1]" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, rgba(255,255,255,0.05) 1px, transparent 0)', backgroundSize: '40px 40px' }} />
       </div>
 
-      <div className="relative z-10 max-w-7xl mx-auto px-6 pt-12 app-safe-content-bottom pb-36 md:pb-24">
-        <header className="app-safe-top sticky top-0 z-[100] -mx-6 px-6 py-5 bg-[#020617]/80 backdrop-blur-3xl border-b border-white/5 mb-16 flex items-center justify-between">
+      <div className="relative z-10 max-w-7xl mx-auto px-4 pt-5 sm:px-6 sm:pt-8 app-safe-content-bottom pb-36 md:pb-24">
+        <header className="app-safe-top sticky top-0 z-[100] -mx-4 px-4 py-4 sm:-mx-6 sm:px-6 bg-[#f7f7f7]/95 backdrop-blur border-b border-slate-200 mb-8 flex items-center justify-between">
           <div className="flex items-center gap-4">
-             <BrandLogo showText={true} textColor="text-white" className="h-10 w-auto" />
-             <div className="h-8 w-[1px] bg-white/10 hidden sm:block" />
+             <BrandLogo showText={true} textColor="text-slate-900" className="h-10 w-auto" />
              <div className="hidden sm:block">
-                <h1 className="text-[10px] font-black tracking-[0.4em] text-rose-500 uppercase italic">
-                   Command <span className="text-white/30">Hub</span>
-                </h1>
+                <h1 className="text-sm font-semibold text-slate-900">Host dashboard</h1>
+                <p className="text-xs text-slate-500">Bookings and hosting activity</p>
              </div>
           </div>
           
-          <div className="flex items-center gap-4 bg-white/5 hover:bg-white/10 border border-white/10 px-4 py-2 rounded-2xl transition-all cursor-pointer group">
+          <div className="flex items-center gap-3 bg-white hover:bg-slate-50 border border-slate-200 px-3 py-2 rounded-2xl transition">
                 <div className="text-right hidden sm:block">
-                   <p className="text-[10px] font-black text-white group-hover:text-rose-500 transition-colors uppercase tracking-widest">{currentUser?.username}</p>
-                   <p className="text-[7px] font-bold text-white/30 uppercase tracking-widest">Elite Operator</p>
+                   <p className="text-sm font-semibold text-slate-800">{currentUser?.username}</p>
+                   <p className="text-xs text-slate-500">Host account</p>
                 </div>
                 <div className="relative">
-                   <img src={currentUser?.avatar} alt="Operator" className="w-9 h-9 rounded-xl object-cover border border-white/10 group-hover:border-rose-500 transition-colors" />
-                   <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-rose-500 rounded-lg flex items-center justify-center border-2 border-[#020617]">
-                      <CheckIcon className="w-2 h-2 text-white stroke-[4px]" />
-                   </div>
+                   <ProfileAvatar src={currentUser?.avatar || currentUser?.picture} name={currentUser?.username} className="h-9 w-9" />
                 </div>
              </div>
         </header>
+
+        <section className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-sm font-medium text-rose-600">LoopOut hosting</p>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Welcome back{currentUser?.username ? `, ${currentUser.username}` : ''}</h2>
+            <p className="mt-2 text-sm text-slate-500">Review guest requests and keep your hosting details up to date.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => navigate(currentUser?._id ? `/${currentUser._id}/listings` : '/sign-in')} className="rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">Your listings</button>
+            <button type="button" onClick={() => navigate(currentUser?._id ? `/${currentUser._id}/create-listing` : '/sign-in')} className="rounded-full bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-600">Create a listing</button>
+          </div>
+        </section>
 
         <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-16">
           {stats.map((stat, i) => (
@@ -493,35 +530,32 @@ export default function HostDashboard() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.1 }}
               onClick={() => stat.route && navigate(stat.route)}
-              className={`group relative h-40 ${stat.route ? 'cursor-pointer' : ''}`}
+              className={`group relative min-h-32 rounded-3xl bg-white border border-slate-200 shadow-sm ${stat.route ? 'cursor-pointer hover:shadow-md' : ''}`}
             >
-              <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent rounded-[2.5rem] border border-white/10 transition-all group-hover:border-white/20 group-hover:bg-white/10 group-hover:scale-[1.02] duration-500" />
-              <div className="relative h-full p-8 flex flex-col justify-between">
+              <div className="relative h-full p-5 flex flex-col justify-between gap-4">
                 <div className="flex items-center justify-between">
-                   <p className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em]">{stat.label}</p>
-                   <stat.icon className={`w-6 h-6 ${stat.color} opacity-50 group-hover:opacity-100 transition-opacity`} />
+                   <p className="text-sm font-medium text-slate-500">{stat.label}</p>
+                   <stat.icon className={`w-5 h-5 ${stat.color}`} />
                 </div>
                 <div>
-                   <h3 className="text-3xl font-black italic tracking-tighter">{stat.value}</h3>
-                   <span className={`text-[10px] font-black ${stat.color} uppercase tracking-widest`}>{stat.sub}</span>
+                   <h3 className="text-2xl font-semibold tracking-tight text-slate-900">{stat.value}</h3>
+                   <span className="text-xs text-slate-500">{stat.sub}</span>
                 </div>
               </div>
             </motion.div>
           ))}
         </section>
 
-        <div className="flex items-center gap-4 mb-12 overflow-x-auto scrollbar-hide pb-4">
+        <div className="flex items-center gap-2 mb-8 overflow-x-auto scrollbar-hide pb-2">
           {[
-            { id: 'operations', label: 'Tactical Operations', icon: Squares2X2Icon },
-            { id: 'calendar', label: 'Tactical Calendar', icon: CalendarIcon },
-            { id: 'analytics', label: 'Neural Analytics', icon: ArrowTrendingUpIcon },
-            { id: 'trust', label: 'Trust Protocols', icon: ShieldCheckIcon },
-            { id: 'wallet', label: 'Financial Grid', icon: BanknotesIcon },
+            { id: 'operations', label: 'Bookings', icon: Squares2X2Icon },
+            { id: 'calendar', label: 'Calendar', icon: CalendarIcon },
+            { id: 'analytics', label: 'Overview', icon: ArrowTrendingUpIcon },
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-3 px-8 py-5 rounded-[2rem] text-[10px] font-black uppercase tracking-[0.2em] transition-all whitespace-nowrap border ${activeTab === tab.id ? 'bg-white dark:bg-gray-900 text-gray-950 border-white shadow-[0_20px_40px_rgba(255,255,255,0.1)]' : 'bg-white/5 text-white/50 border-white/10 hover:bg-white/10 hover:text-white'}`}
+              className={`flex items-center gap-2 px-4 py-3 rounded-full text-sm font-semibold transition whitespace-nowrap border ${activeTab === tab.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
             >
               <tab.icon className="w-5 h-5" />
               {tab.label}
@@ -540,13 +574,13 @@ export default function HostDashboard() {
                  className="space-y-8"
                >
                   <div className="flex flex-wrap items-center justify-between gap-6">
-                     <h2 className="text-3xl font-black italic tracking-tighter">ACTIVE <span className="text-rose-500">DEPLOYS</span></h2>
-                     <div className="flex bg-white/5 p-1.5 rounded-2xl border border-white/5">
+                     <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Bookings</h2>
+                     <div className="flex max-w-full overflow-x-auto bg-white p-1 rounded-full border border-slate-200">
                         {['all', 'pending', 'confirmed', 'completed'].map(f => (
                           <button 
                             key={f}
                             onClick={() => setFilter(f)}
-                            className={`px-6 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all ${filter === f ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/20' : 'text-white/40 hover:text-white'}`}
+                            className={`px-3 py-2 rounded-full text-xs font-semibold capitalize transition whitespace-nowrap ${filter === f ? 'bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-900'}`}
                           >
                             {f}
                           </button>
@@ -554,24 +588,25 @@ export default function HostDashboard() {
                      </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-6">
+                  {loadError && !loading && <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{loadError}</div>}
+                  <div className="grid grid-cols-1 gap-4">
                      {loading ? (
-                       <div className="h-64 flex flex-col items-center justify-center gap-4 border border-white/5 rounded-[3rem] bg-white/2">
+                       <div className="h-56 flex flex-col items-center justify-center gap-4 border border-slate-200 rounded-3xl bg-white">
                           <LoaderIcon />
-                          <span className="text-[12px] font-black text-rose-500 uppercase tracking-[0.5em] animate-pulse">Looping Out...</span>
+                          <span className="text-sm font-medium text-slate-500">Loading your bookings…</span>
                        </div>
-                     ) : bookings.filter(b => filter === 'all' || b.status === filter).length === 0 ? (
-                       <div className="h-64 flex flex-col items-center justify-center gap-6 border-2 border-dashed border-white/5 rounded-[3rem] bg-white/2 group">
-                          <div className="p-6 bg-white/5 rounded-full border border-white/10 group-hover:scale-110 transition-transform duration-500">
-                             <TicketIcon className="w-12 h-12 text-white/10 group-hover:text-rose-500 transition-colors" />
+                     ) : bookings.filter(b => filter === 'all' || (filter === 'confirmed' ? ['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(b.status) : filter === 'completed' ? ['completed', 'work_completed'].includes(b.status) : b.status === filter)).length === 0 ? (
+                       <div className="h-56 flex flex-col items-center justify-center gap-4 border border-dashed border-slate-300 rounded-3xl bg-white">
+                          <div className="p-4 bg-slate-50 rounded-full border border-slate-200">
+                             <TicketIcon className="w-8 h-8 text-slate-400" />
                           </div>
-                          <div className="text-center italic">
-                             <p className="text-xl font-black text-white/60">No active signals detected</p>
-                             <p className="text-[10px] font-bold text-white/20 uppercase tracking-widest mt-2">Adjust neural filter parameters</p>
+                          <div className="text-center">
+                             <p className="text-base font-semibold text-slate-800">No {filter === 'all' ? '' : filter} bookings yet</p>
+                             <p className="text-sm text-slate-500 mt-1">New requests will appear here.</p>
                           </div>
                        </div>
                      ) : (
-                       bookings.filter(b => filter === 'all' || b.status === filter).map((booking, idx) => (
+                       bookings.filter(b => filter === 'all' || (filter === 'confirmed' ? ['confirmed', 'approved', 'assigned', 'enroute', 'ongoing'].includes(b.status) : filter === 'completed' ? ['completed', 'work_completed'].includes(b.status) : b.status === filter)).map((booking, idx) => (
                          <BookingProtocolCard key={booking._id} booking={booking} idx={idx} handleUpdateStatusGlobal={fetchHostData} />
                        ))
                      )}
@@ -617,7 +652,7 @@ export default function HostDashboard() {
         </div>
       </div>
 
-      <FooterDock unreadCount={unreadCount} />
+      <FooterDock unreadCount={unreadCount} mode="host" />
     </div>
   );
 }

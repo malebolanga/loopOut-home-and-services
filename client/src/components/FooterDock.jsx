@@ -5,20 +5,29 @@ import {
   SignalIcon,
   CalendarDaysIcon,
   BellIcon,
+  TicketIcon,
   UserIcon
 } from '@heroicons/react/24/outline';
 
-const FooterDock = ({ unreadCount = 0 }) => {
+const FooterDock = ({ unreadCount = 0, mode = 'default' }) => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const navItems = [
-    { icon: HomeIcon, route: '/', label: 'Home' },
-    { icon: SignalIcon, route: '/search', label: 'Explore' },
-    { icon: CalendarDaysIcon, route: '/calendar', label: 'Calendar' },
-    { icon: BellIcon, route: '/dashboard', label: 'Alerts', badge: unreadCount },
-    { icon: UserIcon, route: '/profile', label: 'Profile' }
-  ];
+  const navItems = mode === 'host'
+    ? [
+        { icon: HomeIcon, route: '/', label: 'Home' },
+        { icon: TicketIcon, route: '/host-dashboard', label: 'Bookings' },
+        { icon: CalendarDaysIcon, route: '/calendar', label: 'Calendar' },
+        { icon: BellIcon, route: '/notifications', label: 'Alerts', badge: unreadCount },
+        { icon: UserIcon, route: '/profile', label: 'Profile' }
+      ]
+    : [
+        { icon: HomeIcon, route: '/', label: 'Home' },
+        { icon: SignalIcon, route: '/search', label: 'Explore' },
+        { icon: CalendarDaysIcon, route: '/calendar', label: 'Calendar' },
+        { icon: BellIcon, route: '/dashboard', label: 'Alerts', badge: unreadCount },
+        { icon: UserIcon, route: '/profile', label: 'Profile' }
+      ];
 
   return (
     <nav
@@ -26,7 +35,7 @@ const FooterDock = ({ unreadCount = 0 }) => {
       className="fixed inset-x-0 bottom-0 sm:bottom-5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 flex items-center justify-around sm:justify-center gap-1 sm:gap-2 bg-white/95 dark:bg-slate-950/95 backdrop-blur-3xl px-2 sm:px-5 pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] sm:py-2 border-t border-slate-200/80 dark:border-white/10 sm:rounded-full sm:border sm:shadow-[0_20px_50px_rgba(15,23,42,0.22)] z-[1000] w-full sm:w-auto max-w-lg"
     >
        {navItems.map((item, i) => {
-         const isActive = location.pathname === item.route;
+         const isActive = location.pathname === item.route || (item.route === '/host-dashboard' && location.pathname === '/host-earnings');
          return (
             <button
              key={i} 

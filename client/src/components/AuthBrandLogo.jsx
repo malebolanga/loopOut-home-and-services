@@ -87,7 +87,7 @@ export default function AuthBrandLogo() {
           <BrandIcon className="relative z-[1] h-12 w-12" />
         </span>
         <span className="text-2xl font-black tracking-tight">
-          <span className="text-rose-600">loop</span><span className="text-orange-500">Out</span>
+          <span className="text-slate-900">loop</span><span className="text-[#E61E4D]">Out</span>
         </span>
       </button>
 
@@ -141,7 +141,7 @@ export default function AuthBrandLogo() {
               <div className="relative z-[1] w-full max-w-xl">
                 <div className="mb-7 flex items-center justify-center gap-3">
                   <BrandIcon className="h-10 w-10" />
-                  <span className="text-xl font-black tracking-tight"><span className="text-rose-400">loop</span><span className="text-orange-300">Out</span></span>
+                  <span className="text-xl font-black tracking-tight"><span className="text-white">loop</span><span className="text-[#FF6B6B]">Out</span></span>
                 </div>
 
                 <AnimatePresence mode="wait">

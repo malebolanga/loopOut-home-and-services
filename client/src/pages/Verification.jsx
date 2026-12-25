@@ -4,8 +4,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { updateUserSuccess } from '../redux/user/userSlice';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
-import { getStorage, ref, uploadBytesResumable, getDownloadURL, uploadString } from 'firebase/storage';
-import { app } from '../firebase';
+import { getStorage, ref, uploadBytesResumable } from 'firebase/storage';
+import { app, auth } from '../firebase';
 import { 
   ShieldCheckIcon, 
   UserCircleIcon, 
@@ -52,7 +52,6 @@ export default function Verification() {
   const [contactInfo, setContactInfo] = useState({ type: 'phone', value: '' });
   const [otpSent, setOtpSent] = useState(false);
   const [checkingReviewStatus, setCheckingReviewStatus] = useState(Boolean(currentUser?._id));
-  const [returningToPreviousPage, setReturningToPreviousPage] = useState(false);
   const [otpCode, setOtpCode] = useState(['', '', '', '', '', '']);
   const videoRef = useRef(null);
 
@@ -90,12 +89,24 @@ export default function Verification() {
           liveSelfieUrl: data.liveSelfieUrl || latestUser.liveSelfieUrl || '',
           faceData: data.faceData || latestUser.faceData,
           avatar: data.avatar || latestUser.avatar,
-          kycStatus: data.kycStatus || 'unverified',
+          kycStatus: data.needsKycResubmission ? 'unverified' : (data.kycStatus || 'unverified'),
           kycReviewNote: data.kycReviewNote || '',
         }));
-        if (data.kycStatus === 'pending' || data.kycStatus === 'verified') {
-          setReturningToPreviousPage(true);
-          navigate(returnTo, { replace: true });
+        const identitySubmissionComplete = Boolean(data.hasIdDocument && data.hasFaceScan);
+        const reviewAlreadySubmitted = data.kycStatus === 'pending' && identitySubmissionComplete;
+        const identityAlreadyApproved = data.kycStatus === 'verified'
+          && !data.needsKycResubmission
+          && data.isIdentityReviewed === true
+          && identitySubmissionComplete;
+        if (reviewAlreadySubmitted || identityAlreadyApproved) {
+          setMethod('kyc');
+          setStep(3);
+        } else if (['services', 'property'].includes(currentUserRef.current?.offeringType || latestUser.offeringType)) {
+          // A stale or partial "pending" account must not skip the upload form.
+          // Only redirect away when both the ID and the live selfie are present.
+          setMethod('kyc');
+          setKycStep(1);
+          setStep(2);
         }
       } catch (statusError) {
         console.warn('Could not refresh identity review status:', statusError);
@@ -108,7 +119,7 @@ export default function Verification() {
   }, [currentUser?._id, dispatch, navigate, returnTo]);
 
   useEffect(() => {
-    if (currentUser?.offeringType === 'services' && currentUser?.kycStatus !== 'pending' && currentUser?.kycStatus !== 'verified') {
+    if (['services', 'property'].includes(currentUser?.offeringType) && currentUser?.kycStatus !== 'pending' && currentUser?.kycStatus !== 'verified') {
       setMethod('kyc');
       setStep(2);
       if (currentUser?.kycStatus === 'rejected' && currentUser?.kycReviewNote) {
@@ -117,16 +128,19 @@ export default function Verification() {
     }
   }, [currentUser?.offeringType, currentUser?.kycStatus, currentUser?.kycReviewNote]);
 
-  // Verification Protocols
   const PROTOCOLS = [
-    { id: 'kyc', label: 'LIVE IDENTITY (KYC)', icon: <IdentificationIcon className="w-6 h-6" />, color: 'bg-indigo-500', description: 'Gov ID + Live Selfie Verification' },
-    { id: 'phone', label: 'SIGNAL VERIFY', icon: <PhoneIcon className="w-6 h-6" />, color: 'bg-emerald-500', description: 'End-to-end encrypted signal verification' },
+    { id: 'kyc', label: 'ID and selfie review', icon: <IdentificationIcon className="w-6 h-6" />, color: 'bg-rose-600', description: 'Upload one ID or passport PDF, then capture a live selfie.' },
   ];
 
   const uploadKycFile = async (fileOrBase64, folder, setUrlState) => {
+    const firebaseUid = auth.currentUser?.uid;
+    if (!firebaseUid) {
+      setError('Sign in to your LoopOut account again before uploading identity documents.');
+      return;
+    }
     const storage = getStorage(app);
-    const fileName = `${new Date().getTime()}_upload${folder === 'idDocuments' ? '.pdf' : '.jpg'}`;
-    const storageRef = ref(storage, `kyc/${folder}/${fileName}`);
+    const fileName = `${new Date().getTime()}_${Math.random().toString(36).slice(2, 12)}${folder === 'idDocuments' ? '.pdf' : '.jpg'}`;
+    const storageRef = ref(storage, `kyc/${firebaseUid}/${folder}/${fileName}`);
     setIsProcessing(true);
     setError(null);
     
@@ -145,24 +159,23 @@ export default function Verification() {
         (snapshot) => { setProgress((snapshot.bytesTransferred / snapshot.totalBytes) * 100); },
         (err) => { 
             console.error("Upload error:", err);
-            setError(err.code === 'storage/unauthorized' ? 'Neural security denied access. Contact core support.' : 'Upload failed'); 
+            setError(err.code === 'storage/unauthorized' ? 'Your secure upload was blocked. Sign in again and retry.' : 'Upload failed. Please try again.');
             setIsProcessing(false); 
         },
         () => {
-            getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
-                setUrlState(downloadURL);
+            const storagePath = uploadTask.snapshot.ref.fullPath;
+                setUrlState(storagePath);
                 if (folder === 'idDocuments') {
-                   setIdUrl(downloadURL);
+                   setIdUrl(storagePath);
                    setIsProcessing(false);
                    setProgress(0);
                    setKycStep(2);
                 } else {
-                   setSelfieUrl(downloadURL);
+                   setSelfieUrl(storagePath);
                    setIsProcessing(false);
                    setProgress(0);
-                   submitKycFinal(idUrl, downloadURL);
+                   submitKycFinal(idUrl, storagePath);
                 }
-            });
         }
     );
   };
@@ -214,7 +227,7 @@ export default function Verification() {
        const res = await authenticatedFetch('/api/verification/submit-kyc', {
          method: 'POST',
          headers: { 'Content-Type': 'application/json' },
-         body: JSON.stringify({ idDocumentUrl, liveSelfieUrl, idDocumentNumber })
+         body: JSON.stringify({ idDocumentPath: idDocumentUrl, liveSelfiePath: liveSelfieUrl, idDocumentNumber })
        });
        const data = await res.json();
        if (data.status === 'pending' || data.status === 'verified') {
@@ -334,7 +347,7 @@ export default function Verification() {
     }
   };
 
-  if (checkingReviewStatus || returningToPreviousPage) {
+  if (checkingReviewStatus) {
     return <main className="flex min-h-screen items-center justify-center bg-white px-6 text-center dark:bg-gray-900">
       <div><Loader2 className="mx-auto h-8 w-8 animate-spin text-rose-600" /><p className="mt-3 text-sm font-medium text-slate-600 dark:text-slate-300">Checking your identity review status…</p></div>
     </main>;
@@ -357,7 +370,7 @@ export default function Verification() {
           <div className="w-10 h-10 rounded-full bg-gray-50 dark:bg-gray-800 flex items-center justify-center hover:bg-rose-50 transition-all">
             <ArrowLeft size={18} />
           </div>
-          <span className="text-[10px] font-black uppercase tracking-[0.3em]">Protocol Abort / Return</span>
+          <span className="text-[10px] font-black uppercase tracking-[0.3em]">Back</span>
         </button>
 
         <AnimatePresence mode="wait">
@@ -373,30 +386,29 @@ export default function Verification() {
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
                   <div className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse" />
-                  <span className="text-[10px] font-black text-rose-600 uppercase tracking-[0.4em]">Initialization Phase</span>
+                  <span className="text-[10px] font-bold text-rose-600 uppercase tracking-[0.2em]">One-time account check</span>
                 </div>
-                <h1 className="text-6xl font-black text-gray-950 tracking-tighter italic">
-                  NEURAL <br/>
-                  <span className="text-gray-300">IDENTITY</span>
+                <h1 className="text-4xl sm:text-5xl font-bold text-gray-950 tracking-tight">
+                  Verify your identity
                 </h1>
                 <p className="max-w-xl text-gray-500 dark:text-white font-medium leading-relaxed">
-                  Confirm your identity with a government ID or passport and a live camera selfie. Your documents are submitted for review; taking a selfie does not automatically verify your account.
+                  Submit your ID or passport number and PDF, then take a live selfie. A LoopOut reviewer checks that they match. Once approved, you can use this verification for future property and service listings without uploading again.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid max-w-xl grid-cols-1 gap-4">
                 {PROTOCOLS.map((protocol) => (
                   <button
                     key={protocol.id}
                     onClick={() => startVerification(protocol.id)}
                     className="flex flex-col items-start gap-8 p-8 bg-gray-50 dark:bg-gray-800 hover:bg-white dark:hover:bg-gray-900 border border-transparent hover:border-gray-200 dark:hover:border-gray-800 hover:shadow-2xl rounded-[2.5rem] transition-all"
                   >
-                    <div className={`p-4 ${protocol.color} text-white rounded-2xl shadow-xl transition-transform hover:rotate-12`}>
+                    <div className={`p-4 ${protocol.color} text-white rounded-2xl shadow-sm`}>
                       {protocol.icon}
                     </div>
                     <div className="space-y-2">
-                       <h3 className="text-xs font-black text-gray-950 uppercase tracking-widest">{protocol.label}</h3>
-                       <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest leading-tight">{protocol.description}</p>
+                       <h3 className="text-base font-semibold text-gray-950">{protocol.label}</h3>
+                       <p className="text-sm text-gray-500 leading-relaxed">{protocol.description}</p>
                     </div>
                     <ChevronRightIcon className="w-5 h-5 text-gray-300 hover:text-rose-600 transition-colors" />
                   </button>
@@ -406,9 +418,9 @@ export default function Verification() {
               {/* Verified Benefits */}
               <div className="pt-12 border-t border-gray-100 dark:border-gray-800 flex flex-wrap gap-12">
                  {[
-                   { label: "Elite Badge", desc: "Gain the Masterpiece Elite status mark" },
-                   { label: "Priority Signals", desc: "Faster response times on all requests" },
-                   { label: "Immutable Trust", desc: "Highest verification score in-network" }
+                   { label: "One-time check", desc: "Reuse approval for future listings" },
+                   { label: "Manual review", desc: "A reviewer checks your ID number and photo" },
+                   { label: "Private files", desc: "ID and selfie are limited to identity review" }
                  ].map((ben, i) => (
                    <div key={i} className="flex-1 min-w-[200px] flex items-start gap-4">
                       <div className="w-6 h-6 rounded bg-rose-50 flex items-center justify-center flex-shrink-0">
@@ -477,7 +489,7 @@ export default function Verification() {
                      <div className="w-full text-center space-y-12">
                        <div className="space-y-4">
                           <div className="px-5 py-2 bg-rose-600 text-white rounded-full inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.3em]">
-                             <Scan size={14} /> BIOMETRIC CAPTURE
+                             <Scan size={14} /> LIVE SELFIE
                           </div>
                           <h2 className="text-4xl font-black text-gray-950 tracking-tighter">STEP 2: LIVE SELFIE</h2>
                           <p className="mx-auto max-w-xl text-sm text-gray-500 dark:text-gray-300">Your selfie and PDF go to a pending review. A LoopOut administrator must confirm the number, the photo on the document, and that the face matches before your identity is marked verified.</p>
@@ -501,7 +513,7 @@ export default function Verification() {
                              <div className="w-24 h-24 rounded-full border border-white/20 flex items-center justify-center hover:border-rose-500 hover:bg-rose-500/10 active:scale-90 duration-500">
                                <Camera size={32} />
                              </div>
-                             <span className="text-[10px] font-black uppercase tracking-[0.4em]">INITIATE CAMERA</span>
+                             <span className="text-[10px] font-black uppercase tracking-[0.4em]">Open camera</span>
                            </button>
                          )}
                           
@@ -672,10 +684,12 @@ export default function Verification() {
               </div>
 
               <div className="space-y-6 mb-12">
-                 <h2 className="text-4xl sm:text-5xl font-black text-gray-950 tracking-tighter italic">{method === 'kyc' ? <>SUBMITTED <br />FOR REVIEW</> : <>SIGNAL <br />CONFIRMED</>}</h2>
+                 <h2 className="text-4xl sm:text-5xl font-black text-gray-950 tracking-tighter italic">{method === 'kyc' ? currentUser?.kycStatus === 'verified' ? <>IDENTITY <br />APPROVED</> : <>SUBMITTED <br />FOR REVIEW</> : <>SIGNAL <br />CONFIRMED</>}</h2>
                  <p className="text-gray-500 dark:text-white max-w-md mx-auto font-medium">
                    {method === 'kyc'
-                     ? 'Your identity is still pending. An administrator will check the number and face on your PDF against your live selfie. You can publish after the review is approved.'
+                     ? currentUser?.kycStatus === 'verified'
+                       ? 'Your identity review is approved. Return to your listing to continue publishing.'
+                       : 'Your identity documents are with LoopOut for review. You can publish after the review is approved.'
                      : 'Your contact signal was confirmed. This does not verify your identity.'}
                  </p>
               </div>
@@ -689,7 +703,7 @@ export default function Verification() {
                     <p className="text-lg font-bold text-gray-900 dark:text-white truncate">{currentUser?.username}</p>
                  </div>
                  <div className="text-right">
-                    <p className="text-sm font-bold text-amber-700 dark:text-amber-300">{method === 'kyc' ? 'Pending' : 'Confirmed'}</p>
+                    <p className={`text-sm font-bold ${method === 'kyc' && currentUser?.kycStatus !== 'verified' ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{method === 'kyc' ? currentUser?.kycStatus === 'verified' ? 'Approved' : 'Pending' : 'Confirmed'}</p>
                  </div>
               </div>
 

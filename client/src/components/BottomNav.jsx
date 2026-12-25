@@ -7,7 +7,7 @@ import {
   HeartIcon, 
   PlusCircleIcon,
   MapIcon,
-  Squares2X2Icon,
+  ClipboardDocumentCheckIcon,
   UserIcon,
   Cog6ToothIcon,
   ArrowRightOnRectangleIcon,
@@ -287,7 +287,7 @@ const BottomNav = () => {
         duration: 0.85,
         ease: [0.22, 1, 0.36, 1]
       }}
-      className={`app-safe-bottom bottom-nav-edge bg-white dark:bg-gray-950 fixed bottom-[0.9px] left-0 right-0 z-[100] md:hidden ${
+      className={`app-safe-bottom bg-white dark:bg-gray-950 fixed bottom-0 left-0 right-0 z-[100] border-t border-slate-200/70 dark:border-white/10 ${
         hideBottomNav || isFooterVisible || !isNavVisible ? 'pointer-events-none' : ''
       }`}
     >
@@ -349,7 +349,7 @@ const BottomNav = () => {
                     { label: 'Listings', route: `/${currentUser._id}/listings`, icon: <QueueListIcon className="w-5 h-5" />, color: 'bg-blue-500' },
                     { label: 'Activity', route: '/my-loopout', icon: <CalendarIcon className="w-5 h-5" />, color: 'bg-gradient-to-tr from-rose-500 to-purple-500' },
                     { label: 'Settings', route: '/settings', icon: <Cog6ToothIcon className="w-5 h-5" />, color: 'bg-gray-600' },
-                    ...(isLoopOutAdmin ? [{ label: 'Admin Review', route: '/admin/verification', icon: <Squares2X2Icon className="w-5 h-5" />, color: 'bg-gradient-to-tr from-rose-600 to-red-500' }] : [])
+                    ...(isLoopOutAdmin ? [{ label: 'Admin Review', route: '/admin/verification', icon: <ClipboardDocumentCheckIcon className="w-5 h-5" />, color: 'bg-gradient-to-tr from-rose-600 to-red-500' }] : [])
                   ].map((cmd) => (
                     <button
                       key={cmd.label}
@@ -426,11 +426,12 @@ const BottomNav = () => {
     </AnimatePresence>
 
       {/* App-like Bottom Navigation Bar */}
-      <div className="glass-bottom-nav bottom-nav-edge px-4 py-1.5 pb-2 flex items-center justify-between gap-1">
+      <div className="glass-bottom-nav px-2 pt-1 pb-1 flex items-center justify-between gap-1">
         {navItems.map((item) => {
-          const isActive = item.isProfile 
-            ? showProfileDropup
-            : location.pathname === item.route;
+          const isProfileRoute = item.isProfile && location.pathname.startsWith('/profile');
+          const isActive = item.isProfile
+            ? showProfileDropup || isProfileRoute
+            : location.pathname === item.route || (item.route !== '/' && location.pathname.startsWith(`${item.route}/`));
           const Icon = isActive ? item.activeIcon : item.icon;
           
           const handleClick = () => {
@@ -453,37 +454,32 @@ const BottomNav = () => {
               transition={{ duration: 0.25 }}
               onClick={handleClick}
               aria-label={item.label || item.id}
-              className="flex min-w-0 flex-1 flex-col items-center gap-1 touch-target transition-opacity"
+              aria-current={isActive ? 'page' : undefined}
+              className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-0 touch-target transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950 ${isActive ? 'bg-rose-50/90 dark:bg-rose-500/10' : 'hover:bg-slate-50 dark:hover:bg-white/5'}`}
             >
-              <div className={`p-1 rounded-xl relative transition-all duration-300 ${isActive ? 'scale-110' : 'group-hover:scale-110'}`}>
+              <div className={`relative flex h-7 w-7 items-center justify-center rounded-full transition-all duration-200 ${item.id === 'create' ? 'bg-rose-600 text-white shadow-sm shadow-rose-600/25' : ''}`}>
                 {item.isProfile && currentUser ? (
                   <img
                     src={currentUser.avatar}
                     alt="profile"
-                    className={`w-7 h-7 rounded-full object-cover border-[1.5px] ${isActive ? 'border-[#FF5A5F]' : 'border-gray-400'} shadow-sm`}
+                    className={`h-6 w-6 rounded-full object-cover border-2 ${isActive ? 'border-rose-500' : 'border-slate-300 dark:border-slate-600'} shadow-sm`}
                     onError={(e) => {
                       e.target.onerror = null;
                       e.target.src = "https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_1280.png";
                     }}
                   />
                 ) : (
-                  <Icon className={`w-7 h-7 ${isActive ? 'text-[#FF5A5F]' : 'text-gray-600 dark:text-gray-400'}`} />
+                  <Icon className={`h-5 w-5 stroke-[1.8] ${item.id === 'create' ? 'text-white' : isActive ? 'text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-400'}`} />
                 )}
                 {Boolean(item.badge && item.badge > 0) && (
-                  <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-black min-w-[17px] h-[17px] px-1 flex items-center justify-center rounded-full border-2 border-white dark:border-gray-950 shadow-sm animate-pulse">
+                  <span className="absolute -right-1 -top-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[9px] font-black text-white shadow-sm dark:border-gray-950">
                     {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}
               </div>
-              <span className={`max-w-full truncate text-[9px] font-black uppercase tracking-wide ${isActive ? 'text-[#FF5A5F]' : 'text-gray-600 dark:text-gray-400'}`}>
+              <span className={`max-w-full truncate text-[9px] font-medium leading-none tracking-normal ${isActive ? 'text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-400'}`}>
                 {item.label}
               </span>
-              {isActive && (
-                <motion.div 
-                  layoutId="bottomNavDot"
-                  className="w-1 h-1 bg-[#FF5A5F] rounded-full mt-0.5" 
-                />
-              )}
             </motion.button>
           );
         })}

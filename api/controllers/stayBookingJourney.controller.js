@@ -2,14 +2,15 @@ import mongoose from 'mongoose';
 import Booking from '../models/Booking.js';
 import Notification from '../models/notification.model.js';
 import { isStayListing, isMonthlyRentalListing } from './booking.js';
+import { getStaySchedule, getStayGuideVisibility } from '../utils/staySchedule.js';
 
 const confirmed = ['confirmed', 'approved'];
 const occupied = ['pending', 'confirmed', 'approved', 'ongoing', 'assigned', 'enroute'];
 const fail = (res, status, error) => res.status(status).json({ error });
 
-async function notify(userId, title, message, bookingId, host = false) {
+async function notify(userId, title, message, bookingId) {
   try {
-    await Notification.create({ userId, type: 'booking', title, message, data: { bookingId, link: host ? '/calendar' : '/upcoming-bookings' } });
+    await Notification.create({ userId, type: 'booking', title, message, data: { bookingId, route: `/calendar?bookingId=${bookingId}` } });
   } catch (error) {
     console.error('[stay notification]', error.message);
   }
@@ -45,7 +46,7 @@ export const updateStayJourney = async (req, res) => {
     const guest = String(booking.user) === String(req.user.id);
     const host = String(listing.userRef) === String(req.user.id);
     if (!guest && !host) return fail(res, 403, 'This booking belongs to another account.');
-    const { action, prompt, checkInId, note, startDate, response } = req.body;
+    const { action, prompt, checkInId, note, startDate, response, guide } = req.body;
     if (!confirmed.includes(booking.status)) return fail(res, 409, 'This stay is not confirmed.');
     const now = new Date();
     let recipient = guest ? listing.userRef : booking.user;
@@ -55,10 +56,20 @@ export const updateStayJourney = async (req, res) => {
       if (booking.stayMilestones?.onTheWayAt || booking.stayMilestones?.arrivedAt) return fail(res, 409, 'This update was already recorded.');
       changes['stayMilestones.onTheWayAt'] = now;
       title = 'Guest on the way'; message = 'Your guest is on the way to the property.';
-    } else if (action === 'arrived' && (guest || host)) {
-      if (booking.stayMilestones?.arrivedAt) return fail(res, 409, 'Arrival was already recorded.');
-      changes['stayMilestones.arrivedAt'] = now;
-      title = 'Stay arrival recorded'; message = 'Arrival has been recorded for your stay.';
+    } else if (action === 'check_in' && host && !guest) {
+      if (booking.stayMilestones?.hostCheckedInAt) return fail(res, 409, 'The guest has already been checked in.');
+      changes['stayMilestones.hostCheckedInAt'] = now;
+      if (!booking.stayMilestones?.arrivedAt) changes['stayMilestones.arrivedAt'] = now;
+      recipient = booking.user;
+      title = 'Host checked you in'; message = 'Your host has checked you in. Your stay details are available in Calendar.';
+    } else if (action === 'save_guide' && host && !guest) {
+      const method = String(guide?.method || 'in_person');
+      const arrivalInstructions = String(guide?.arrivalInstructions || '').trim();
+      const checkoutInstructions = String(guide?.checkoutInstructions || '').trim();
+      if (!['in_person', 'lockbox', 'keypad', 'other'].includes(method) || arrivalInstructions.length > 1500 || checkoutInstructions.length > 1500)
+        return fail(res, 400, 'Choose a check-in method and keep each instruction under 1,500 characters.');
+      changes.stayGuide = { method, arrivalInstructions, checkoutInstructions, updatedAt: now };
+      title = 'Stay guide updated'; message = 'Your host updated the arrival and checkout guide for your reservation.';
     } else if (action === 'follow_up' && guest) {
       if (!['still_on', 'how_far'].includes(prompt)) return fail(res, 400, 'Choose a follow-up question.');
       if (booking.checkIns.some(c => c.prompt === prompt && !c.respondedAt)) return fail(res, 409, 'This question is already waiting for a reply.');
@@ -90,6 +101,7 @@ export const updateStayJourney = async (req, res) => {
         if (start <= now || new Date(booking.startDate) <= now || booking.stayMilestones?.arrivedAt) return fail(res, 409, 'This stay can no longer be rescheduled here.');
         if (!(await hasAvailability(booking, listing, start, end))) return fail(res, 409, 'The property is unavailable for those dates.');
         changes.startDate = start; changes.endDate = end; changes.remindersSent = [];
+        changes.staySchedule = getStaySchedule(start, end, listing);
         if (isMonthlyRentalListing(listing)) changes.moveInDate = start;
       }
       changes['rescheduleRequest.status'] = response; changes['rescheduleRequest.respondedAt'] = now;
@@ -100,10 +112,10 @@ export const updateStayJourney = async (req, res) => {
     if (changes.$push) { booking.checkIns.push(changes.$push.checkIns); delete changes.$push; }
     for (const [key, value] of Object.entries(changes)) booking.set(key, value);
     await booking.save();
-    await notify(recipient, title, message, booking._id, guest);
+    await notify(recipient, title, message, booking._id);
     return res.json({ status: booking.status, startDate: booking.startDate, endDate: booking.endDate,
-      moveInDate: booking.moveInDate, stayMilestones: booking.stayMilestones, rescheduleRequest: booking.rescheduleRequest,
-      checkIns: booking.checkIns, remindersSent: booking.remindersSent });
+      moveInDate: booking.moveInDate, stayMilestones: booking.stayMilestones, staySchedule: booking.staySchedule, rescheduleRequest: booking.rescheduleRequest,
+      checkIns: booking.checkIns, remindersSent: booking.remindersSent, ...getStayGuideVisibility(booking, listing, host) });
   } catch (error) {
     console.error('[stay journey]', error.message);
     return fail(res, 500, 'Could not update the stay. Please try again.');

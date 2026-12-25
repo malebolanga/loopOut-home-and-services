@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import ServiceBookingJourney from '../components/ServiceBookingJourney';
 import StayBookingJourney from '../components/StayBookingJourney';
@@ -10,6 +10,7 @@ import ProviderBookingFeedback from '../components/ProviderBookingFeedback';
 import BookingSupportSummary from '../components/BookingSupportSummary';
 import { pushPhoneNotification } from '../components/PhoneNotificationManager';
 import { getBarberBookingDetails, isBarberBooking } from '../utils/barberBookingDetails';
+import { isDirectPayAccommodation } from '../utils/listingDisplay';
 import {
   CalendarIcon,
   ChevronLeftIcon,
@@ -234,6 +235,8 @@ const STATUS_COLOR = {
 export default function FreshaCalendarPage() {
   const { currentUser } = useSelector((s) => s.user);
   const navigate = useNavigate();
+  const location = useLocation();
+  const openedNotificationBooking = useRef('');
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [viewMode, setViewMode] = useState('Day'); // 'Day', 'Week', 'Month'
@@ -248,6 +251,17 @@ export default function FreshaCalendarPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [jobNotice, setJobNotice] = useState('');
   const [jobBusy, setJobBusy] = useState('');
+
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('bookingId') || '';
+    if (!id) { openedNotificationBooking.current = ''; return; }
+    if (openedNotificationBooking.current === id) return;
+    const booking = bookings.find(item => String(item._id) === id);
+    if (booking) {
+      openedNotificationBooking.current = id;
+      setSelectedBooking(booking);
+    }
+  }, [location.search, bookings]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60000);
@@ -485,11 +499,12 @@ export default function FreshaCalendarPage() {
         body: JSON.stringify({ status: newStatus }),
       });
       if (res.ok) {
+        const updatedBooking = await res.json().catch(() => ({}));
         setBookings((prev) =>
-          prev.map((b) => (b._id === bookingId ? { ...b, status: newStatus } : b))
+          prev.map((b) => (b._id === bookingId ? { ...b, ...updatedBooking, status: newStatus } : b))
         );
         if (selectedBooking && selectedBooking._id === bookingId) {
-          setSelectedBooking((prev) => ({ ...prev, status: newStatus }));
+          setSelectedBooking((prev) => ({ ...prev, ...updatedBooking, status: newStatus }));
         }
 
         if (newStatus === 'confirmed') {
@@ -1005,7 +1020,7 @@ export default function FreshaCalendarPage() {
                     </button>
                   )}
 
-                  {selectedBooking.isHostBooking && !selectedBooking.helper && !selectedBooking.service && ['confirmed', 'approved', 'assigned', 'ongoing'].includes(selectedBooking.status) && (
+                  {selectedBooking.isHostBooking && !selectedBooking.helper && !selectedBooking.service && !isDirectPayAccommodation(selectedBooking.listing) && ['confirmed', 'approved', 'assigned', 'ongoing'].includes(selectedBooking.status) && (
                     <button
                       onClick={() => handleUpdateStatus(selectedBooking._id, 'work_completed')}
                       className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition shadow-md"
