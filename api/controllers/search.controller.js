@@ -49,6 +49,7 @@ const PROPERTY_CATEGORY_RULES = {
 
 const PROPERTY_PERIOD_CATEGORIES = {
   per_day: 'day',
+  per_night: 'night',
   per_month: 'month',
   per_hour: 'hour',
 };
@@ -149,7 +150,9 @@ const buildSourceQuery = ({ source, type, subType, searchRegex, locationRegex, m
   const normalizedSubType = categoryType(type, subType);
   const propertyCategoryRule = source.model === Listing ? PROPERTY_CATEGORY_RULES[subType] : null;
   const categoryPricePeriod = source.model === Listing ? PROPERTY_PERIOD_CATEGORIES[subType] : null;
-  if (propertyCategoryRule) {
+  if (source.model === Listing && subType === 'rural_village') {
+    query.propertySetting = { $in: ['village', 'rural', 'farm'] };
+  } else if (propertyCategoryRule) {
     query.$and = (query.$and || []).concat({
       $or: [
         { kind: propertyCategoryRule.kind },
@@ -194,7 +197,7 @@ const buildSourceQuery = ({ source, type, subType, searchRegex, locationRegex, m
 
 const fieldsForSource = (source) => {
   if (source.model === LookingFor) return 'title description location category urgency budget imageUrls userRef createdAt';
-  return 'name title description address near type listingType kind regularPrice pricePeriod discountPrice imageUrls latitude longitude rating userRef creator createdAt bedrooms bathrooms toilets garages parkingSpaces bookingsCount isPromoted verified isVerified';
+  return 'name title description address near type listingType kind propertySetting ruralFeatures pricingBasis regularPrice pricePeriod offer discountPrice imageUrls latitude longitude rating userRef creator createdAt bedrooms bathrooms toilets garages parkingSpaces bookingsCount isPromoted verified isVerified';
 };
 
 const searchFood = async ({ searchRegex, locationRegex, minPrice, maxPrice, subType, page, limit }) => {

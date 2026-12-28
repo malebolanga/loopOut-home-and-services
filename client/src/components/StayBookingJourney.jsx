@@ -103,6 +103,7 @@ export default function StayBookingJourney({ booking, viewerRole, onUpdated }) {
   return (
     <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-slate-800">
       <h3 className="font-semibold">Stay updates</h3>
+      {booking.stayPrice?.basis === 'per_person' && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">Agreed rate · R{booking.stayPrice.unitRate} per person × {booking.stayPrice.guests} guests × {booking.stayPrice.nights} nights = R{Number(booking.stayPrice.total).toLocaleString('en-ZA')}. This amount is saved with the request.</p>}
       {closed ? <p className="text-sm">This stay was {booking.status}.</p> : <ol className="space-y-1 text-sm">
         {[
           ['Requested', true],

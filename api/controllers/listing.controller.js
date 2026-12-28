@@ -54,6 +54,9 @@ export const createListing = async (req, res, next) => {
       contact,
       host,
       kind,
+      propertySetting,
+      ruralFeatures,
+      pricingBasis,
       period,
       cancel,
       type,
@@ -100,6 +103,9 @@ export const createListing = async (req, res, next) => {
       bookUsageHistory,
     } = req.body;
 
+    if (pricingBasis === 'per_person' && (!['village', 'rural', 'farm'].includes(propertySetting) || pricePeriod !== 'night')) {
+      return next(errorHandler(400, 'Per-person pricing requires a village, rural or farm stay priced per night.'));
+    }
     // Always assign the authenticated user as the owner — ignore client-supplied userRef
     const userRef = req.user.id;
 
@@ -114,6 +120,9 @@ export const createListing = async (req, res, next) => {
       contact,
       host,
       kind,
+      propertySetting: propertySetting || '',
+      ruralFeatures: Array.isArray(ruralFeatures) ? ruralFeatures : [],
+      pricingBasis: pricingBasis || 'per_room',
       period,
       cancel,
       type,
@@ -127,8 +136,7 @@ export const createListing = async (req, res, next) => {
       pricePeriod: pricePeriod || (
         type === 'rent' ? 'month' :
         type === 'over' ? 'night' :
-        (kind === 'house' || kind === 'apartment') ? 'day' :
-        'day'
+        'night'
       ),
       checkInTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(checkInTime || '')) ? checkInTime : '14:00',
       checkOutTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(checkOutTime || '')) ? checkOutTime : '11:00',
@@ -272,7 +280,7 @@ export const updateListing = async (req, res, next) => {
     // Sanitize: only permit known listing fields; never allow overwriting userRef or _id
     const {
       imageUrls, videoUrl, name, description, near, rules, address, contact, host,
-      kind, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
+      kind, propertySetting, ruralFeatures, pricingBasis, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
       parking, pool, wifi, kitchen, stove, tv, storage, security, furnished, offer,
       hot, pets, prepaid, fridge, share, breakfast, party,
       instantConfirmation, kidFriendly, wheelchairAccessible, parkingAvailable, environmentallyFriendly,
@@ -282,7 +290,7 @@ export const updateListing = async (req, res, next) => {
 
     const allowedUpdate = {
       imageUrls, videoUrl, name, description, near, rules, address, contact, host,
-      kind, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
+      kind, propertySetting, ruralFeatures, pricingBasis, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
       parking, pool, wifi, kitchen, stove, tv, storage, security, furnished, offer,
       hot, pets, prepaid, fridge, share, breakfast, party,
       instantConfirmation, kidFriendly, wheelchairAccessible, parkingAvailable, environmentallyFriendly,
@@ -294,6 +302,12 @@ export const updateListing = async (req, res, next) => {
     Object.keys(allowedUpdate).forEach(k => allowedUpdate[k] === undefined && delete allowedUpdate[k]);
     // Strip empty strings for enum fields to avoid Mongoose validation errors
     if (allowedUpdate.pricePeriod === '') delete allowedUpdate.pricePeriod;
+    const nextBasis = allowedUpdate.pricingBasis ?? listing.pricingBasis ?? 'per_room';
+    const nextSetting = allowedUpdate.propertySetting ?? listing.propertySetting;
+    const nextPeriod = allowedUpdate.pricePeriod ?? listing.pricePeriod;
+    if (nextBasis === 'per_person' && (!['village', 'rural', 'farm'].includes(nextSetting) || nextPeriod !== 'night')) {
+      return next(errorHandler(400, 'Per-person pricing requires a village, rural or farm stay priced per night.'));
+    }
     if (allowedUpdate.kind === '') delete allowedUpdate.kind;
     for (const field of ['checkInTime', 'checkOutTime']) {
       if (allowedUpdate[field] !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(allowedUpdate[field]))) {
@@ -327,7 +341,7 @@ export const updateListing = async (req, res, next) => {
       allowedUpdate.parkingAvailable = true;
     }
     if (allowedUpdate.kind && (allowedUpdate.kind === 'house' || allowedUpdate.kind === 'apartment') && !allowedUpdate.pricePeriod && !listing.pricePeriod) {
-      allowedUpdate.pricePeriod = 'day';
+      allowedUpdate.pricePeriod = 'night';
     }
 
 
@@ -564,6 +578,7 @@ export const getListings = async (req, res, next) => {
       party,
       type,
       ...(pricePeriod && { pricePeriod }),
+      ...(req.query.propertySetting === 'rural_village' ? { propertySetting: { $in: ['village', 'rural', 'farm'] } } : {}),
       bedrooms,
       bathrooms,
       ...(Object.keys(price).length && { regularPrice: price }),

@@ -321,10 +321,10 @@ export default function Matchmaker() {
             </optgroup>
             <optgroup label="Properties" className="text-gray-900 dark:text-white font-bold">
               <option value="Rental" className="text-gray-900 dark:text-white font-normal">Room / Home to Rent</option>
-              <option value="Guest house" className="text-gray-900 dark:text-white font-normal">Guest House & B&B (Per Day)</option>
-              <option value="Hotels" className="text-gray-900 dark:text-white font-normal">Hotel & Lodge (Per Day)</option>
-              <option value="Land" className="text-gray-900 dark:text-white font-normal">Self Catering (Per Day)</option>
-              <option value="Resort" className="text-gray-900 dark:text-white font-normal">Resort & Holiday Park (Per Day)</option>
+              <option value="Guest house" className="text-gray-900 dark:text-white font-normal">Guest House & B&B (Per Night)</option>
+              <option value="Hotels" className="text-gray-900 dark:text-white font-normal">Hotel & Lodge (Per Night)</option>
+              <option value="Land" className="text-gray-900 dark:text-white font-normal">Self Catering (Per Night)</option>
+              <option value="Resort" className="text-gray-900 dark:text-white font-normal">Resort & Holiday Park (Per Night)</option>
               <option value="Office" className="text-gray-900 dark:text-white font-normal">Room Per Hour</option>
             </optgroup>
           </select>

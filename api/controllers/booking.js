@@ -16,6 +16,7 @@ import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { getStaySchedule, getStayGuideVisibility } from '../utils/staySchedule.js';
+import { getPropertyRatePeriod } from '../utils/propertyRatePeriod.js';
 
 const shouldSendBookingPush = async (userId, preference = 'activity.bookingUpdates') => {
   try {
@@ -28,11 +29,7 @@ const shouldSendBookingPush = async (userId, preference = 'activity.bookingUpdat
   }
 };
 
-export const isMonthlyRentalListing = (listing) => Boolean(listing && (
-  listing.pricePeriod
-    ? listing.pricePeriod === 'month'
-    : ['rent', 'rent-short', 'rent-long', 'apartment'].includes(String(listing.type || '').toLowerCase())
-));
+export const isMonthlyRentalListing = (listing) => Boolean(listing && getPropertyRatePeriod(listing) === 'month');
 
 export const isStayListing = (listing) => {
   if (!listing) return false;
@@ -149,14 +146,20 @@ export const createBooking = async (req, res) => {
       console.warn('[createBooking] validation failed: invalid date range', { startDate, endDate });
       return res.status(400).json({ error: 'Invalid date range' });
     }
-    if (start.getTime() < Date.now()) {
-      return res.status(400).json({ error: 'Bookings must start in the future. Please choose a new date or time.' });
+    const isDateOnlyInput = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '').trim());
+    const startOfTodayUtc = new Date();
+    startOfTodayUtc.setUTCHours(0, 0, 0, 0);
+    const earliestAllowedStart = isDateOnlyInput(startDate) ? startOfTodayUtc.getTime() : Date.now();
+    if (start.getTime() < earliestAllowedStart) {
+      return res.status(400).json({ error: 'Bookings must start today or in the future. Please choose a new date or time.' });
     }
     if (listingId && isMonthlyRentalListing(item)) {
-      const validMoveInDate = moveInDate && Number.isFinite(new Date(moveInDate).getTime()) && new Date(moveInDate).getTime() >= Date.now();
+      const parsedMoveIn = moveInDate ? new Date(moveInDate) : null;
+      const moveInFloor = isDateOnlyInput(moveInDate) ? startOfTodayUtc.getTime() : Date.now();
+      const validMoveInDate = Boolean(parsedMoveIn && Number.isFinite(parsedMoveIn.getTime()) && parsedMoveIn.getTime() >= moveInFloor);
       const validLeaseDuration = ['6 Months', '12 Months', '24 Months', 'Month-to-month'].includes(String(leaseDuration || ''));
       if (!validMoveInDate || !validLeaseDuration) {
-        return res.status(400).json({ error: 'Choose a future move-in date and a valid lease duration.' });
+        return res.status(400).json({ error: 'Choose a valid move-in date (today or later) and lease duration.' });
       }
     }
     if (helperId && item.operatingHours) {
@@ -184,11 +187,7 @@ export const createBooking = async (req, res) => {
     }
     const timeDifference = Math.max(0, end.getTime() - start.getTime());
     const numberOfUnits = Math.max(1, Math.ceil(timeDifference / (1000 * 3600 * 24)));
-    const normalizedListingType = String(item.type || '').toLowerCase();
-    const ratePeriod = item.pricePeriod
-      || (normalizedListingType === 'over' ? 'night'
-        : normalizedListingType === 'office' ? 'hour'
-          : ['rent', 'rent-short', 'rent-long', 'apartment'].includes(normalizedListingType) ? 'month' : 'day');
+    const ratePeriod = listingId ? getPropertyRatePeriod(item) : item.pricePeriod || 'day';
     const listedBasePrice = Number(item.regularPrice) || 0;
     const basePrice = item.offer && Number(item.discountPrice) > 0 && Number(item.discountPrice) < listedBasePrice
       ? Number(item.discountPrice)
@@ -198,12 +197,18 @@ export const createBooking = async (req, res) => {
     const selectedPrice = Number(selectedRoom?.price ?? selectedService?.price);
     const unitPrice = Number.isFinite(selectedPrice) && selectedPrice >= 0 ? selectedPrice : basePrice;
     const directStayBooking = Boolean(listingId && isStayListing(item));
+    const perPersonNightly = Boolean(listingId && item.pricingBasis === 'per_person' && ratePeriod === 'night' && ['village', 'rural', 'farm'].includes(item.propertySetting));
+    const stayPrice = perPersonNightly ? {
+      basis: 'per_person', unitRate: unitPrice, nights: numberOfUnits,
+      guests: parsedGuestCount || 1, rooms: parsedRoomCount,
+      total: unitPrice * numberOfUnits * (parsedGuestCount || 1),
+    } : null;
     let resolvedTotalPrice = unitPrice;
     if (eventId) {
       resolvedTotalPrice = basePrice * (parsedGuestCount || 1);
     } else if (listingId && ['day', 'night'].includes(ratePeriod)) {
       const roomMultiplier = accommodationSelection === 'entire' ? 1 : parsedRoomCount;
-      resolvedTotalPrice = unitPrice * numberOfUnits * roomMultiplier
+      resolvedTotalPrice = perPersonNightly ? stayPrice.total : unitPrice * numberOfUnits * roomMultiplier
         + (breakfast === true ? 150 * numberOfUnits * (parsedGuestCount || 1) : 0)
         + (parsedGuestCount > 2 ? (parsedGuestCount - 2) * 200 * numberOfUnits : 0);
     } else if (listingId && ratePeriod === 'hour') {
@@ -245,6 +250,9 @@ export const createBooking = async (req, res) => {
       }
     }
 
+    if (perPersonNightly && (!hasFormPrice || Math.abs(formPrice - resolvedTotalPrice) > 0.01)) {
+      return res.status(409).json({ error: 'The nightly price changed. Refresh the listing and review the total before sending your request.', totalPrice: resolvedTotalPrice });
+    }
     if (!Number.isFinite(resolvedTotalPrice) || resolvedTotalPrice < 0) {
       return res.status(400).json({ error: 'Could not calculate a valid booking price for this listing.' });
     }
@@ -279,8 +287,12 @@ export const createBooking = async (req, res) => {
     if (listingId) {
       const roomTypes = Array.isArray(item.roomTypes) ? item.roomTypes : [];
       const selectedRoomType = subtype && roomTypes.find(room => room.name === subtype);
-      const isEntireProperty = accommodationSelection === 'entire' && ['house', 'apartment'].includes(String(item.kind || '').toLowerCase());
-      const isResidence = ['house', 'apartment'].includes(String(item.kind || '').toLowerCase());
+      const kindLower = String(item.kind || '').toLowerCase();
+      const typeLower = String(item.type || '').toLowerCase();
+      const isResidence = !kindLower || ['house', 'apartment', 'townhouse', 'villa', 'cottage', 'penthouse', 'home'].some(
+        (k) => kindLower.includes(k) || typeLower.includes(k)
+      );
+      const isEntireProperty = accommodationSelection === 'entire' && isResidence;
       const inventory = Math.max(1, Number(selectedRoomType?.count || (isResidence ? (item.bedrooms || item.numberOfRooms || item.totalUnits) : (item.numberOfRooms || item.numberOfApartments || item.totalUnits || item.bedrooms)) || 1));
       const requestedRoomCount = isEntireProperty ? inventory : parsedRoomCount;
       bookingRoomCount = requestedRoomCount;
@@ -372,6 +384,7 @@ export const createBooking = async (req, res) => {
       startDate: slotStart,
       endDate: slotEnd,
       totalPrice: resolvedTotalPrice,
+      ...(stayPrice ? { stayPrice } : {}),
       moveInDate: moveInDate ? new Date(moveInDate) : undefined,
       leaseDuration: typeof leaseDuration === 'string' ? leaseDuration.trim().slice(0, 50) : undefined,
       ...(directStayBooking ? {

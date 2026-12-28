@@ -27,6 +27,7 @@ import { pushPhoneNotification } from './PhoneNotificationManager';
 import useLocationCoords from '../hooks/useGeolocation';
 import { calculateDistance } from '../utils/locationUtils';
 import { formatListingTitle, getPropertyRatePeriod, isDirectPayAccommodation } from '../utils/listingDisplay';
+import { showToast } from '../utils/toast';
 
 
 
@@ -534,9 +535,10 @@ export default function ListingBookingSheet({
   const ratePeriod = getPropertyRatePeriod(listing);
   const listingTitle = formatListingTitle(listing?.name);
   const isDailyStay = ratePeriod === 'day' || ratePeriod === 'night';
+  const perPersonNightly = listing?.pricingBasis === 'per_person' && ratePeriod === 'night' && ['village', 'rural', 'farm'].includes(listing?.propertySetting);
   const selectedRoomType = listing?.roomTypes?.find(room => room.name === bookingDetails.selectedUnit);
   const availableRoomCount = Math.max(1, Number(selectedRoomType?.count || (supportsEntireProperty ? (listing?.bedrooms || listing?.numberOfRooms || listing?.totalUnits) : (listing?.numberOfRooms || listing?.numberOfApartments || listing?.totalUnits || listing?.bedrooms)) || 1));
-  const maxBookableRooms = 5;
+  const maxBookableRooms = Math.min(5, Math.max(1, Math.floor(availableRoomCount)));
   const isWholePropertyBooking = bookingDetails.accommodationSelection === 'entire' || (!supportsEntireProperty ? false : bookingDetails.accommodationSelection !== 'rooms');
   const propertyLabel = (propertyKind.includes('apartment') || propertyKind.includes('flat'))
     ? 'Full apartment'
@@ -627,9 +629,11 @@ export default function ListingBookingSheet({
     const svc = listing?.serviceList?.find(s => s.name === bookingDetails.selectedUnit);
     const room = listing?.roomTypes?.find(r => r.name === bookingDetails.selectedUnit);
     const meal = listing?.meals?.find(m => m.name === bookingDetails.selectedUnit);
-    const unitPrice = svc?.price ? Number(svc.price) : room?.price ? Number(room.price) : meal?.price ? Number(meal.price) : (listing?.regularPrice || 0);
+    const basePrice = listing?.offer && Number(listing?.discountPrice) > 0 && Number(listing.discountPrice) < Number(listing.regularPrice) ? Number(listing.discountPrice) : Number(listing?.regularPrice || 0);
+    const unitPrice = Number(svc?.price ?? room?.price ?? meal?.price ?? basePrice);
     if (isDailyStay) {
       if (days === 0) return 0;
+      if (perPersonNightly) return unitPrice * days * Number(bookingDetails.guests || 1);
       const extra = bookingDetails.breakfast ? 150 * days * Number(bookingDetails.guests) : 0;
       const guestFee = Number(bookingDetails.guests) > 2 ? (Number(bookingDetails.guests) - 2) * 200 * days : 0;
       const roomMultiplier = isWholePropertyBooking ? 1 : (Number(bookingDetails.rooms) || 1);
@@ -683,6 +687,7 @@ export default function ListingBookingSheet({
       }
       if (isHourlyRoom || isServiceMode) {
         if (!bookingDetails.selectedDate) newErrors.selectedDate = 'Date is required';
+        if (isHourlyRoom && hours <= 0) newErrors.endTime = 'End time must be after start time';
       }
     }
     if (step === 2 && isRent && !bookingDetails.moveInDate) {
@@ -693,6 +698,16 @@ export default function ListingBookingSheet({
   };
 
   const handleBookingRequest = async () => {
+    setErrors(prev => { const next = { ...prev }; delete next.submit; return next; });
+    if (isDailyStay && (!bookingDetails.checkIn || !bookingDetails.checkOut || new Date(bookingDetails.checkOut) <= new Date(bookingDetails.checkIn))) {
+      setStep(1);
+      setErrors(prev => ({ ...prev, checkOut: 'Choose a checkout date after check-in.' }));
+      return;
+    }
+    if (!Number.isFinite(Number(totalPrice)) || Number(totalPrice) < 0) {
+      setErrors(prev => ({ ...prev, submit: 'The price is unavailable. Please refresh the listing and try again.' }));
+      return;
+    }
     setIsSubmitting(true);
     if (!currentUser) { alert('Please sign in to make a reservation.'); setIsSubmitting(false); return; }
     if (currentUser.shareDetailedActivityWithAdmins === true) {
@@ -736,20 +751,23 @@ export default function ListingBookingSheet({
           endDate: endDateStr,
           totalPrice: totalPrice,
           price: totalPrice,
+          breakfast: isDailyStay ? Boolean(!perPersonNightly && bookingDetails.breakfast) : undefined,
           moveInDate: isRent ? bookingDetails.moveInDate : undefined,
           leaseDuration: isRent ? bookingDetails.leaseDuration : undefined,
           phone: bookingDetails.phone,
           message: `${isRent ? `Rental inquiry: move-in ${bookingDetails.moveInDate}; lease ${bookingDetails.leaseDuration}; viewing ${bookingDetails.viewingDate || 'not specified'} at ${bookingDetails.viewingTime}. Payment arranged directly with host. ` : ''}${bookingDetails.selectedUnit ? `[${config.unitLabel}: ${bookingDetails.selectedUnit}] ` : ''}${bookingDetails.specialRequests || ''}`.trim(),
           subtype: bookingDetails.selectedUnit || undefined,
           numberOfGuests: Number(bookingDetails.guests || bookingDetails.numberOfGuests) || 1,
-          numberOfRooms: isDailyStay ? (isWholePropertyBooking ? availableRoomCount : (Number(bookingDetails.rooms) || 1)) : undefined,
+          numberOfRooms: isDailyStay ? (isWholePropertyBooking ? 1 : Math.min(maxBookableRooms, Math.max(1, Number(bookingDetails.rooms) || 1))) : undefined,
           accommodationSelection: isDailyStay ? (isWholePropertyBooking ? 'entire' : 'rooms') : undefined,
         })
       });
 
       if (!bookingRes.ok) {
         const errData = await bookingRes.json().catch(() => ({}));
-        alert(errData.error || 'Could not process the booking. Please check details or try another date.');
+        const errMsg = errData.error || errData.message || 'Could not process the booking. Please check details or try another date.';
+        setErrors(prev => ({ ...prev, submit: errMsg }));
+        showToast(errMsg, 'error');
         setIsSubmitting(false);
         return;
       }
@@ -924,7 +942,7 @@ export default function ListingBookingSheet({
                     <span className="text-3xl">{config.emoji}</span>
                     <div className="flex-1 min-w-0">
                       <div className="font-black text-sm">{config.label} Booking</div>
-                      <div className="text-xs opacity-80">{listingTitle} · R{listing?.regularPrice?.toLocaleString()} base rate</div>
+                      <div className="text-xs opacity-80">{listingTitle} · R{listing?.regularPrice?.toLocaleString()} {perPersonNightly ? 'per person / night' : 'base rate'}</div>
                     </div>
                     {distanceLabel && (
                       <span className="shrink-0 text-[10px] font-black bg-white/20 backdrop-blur-sm px-2 py-1 rounded-xl border border-white/30">
@@ -1289,7 +1307,8 @@ export default function ListingBookingSheet({
                         <p className="mt-1 text-[10px] text-gray-500">{isWholePropertyBooking ? 'The whole property is included in your nightly rate.' : `Choose up to ${maxBookableRooms} ${selectedRoomType ? `${selectedRoomType.name} ` : ''}room${maxBookableRooms === 1 ? '' : 's'}.`}</p>
                       </div>
                     </div>
-                    <h3 className="text-[10px] font-black uppercase tracking-widest text-gray-400 pt-1">Add-ons</h3>
+                    {perPersonNightly && <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">Fixed nightly rate per person. Your total is the rate × guests × nights.</p>}
+                    {!perPersonNightly && <><h3 className="text-[10px] font-black uppercase tracking-widest text-gray-400 pt-1">Add-ons</h3>
                     <button type="button" onClick={() => setBookingDetails(p => ({ ...p, breakfast: !p.breakfast }))}
                       className={`w-full p-3.5 rounded-2xl border-2 text-left transition-all flex items-center justify-between ${bookingDetails.breakfast ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-950/20' : 'border-gray-200 dark:border-gray-800'}`}>
                       <div className="flex items-center gap-3">
@@ -1300,7 +1319,7 @@ export default function ListingBookingSheet({
                         </div>
                       </div>
                       <span className="text-xs font-black text-amber-600">+R150/guest/day</span>
-                    </button>
+                    </button></>}
                     <button type="button" onClick={() => setBookingDetails(p => ({ ...p, pets: !p.pets }))}
                       className={`w-full p-3.5 rounded-2xl border-2 text-left transition-all flex items-center justify-between ${bookingDetails.pets ? 'border-rose-500 bg-rose-50/70 dark:bg-rose-950/20' : 'border-gray-200 dark:border-gray-800'}`}>
                       <div className="flex items-center gap-3">
@@ -1435,10 +1454,10 @@ export default function ListingBookingSheet({
                   {isDailyStay && days > 0 && (
                     <div className="space-y-1.5 py-1 text-xs text-slate-300">
                       <div className="flex justify-between items-center">
-                        <span>Base ({days}D × {isWholePropertyBooking ? 'full property' : `${bookingDetails.rooms || 1} room${Number(bookingDetails.rooms) === 1 ? '' : 's'}`})</span>
-                        <span>R{((listing?.regularPrice || 0) * days * (isWholePropertyBooking ? 1 : (Number(bookingDetails.rooms) || 1))).toLocaleString()}</span>
+                        <span>{perPersonNightly ? `R${(days && totalPrice ? totalPrice / days / Number(bookingDetails.guests || 1) : 0).toLocaleString()} × ${bookingDetails.guests} guests × ${days} nights` : `Base (${days}D × ${isWholePropertyBooking ? 'full property' : `${bookingDetails.rooms || 1} rooms`})`}</span>
+                        <span>R{perPersonNightly ? totalPrice.toLocaleString() : ((listing?.regularPrice || 0) * days * (isWholePropertyBooking ? 1 : (Number(bookingDetails.rooms) || 1))).toLocaleString()}</span>
                       </div>
-                      {bookingDetails.breakfast && (
+                      {!perPersonNightly && bookingDetails.breakfast && (
                         <div className="flex justify-between items-center text-amber-300">
                           <span>Breakfast Plan</span>
                           <span>+R{(150 * Number(bookingDetails.guests) * days).toLocaleString()}</span>
@@ -1454,6 +1473,7 @@ export default function ListingBookingSheet({
                 </div>
 
                 <div className="space-y-2.5">
+                  {errors.submit && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800 dark:bg-red-950/40 dark:text-red-200">{errors.submit}</p>}
                   <button type="button" onClick={handleBookingRequest} disabled={isSubmitting}
                     className="w-full py-4 bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs uppercase tracking-widest rounded-2xl transition-all shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2.5 active:scale-95 disabled:opacity-50">
                     {isSubmitting ? (

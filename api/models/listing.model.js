@@ -12,6 +12,9 @@ const listingSchema = new mongoose.Schema(
     contact: { type: Number, required: true },
     host: { type: String, required: true },
     kind: { type: String, required: true },
+    propertySetting: { type: String, enum: ['', 'village', 'rural', 'farm', 'suburban', 'urban'], default: '' },
+    ruralFeatures: { type: [{ type: String, enum: ['Cattle', 'Goats', 'Chickens', 'Sheep', 'Crop fields', 'Gardens', 'Village views', 'Farm activities', 'Nature trails', 'Wildlife viewing', 'Starry skies', 'Solar lighting', 'Natural daylight', 'Camping area', 'River or dam nearby', 'Mountain views', 'Outdoor seating', 'Campfire area'] }], default: [] },
+    pricingBasis: { type: String, enum: ['per_room', 'per_person'], default: 'per_room' },
     period: { type: String, required: false }, // fixed typo
     cancel: { type: String, required: true },
     regularPrice: { type: Number, required: true },

@@ -1,4 +1,5 @@
 import { showToast } from '../utils/toast';
+import PropertySettingFields from '../components/PropertySettingFields';
 import { useState, useEffect, useRef } from "react";
 import PropTypes from 'prop-types';
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -572,7 +573,10 @@ export default function CreateListing() {
     toilets: 1,
     garages: 0,
     parkingSpaces: 0,
-    pricePeriod: 'day',
+    pricePeriod: 'night',
+    propertySetting: '',
+    ruralFeatures: [],
+    pricingBasis: 'per_room',
     numberOfGuests: 2,
     numberOfApartments: 0,
     numberOfRooms: 1,
@@ -712,7 +716,7 @@ export default function CreateListing() {
       setListingForm(prev => {
         const isSameType = prev.category === selectedCategory && prev.type === selectedType;
         const resolvedKind = isSameType ? prev.kind : (prev.kind || (selectedCategory === 'property' ? 'house' : ''));
-        const resolvedPricePeriod = prev.pricePeriod || (selectedCategory === 'property' ? ((resolvedKind === 'house' || resolvedKind === 'apartment') ? 'day' : getDefaultPricePeriod(selectedType)) : prev.pricePeriod);
+        const resolvedPricePeriod = selectedCategory === 'property' && !isSameType ? getDefaultPricePeriod(selectedType) : (prev.pricePeriod || (selectedCategory === 'property' ? getDefaultPricePeriod(selectedType) : prev.pricePeriod));
 
         return {
           ...prev,
@@ -720,6 +724,7 @@ export default function CreateListing() {
           type: selectedType,
           kind: resolvedKind,
           pricePeriod: resolvedPricePeriod,
+          pricingBasis: resolvedPricePeriod === 'night' ? (prev.pricingBasis || 'per_room') : 'per_room',
           near: prev.near || getDefaultNearPlaceholder(selectedCategory, selectedType),
         };
       });
@@ -729,7 +734,7 @@ export default function CreateListing() {
   const getDefaultPricePeriod = (type) => {
     if (type === 'office') return 'hour';
     if (type === 'rent') return 'month';
-    return 'day';
+    return 'night';
   };
 
   const getDefaultNearPlaceholder = (category, type) => {
@@ -1731,7 +1736,7 @@ export default function CreateListing() {
         type: selectedType,
         category: selectedCategory === 'selling' ? selectedType : selectedCategory,
         listingType: selectedCategory,
-        pricePeriod: selectedCategory === 'property' ? (listingForm.pricePeriod || 'day') : undefined,
+        pricePeriod: selectedCategory === 'property' ? (listingForm.pricePeriod || 'night') : undefined,
         bedrooms: selectedCategory === 'property' ? Math.max(1, Number(listingForm.bedrooms) || 1) : (Number(listingForm.bedrooms) || 1),
         bathrooms: selectedCategory === 'property' ? Math.max(1, Number(listingForm.bathrooms) || 1) : (Number(listingForm.bathrooms) || 1),
         toilets: selectedCategory === 'property' ? Math.max(0, Number(listingForm.toilets !== undefined && listingForm.toilets !== '' ? listingForm.toilets : (listingForm.bathrooms ?? 1))) : undefined,
@@ -1780,6 +1785,9 @@ export default function CreateListing() {
         numberOfGuests: Number(listingForm.numberOfGuests) || 1,
         totalUnits: Number(listingForm.totalUnits) || (Number(listingForm.numberOfApartments) || 0) + (Number(listingForm.numberOfRooms) || Number(listingForm.bedrooms) || 1),
         roomTypes: Array.isArray(listingForm.roomTypes) ? listingForm.roomTypes : [],
+        propertySetting: selectedCategory === 'property' ? listingForm.propertySetting : undefined,
+        ruralFeatures: selectedCategory === 'property' ? listingForm.ruralFeatures : undefined,
+        pricingBasis: selectedCategory === 'property' ? listingForm.pricingBasis : undefined,
         serviceList: (selectedCategory === 'experiences' || selectedCategory === 'online') ? listingForm.serviceList : [],
         performers: (selectedCategory === 'experiences' || selectedCategory === 'online') ? listingForm.performers : [],
         
@@ -1952,8 +1960,8 @@ export default function CreateListing() {
 
   const getPricingLabel = () => {
     if (selectedCategory === 'property') {
-      const period = listingForm.pricePeriod || ((listingForm.kind === 'house' || listingForm.kind === 'apartment') ? 'day' : getDefaultPricePeriod(selectedType));
-      return `Price (per ${period})`;
+      const period = listingForm.pricePeriod || getDefaultPricePeriod(selectedType);
+      return listingForm.pricingBasis === 'per_person' && period === 'night' ? 'Price per person per night (R)' : `Price (per ${period})`;
     }
     if (selectedCategory === 'experiences' || selectedCategory === 'online') {
       if (['tutor', 'cleaner', 'domestic', 'maid', 'beauty', 'barber', 'chef'].includes(selectedType)) {
@@ -2337,6 +2345,7 @@ export default function CreateListing() {
                         { id: 'house', label: '🏠 Full house' },
                         { id: 'apartment', label: '🏢 Apartment' },
                         { id: 'single_room', label: '🚪 Single room' },
+                        { id: 'campsite', label: '⛺ Campsite' },
                         { id: 'townhouse', label: '🏘️ Townhouse' },
                         { id: 'studio', label: '🛋️ Studio' },
                         { id: 'penthouse', label: '🏙️ Penthouse' },
@@ -2349,8 +2358,8 @@ export default function CreateListing() {
                             ...prev,
                             kind: kind.id,
                             pricePeriod: (kind.id === 'house' || kind.id === 'apartment') && (!prev.pricePeriod || prev.pricePeriod === 'month')
-                              ? 'day'
-                              : (prev.pricePeriod || 'day')
+                              ? 'night'
+                              : (prev.pricePeriod || 'night')
                           }))}
                           aria-pressed={listingForm.kind === kind.id}
                           className={`min-h-11 rounded-xl px-3 py-2 text-left text-xs font-bold transition-colors sm:text-sm ${
@@ -2363,6 +2372,7 @@ export default function CreateListing() {
                         </button>
                       ))}
                     </div>
+                    <PropertySettingFields setting={listingForm.propertySetting} features={listingForm.ruralFeatures || []} pricingBasis={listingForm.pricingBasis} pricePeriod={listingForm.pricePeriod} onChange={patch => setListingForm(prev => ({ ...prev, ...patch }))} />
                     <div className="mt-7">
                       <label className="mb-3 block text-xs font-black uppercase tracking-wider text-gray-500 dark:text-gray-300">
                         Choose how you charge
@@ -2370,14 +2380,13 @@ export default function CreateListing() {
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {[
                           { id: 'night', label: 'Per night', icon: '🌙' },
-                          { id: 'day', label: 'Per day', icon: '🌤️' },
                           { id: 'month', label: 'Per month', icon: '📅' },
                           { id: 'hour', label: 'Per hour', icon: '⏱️' },
                         ].map((rate) => (
                           <button
                             key={rate.id}
                             type="button"
-                            onClick={() => setListingForm((prev) => ({ ...prev, pricePeriod: rate.id }))}
+                            onClick={() => setListingForm((prev) => ({ ...prev, pricePeriod: rate.id, pricingBasis: rate.id === 'night' ? prev.pricingBasis : 'per_room' }))}
                             aria-pressed={listingForm.pricePeriod === rate.id}
                             className={`min-h-14 rounded-xl px-2 py-3 text-center text-xs font-bold transition-colors sm:text-sm ${
                               listingForm.pricePeriod === rate.id
@@ -4092,7 +4101,7 @@ export default function CreateListing() {
                             <div className="flex justify-between py-1.5 border-b border-gray-200/80 dark:border-gray-700/60">
                               <span className="text-gray-500 dark:text-gray-400">Property Style &amp; Rate</span>
                               <span className="font-semibold text-gray-900 dark:text-white capitalize">
-                                {listingForm.kind || 'House'} · Per {listingForm.pricePeriod || ((listingForm.kind === 'house' || listingForm.kind === 'apartment') ? 'day' : 'month')}
+                                {listingForm.kind || 'House'} · Per {listingForm.pricePeriod || getDefaultPricePeriod(selectedType)}
                               </span>
                             </div>
                             <div className="flex justify-between py-1.5 border-b border-gray-200/80 dark:border-gray-700/60">
@@ -4108,11 +4117,11 @@ export default function CreateListing() {
                           <div className="flex items-center gap-2">
                             {listingForm.offer && listingForm.discountPrice ? (
                               <>
-                                <span className="line-through text-gray-400 text-xs">R{listingForm.regularPrice}{selectedCategory === 'property' ? `/${listingForm.pricePeriod || ((listingForm.kind === 'house' || listingForm.kind === 'apartment') ? 'day' : 'month')}` : ''}</span>
+                                <span className="line-through text-gray-400 text-xs">R{listingForm.regularPrice}{selectedCategory === 'property' ? `/${listingForm.pricePeriod || getDefaultPricePeriod(selectedType)}` : ''}</span>
                                 <span className="font-bold text-rose-600 dark:text-rose-400 text-sm sm:text-base">R{listingForm.discountPrice}</span>
                               </>
                             ) : (
-                              <span className="font-bold text-gray-900 dark:text-white text-sm sm:text-base">R{listingForm.regularPrice}{selectedCategory === 'property' ? `/${listingForm.pricePeriod || ((listingForm.kind === 'house' || listingForm.kind === 'apartment') ? 'day' : 'month')}` : ''}</span>
+                              <span className="font-bold text-gray-900 dark:text-white text-sm sm:text-base">R{listingForm.regularPrice}{selectedCategory === 'property' ? `/${listingForm.pricePeriod || getDefaultPricePeriod(selectedType)}` : ''}</span>
                             )}
                             <button
                               type="button"

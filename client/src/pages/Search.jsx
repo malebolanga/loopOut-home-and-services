@@ -106,14 +106,15 @@ const CITY_COORDS = {
 // Enhanced Categories Configuration with all user requested categories
 const ALL_CATEGORIES = [
   // Properties & Accommodation
-  { id: 'over', label: 'Guest House & B&B', type: 'properties', icon: HomeIcon, color: 'bg-rose-100 text-rose-800', description: 'Guest houses & B&Bs (per day)' },
-  { id: 'hotel', label: 'Hotel & Lodge', type: 'properties', icon: BuildingOfficeIcon, color: 'bg-emerald-100 text-emerald-800', description: 'Hotels & lodges (per day)' },
-  { id: 'land', label: 'Self Catering', type: 'properties', icon: HomeIcon, color: 'bg-amber-100 text-amber-800', description: 'Self catering chalets (per day)' },
-  { id: 'resort', label: 'Resort & Holiday Park', type: 'properties', icon: Sparkles, color: 'bg-cyan-100 text-cyan-800', description: 'Holiday resorts & parks (per day)' },
+  { id: 'over', label: 'Guest House & B&B', type: 'properties', icon: HomeIcon, color: 'bg-rose-100 text-rose-800', description: 'Guest houses & B&Bs (per night)' },
+  { id: 'hotel', label: 'Hotel & Lodge', type: 'properties', icon: BuildingOfficeIcon, color: 'bg-emerald-100 text-emerald-800', description: 'Hotels & lodges (per night)' },
+  { id: 'land', label: 'Self Catering', type: 'properties', icon: HomeIcon, color: 'bg-amber-100 text-amber-800', description: 'Self catering chalets (per night)' },
+  { id: 'resort', label: 'Resort & Holiday Park', type: 'properties', icon: Sparkles, color: 'bg-cyan-100 text-cyan-800', description: 'Holiday resorts & parks (per night)' },
   { id: 'office', label: 'Room Per Hour', type: 'properties', icon: BuildingOfficeIcon, color: 'bg-purple-100 text-purple-800', description: 'Hourly rooms & short stays' },
   { id: 'rent', label: 'Room / Home to Rent', type: 'properties', icon: HomeIcon, color: 'bg-blue-100 text-blue-800', description: 'Rental properties (monthly)' },
   { id: 'apartment', label: 'Apartment', type: 'properties', icon: BuildingOfficeIcon, color: 'bg-indigo-100 text-indigo-800', description: 'Apartments, flats & complexes' },
   { id: 'full_house', label: 'Full House', type: 'properties', icon: HomeIcon, color: 'bg-emerald-100 text-emerald-800', description: 'Entire houses and homes' },
+  { id: 'rural_village', label: 'Nature & Village Stays', type: 'properties', icon: HomeIcon, color: 'bg-green-100 text-green-800', description: 'Village rooms, campsites and farm stays' },
   { id: 'single_room', label: 'Single Room', type: 'properties', icon: HomeModernIcon, color: 'bg-sky-100 text-sky-800', description: 'Private rooms for rent' },
   { id: 'studio', label: 'Studio', type: 'properties', icon: BuildingOfficeIcon, color: 'bg-violet-100 text-violet-800', description: 'Studio and bachelor apartments' },
   { id: 'townhouse', label: 'Townhouse', type: 'properties', icon: HomeModernIcon, color: 'bg-teal-100 text-teal-800', description: 'Townhouses and cluster homes' },
@@ -168,6 +169,7 @@ const PROPERTY_TYPE_CONFIG = {
   office: { label: 'Room Per Hour', color: 'bg-purple-100 text-purple-800', icon: '🚪', endpoint: 'listing' },
   apartment: { label: 'Apartment', color: 'bg-indigo-100 text-indigo-800', icon: '🏢', endpoint: 'listing' },
   full_house: { label: 'Full House', color: 'bg-emerald-100 text-emerald-800', icon: '🏡', endpoint: 'listing' },
+  rural_village: { label: 'Nature & Village Stays', color: 'bg-green-100 text-green-800', icon: '🌿', endpoint: 'listing' },
   single_room: { label: 'Single Room', color: 'bg-sky-100 text-sky-800', icon: '🛏️', endpoint: 'listing' },
   studio: { label: 'Studio', color: 'bg-violet-100 text-violet-800', icon: '🪴', endpoint: 'listing' },
   townhouse: { label: 'Townhouse', color: 'bg-teal-100 text-teal-800', icon: '🏘️', endpoint: 'listing' },
@@ -381,8 +383,9 @@ const fetchLegacySearchResults = async (urlParams, signal) => {
       if (value) params.set(key, value);
     });
 
-    const propertyPeriodCategory = { per_day: 'day', per_month: 'month', per_hour: 'hour' }[subType];
+    const propertyPeriodCategory = { per_night: 'night', per_month: 'month', per_hour: 'hour' }[subType];
     if (endpoint === 'listing' && propertyPeriodCategory) params.set('pricePeriod', propertyPeriodCategory);
+    if (endpoint === 'listing' && subType === 'rural_village') params.set('propertySetting', 'rural_village');
     if (endpoint === 'listing' && ['rent', 'over', 'hotel', 'land', 'resort', 'office', 'apartment'].includes(subType)) params.set('type', subType);
     if (endpoint === 'helper' && subType && HELPER_CATEGORY_CONFIG[subType]) {
       params.set('type', ({ maid: 'domestic', nanny: 'domestic', hair: 'beauty', nail: 'beauty' })[subType] || subType);
@@ -578,7 +581,7 @@ const ResultCard = ({ item, index, viewMode, onClick }) => {
       if (period === 'hour') return `${formatted} / hour`;
       if (period === 'day') return `${formatted} / day`;
       if (period === 'month') return `${formatted} / month`;
-      if (period === 'night') return `${formatted} / night`;
+      if (period === 'night') return `${formatted} / ${item.pricingBasis === 'per_person' ? 'person / ' : ''}night`;
     }
     return formatted;
   };
@@ -1613,7 +1616,6 @@ const SearchPage = () => {
                     >
                       <option value="">Any period</option>
                       <option value="hour">Per hour</option>
-                      <option value="day">Per day</option>
                       <option value="night">Per night</option>
                       <option value="month">Per month</option>
                     </select>

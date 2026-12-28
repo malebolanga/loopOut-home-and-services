@@ -11,6 +11,7 @@ import { useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FaCamera, FaVideo, FaTimes, FaParking, FaSwimmingPool,FaUsers,FaWifi, FaTv, FaUtensils, FaBed, FaBath, FaShower, FaDog, FaCookie, FaBackspace, FaShieldAlt, FaChair, FaBolt, FaBoxes, FaClock, FaRulerCombined, FaPercent, FaTag} from "react-icons/fa";
 import { ClockIcon } from '@heroicons/react/24/outline';
+import PropertySettingFields from '../components/PropertySettingFields';
 
 export default function UpdateListing() {
   const { currentUser } = useSelector((state) => state.user);
@@ -39,7 +40,7 @@ export default function UpdateListing() {
     parkingSpaces: 0,
     numberOfGuests: 1,
     regularPrice: 50,
-    pricePeriod: 'day',
+    pricePeriod: 'night',
     checkInTime: '14:00',
     checkOutTime: '11:00',
     discountPrice: 0,
@@ -91,7 +92,7 @@ export default function UpdateListing() {
           setError(data.message || 'Listing not found or could not be loaded.');
           return;
         }
-        setFormData({ ...data, toilets: data.toilets ?? data.bathrooms ?? 1, garages: data.garages ?? 0, parkingSpaces: data.parkingSpaces ?? 0, pricePeriod: data.pricePeriod || ((data.kind === 'house' || data.kind === 'apartment') ? 'day' : (data.type === 'office' ? 'hour' : ['rent', 'apartment'].includes(data.type) ? 'month' : 'day')) });
+        setFormData({ ...data, toilets: data.toilets ?? data.bathrooms ?? 1, garages: data.garages ?? 0, parkingSpaces: data.parkingSpaces ?? 0, pricePeriod: data.pricePeriod || (data.type === 'office' ? 'hour' : data.type === 'rent' ? 'month' : 'night') });
       } catch (err) {
         setError('Failed to fetch listing data.');
       }
@@ -257,6 +258,7 @@ export default function UpdateListing() {
       setFormData({
         ...formData,
         [e.target.id]: e.target.value,
+        ...(e.target.id === 'pricePeriod' && e.target.value !== 'night' ? { pricingBasis: 'per_room' } : {}),
       });
     }
   };
@@ -457,6 +459,7 @@ export default function UpdateListing() {
                        value={formData.kind}
                      />
                    </div>
+                   <PropertySettingFields setting={formData.propertySetting || ''} features={formData.ruralFeatures || []} pricingBasis={formData.pricingBasis || 'per_room'} pricePeriod={formData.pricePeriod} onChange={patch => setFormData(prev => ({ ...prev, ...patch }))} />
                   
    
                    <div className="space-y-1">
@@ -737,13 +740,13 @@ export default function UpdateListing() {
          </label>
          <select
            id="pricePeriod"
-           value={formData.pricePeriod || 'day'}
+           value={formData.pricePeriod || 'night'}
            onChange={handleChange}
            className="w-full rounded-lg border border-gray-200 bg-white p-3 text-gray-900 dark:border-gray-800 dark:bg-gray-900 dark:text-white"
          >
            <option value="night">Per night (Overnight stay)</option>
            <option value="hour">Per hour</option>
-           <option value="day">Per day</option>
+           {formData.pricePeriod === 'day' && <option value="day">Existing daily rate</option>}
            <option value="month">Per month</option>
          </select>
        </div>

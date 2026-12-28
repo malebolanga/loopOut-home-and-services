@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 
 import React, { useEffect, useMemo, useState } from "react";
+import { propertySettingLabels } from '../components/PropertySettingFields';
 import { motion, AnimatePresence } from "framer-motion";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Swiper, SwiperSlide } from "swiper/react";
@@ -1373,6 +1374,8 @@ export default function Listing() {
 
   const listingType = LISTING_TYPES[listing.type] || LISTING_TYPES.over;
   const pricePeriod = getPropertyRatePeriod(listing);
+  const isPerPersonNightly = listing.pricingBasis === 'per_person' && pricePeriod === 'night';
+  const rateUnit = isPerPersonNightly ? 'person / night' : pricePeriod;
   const activeAmenities = getActiveAmenities();
   const displayContactNumber = listing?.contact || listing?.phone || '';
   const formattedDisplayNumber = formatPhoneNumberSafe(displayContactNumber);
@@ -1589,7 +1592,7 @@ export default function Listing() {
             <a href="#listing-location" className="shrink-0 border-b-2 border-transparent py-1 hover:border-slate-900 hover:text-slate-950 dark:hover:border-white dark:hover:text-white">Location</a>
           </div>
           <div className="hidden shrink-0 items-center gap-3 md:flex">
-            <span className="text-sm font-semibold text-slate-900 dark:text-white">R{displayedPrice.toLocaleString('en-ZA')} <span className="font-normal text-slate-500">/{pricePeriod}</span></span>
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">R{displayedPrice.toLocaleString('en-ZA')} <span className="font-normal text-slate-500">/{rateUnit}</span></span>
             <button type="button" onClick={() => setShowBookingModal(true)} className="rounded-lg bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-600">{isSaleOrRent ? 'Contact host' : 'Reserve'}</button>
           </div>
         </div>
@@ -1692,6 +1695,9 @@ export default function Listing() {
             {/* Property Highlights */}
             <div className="border-y border-gray-200 dark:border-gray-800 py-6">
               <h2 className="mb-4 text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white">Property details</h2>
+              {listing.propertySetting && <p className="mb-4 text-sm font-semibold text-slate-700 dark:text-slate-300">Setting · {propertySettingLabels[listing.propertySetting] || listing.propertySetting}</p>}
+              {['village', 'rural', 'farm'].includes(listing.propertySetting) && <div className="mb-5 rounded-2xl bg-emerald-50 p-4 text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100"><p className="text-xs font-semibold uppercase tracking-wider">Nature & village stay</p><h3 className="mt-1 text-lg font-semibold">Explore the outdoors</h3><p className="mt-1 text-sm">Discover local surroundings and the outdoor features shared by your host.</p>{isPerPersonNightly && <p className="mt-2 text-sm font-semibold">R{displayedPrice.toLocaleString('en-ZA')} per person, per night</p>}</div>}
+              {Array.isArray(listing.ruralFeatures) && listing.ruralFeatures.length > 0 && <div className="mb-4"><h3 className="mb-2 text-sm font-semibold">Village and farm features</h3><div className="flex flex-wrap gap-2">{listing.ruralFeatures.map(feature => <span key={feature} className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{feature}</span>)}</div></div>}
               <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {[
                   { label: "Bedrooms", value: (listing.bedrooms !== undefined && listing.bedrooms !== null && listing.bedrooms !== "") ? listing.bedrooms : "Not provided", icon: <FaBed className="text-lg text-slate-500" /> },
@@ -2004,7 +2010,7 @@ export default function Listing() {
             {showCalendar && (
               <div className="py-6 border-b border-gray-200 dark:border-gray-800" id="calendar-section">
                 <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white mb-4">
-                  {isHourlyRoom ? 'Select date & time' : 'Select your dates (per day)'}
+                  {isHourlyRoom ? 'Select date & time' : pricePeriod === 'night' ? 'Select your nights' : 'Select your dates'}
                 </h2>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
@@ -2368,7 +2374,7 @@ export default function Listing() {
                 <div className="flex items-baseline justify-between mb-4 lg:mb-6">
                   <div>
                     <span className="text-2xl sm:text-3xl font-black tracking-tight text-slate-950 dark:text-white">R{displayedPrice.toLocaleString('en-ZA')}</span>
-                    <span className="text-gray-600 dark:text-gray-400 text-sm sm:text-base font-medium"> /{pricePeriod}</span>
+                    <span className="text-gray-600 dark:text-gray-400 text-sm sm:text-base font-medium"> /{rateUnit}</span>
                   </div>
                   {hasOfferPrice && (
                     <span className="text-gray-400 line-through text-sm sm:text-base">R{Number(listing.regularPrice).toLocaleString('en-ZA')}</span>
@@ -2413,7 +2419,7 @@ export default function Listing() {
                     <>
                       <p className="text-gray-700 dark:text-gray-300 flex justify-between gap-2">
                         <span className="font-semibold text-gray-600 dark:text-gray-400">Rate:</span>
-                        <span className="capitalize font-bold text-gray-900 dark:text-white">Per {pricePeriod}</span>
+                        <span className="capitalize font-bold text-gray-900 dark:text-white">{isPerPersonNightly ? 'Per person, per night' : `Per ${pricePeriod}`}</span>
                       </p>
                       <p className="text-gray-700 dark:text-gray-300 flex justify-between gap-2">
                         <span className="font-semibold text-gray-600 dark:text-gray-400">Listing Type:</span>

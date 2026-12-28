@@ -11,6 +11,14 @@ const bookingSchema = new mongoose.Schema({
   moveInDate: { type: Date, default: null },
   leaseDuration: { type: String, trim: true, maxlength: 50, default: '' },
   totalPrice: { type: Number, required: true },
+  stayPrice: {
+    basis: { type: String, enum: ['per_room', 'per_person'], default: null },
+    unitRate: { type: Number, default: null },
+    nights: { type: Number, default: null },
+    guests: { type: Number, default: null },
+    rooms: { type: Number, default: null },
+    total: { type: Number, default: null },
+  },
   // Standard booking payment fields. Online payment is deliberately not assumed:
   // each booking must say how it is paid and who can confirm receipt.
   paymentMethod: { type: String, default: 'Arrange directly with provider' },

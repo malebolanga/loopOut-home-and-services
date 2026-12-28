@@ -741,7 +741,7 @@ const EliteCard = ({ item, onClick, type = 'property', reducedSize = false }) =>
 
   const getPriceSuffix = () => {
     if (type !== 'property') return '';
-    if (item?.pricePeriod === 'night') return '/ night';
+    if (item?.pricePeriod === 'night') return item.pricingBasis === 'per_person' ? '/ person / night' : '/ night';
     if (item?.pricePeriod === 'day') return '/ day';
     if (item?.pricePeriod === 'hour') return '/ hour';
     if (item?.pricePeriod === 'month') return '/ month';
@@ -1705,6 +1705,8 @@ const matchItemToSubcategory = (item, tab, subId) => {
         return item.type === 'apartment' || ['apartment', 'complex'].includes(kind) || (Number(item.numberOfApartments) > 0) || /apartment|complex|flat/i.test(text);
       case 'full_house':
         return ['house', 'full_house'].includes(kind) || /full house|entire house|whole house|standalone house/i.test(text);
+      case 'rural_village':
+        return ['village', 'rural', 'farm'].includes(item.propertySetting);
       case 'single_room':
         return ['room', 'single_room'].includes(kind) || /single room|room to rent|room for rent|private room/i.test(text);
       case 'studio':
@@ -1715,8 +1717,8 @@ const matchItemToSubcategory = (item, tab, subId) => {
         return kind === 'loft' || /\bloft\b/i.test(text);
       case 'penthouse':
         return kind === 'penthouse' || /penthouse/i.test(text);
-      case 'per_day':
-        return pricePeriod === 'day';
+      case 'per_night':
+        return pricePeriod === 'night';
       case 'per_month':
         return pricePeriod === 'month';
       case 'per_hour':
@@ -2229,6 +2231,7 @@ function MobileAppHomepage({
         { id: 'all', label: 'All Properties', emoji: '🏡', desc: 'Explore all properties' },
         { id: 'rooms', label: 'Rooms & Rent', emoji: '🏠', desc: 'Rooms, homes & apartments for rent' },
         { id: 'full_house', label: 'Full House', emoji: '🏡', desc: 'Entire houses and homes' },
+        { id: 'rural_village', label: 'Nature & Village Stays', emoji: '🌿', desc: 'Village rooms, campsites and farm stays' },
         { id: 'single_room', label: 'Single Room', emoji: '🛏️', desc: 'Private rooms for rent' },
         { id: 'studio', label: 'Studio', emoji: '🪴', desc: 'Studio and bachelor apartments' },
         { id: 'townhouse', label: 'Townhouse', emoji: '🏘️', desc: 'Townhouses and cluster homes' },
@@ -2238,7 +2241,7 @@ function MobileAppHomepage({
         { id: 'hotel', label: 'Hotels', emoji: '🏨', desc: 'Hotels & luxury suites' },
         { id: 'lodge', label: 'Lodges', emoji: '🏡', desc: 'Safari & nature lodges' },
         { id: 'apartment', label: 'Apartment & Complex', emoji: '🏢', desc: 'Apartment complexes & flats' },
-        { id: 'per_day', label: 'Per Day', emoji: '☀️', desc: 'Properties priced per day' },
+        { id: 'per_night', label: 'Per Night', emoji: '🌙', desc: 'Properties priced per night' },
         { id: 'per_month', label: 'Per Month', emoji: '📅', desc: 'Properties priced per month' },
         { id: 'per_hour', label: 'Per Hour', emoji: '⏱️', desc: 'Rooms and stays priced per hour' },
         { id: 'self_catering', label: 'Self Catering', emoji: '🍳', desc: 'Self catering stays & chalets' },
