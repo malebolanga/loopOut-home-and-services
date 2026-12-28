@@ -500,6 +500,7 @@ export default function CreateListing() {
   const [imageUploadError, setImageUploadError] = useState(null);
   const [videoUploadError, setVideoUploadError] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [featureUploading, setFeatureUploading] = useState(false);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [performerUploading, setPerformerUploading] = useState(false);
@@ -576,6 +577,7 @@ export default function CreateListing() {
     pricePeriod: 'night',
     propertySetting: '',
     ruralFeatures: [],
+    ruralFeatureDetails: [],
     pricingBasis: 'per_room',
     numberOfGuests: 2,
     numberOfApartments: 0,
@@ -1043,6 +1045,7 @@ export default function CreateListing() {
   }, [listingForm.contact, currentUser?._id]);
 
   const handleNextStep = () => {
+    if (featureUploading) return;
     setDirection('next');
     
     if (currentStep === 1 && !selectedCategory) {
@@ -1270,6 +1273,7 @@ export default function CreateListing() {
   };
 
   const handlePrevStep = () => {
+    if (featureUploading) return;
     setDirection('prev');
     setError(null);
     const visible = getVisibleSteps(selectedCategory, selectedType);
@@ -1578,6 +1582,7 @@ export default function CreateListing() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (featureUploading) return setError('Please wait for the feature photos to finish uploading.');
 
     if (currentUser?.offeringType === 'services' && selectedCategory !== 'experiences' && selectedCategory !== 'online') {
       return setError("As a service provider, you can only create Services or Helper listings.");
@@ -1787,6 +1792,7 @@ export default function CreateListing() {
         roomTypes: Array.isArray(listingForm.roomTypes) ? listingForm.roomTypes : [],
         propertySetting: selectedCategory === 'property' ? listingForm.propertySetting : undefined,
         ruralFeatures: selectedCategory === 'property' ? listingForm.ruralFeatures : undefined,
+        ruralFeatureDetails: selectedCategory === 'property' ? listingForm.ruralFeatureDetails : undefined,
         pricingBasis: selectedCategory === 'property' ? listingForm.pricingBasis : undefined,
         serviceList: (selectedCategory === 'experiences' || selectedCategory === 'online') ? listingForm.serviceList : [],
         performers: (selectedCategory === 'experiences' || selectedCategory === 'online') ? listingForm.performers : [],
@@ -2106,7 +2112,7 @@ export default function CreateListing() {
         <div className="app-safe-top mx-auto max-w-3xl px-4 sm:px-6">
           <div className="flex min-h-14 items-center justify-between gap-3">
             <h1 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">Create listing</h1>
-            <button type="button" disabled={uploading || performerUploading || serviceUploading || roomImageUploading}
+            <button type="button" disabled={uploading || featureUploading || performerUploading || serviceUploading || roomImageUploading}
               onClick={() => {
                 if (draftSaveError) { setError('Your draft could not be saved on this device. Keep this page open and try again.'); return; }
                 navigate('/user-listings');
@@ -2372,7 +2378,7 @@ export default function CreateListing() {
                         </button>
                       ))}
                     </div>
-                    <PropertySettingFields setting={listingForm.propertySetting} features={listingForm.ruralFeatures || []} pricingBasis={listingForm.pricingBasis} pricePeriod={listingForm.pricePeriod} onChange={patch => setListingForm(prev => ({ ...prev, ...patch }))} />
+                    <PropertySettingFields setting={listingForm.propertySetting} features={listingForm.ruralFeatures || []} featureDetails={listingForm.ruralFeatureDetails || []} pricingBasis={listingForm.pricingBasis} pricePeriod={listingForm.pricePeriod} onUploadStateChange={setFeatureUploading} onChange={patch => setListingForm(prev => ({ ...prev, ...patch }))} />
                     <div className="mt-7">
                       <label className="mb-3 block text-xs font-black uppercase tracking-wider text-gray-500 dark:text-gray-300">
                         Choose how you charge
@@ -4291,7 +4297,7 @@ export default function CreateListing() {
                   <button
                     type="button"
                     onClick={handleNextStep}
-                    disabled={currentStep === 1 && !selectedCategory}
+                    disabled={featureUploading || (currentStep === 1 && !selectedCategory)}
                     className="px-6 sm:px-8 py-3 bg-gray-900 hover:bg-black disabled:opacity-40 disabled:cursor-not-allowed text-white dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100 rounded-xl font-bold transition-all active:scale-95 flex items-center gap-2 text-xs sm:text-sm shadow-sm cursor-pointer"
                   >
                     <span>Continue</span>

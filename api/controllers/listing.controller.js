@@ -7,6 +7,7 @@ import { createAreaNotifications } from '../utils/notificationUtils.js';
 import { fuzzItemsLocation, fuzzSingleItemLocation } from '../utils/locationFuzzer.js';
 import { validateListingText, validateImages } from '../utils/moderationHelper.js';
 import { notifyLoopOutAdmins } from '../utils/notifyLoopOutAdmins.js';
+import { normalizeRuralFeatureDetails } from '../utils/ruralFeatureDetails.js';
 
 const PROPERTY_LISTING_TYPES = ['sale', 'rent', 'rent-short', 'rent-long', 'over', 'office', 'land', 'resort', 'guest_house', 'guesthouse', 'hotel', 'motel', 'apartment'];
 
@@ -56,6 +57,7 @@ export const createListing = async (req, res, next) => {
       kind,
       propertySetting,
       ruralFeatures,
+      ruralFeatureDetails,
       pricingBasis,
       period,
       cancel,
@@ -122,6 +124,7 @@ export const createListing = async (req, res, next) => {
       kind,
       propertySetting: propertySetting || '',
       ruralFeatures: Array.isArray(ruralFeatures) ? ruralFeatures : [],
+      ruralFeatureDetails: normalizeRuralFeatureDetails(ruralFeatureDetails, ruralFeatures),
       pricingBasis: pricingBasis || 'per_room',
       period,
       cancel,
@@ -280,7 +283,7 @@ export const updateListing = async (req, res, next) => {
     // Sanitize: only permit known listing fields; never allow overwriting userRef or _id
     const {
       imageUrls, videoUrl, name, description, near, rules, address, contact, host,
-      kind, propertySetting, ruralFeatures, pricingBasis, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
+      kind, propertySetting, ruralFeatures, ruralFeatureDetails, pricingBasis, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
       parking, pool, wifi, kitchen, stove, tv, storage, security, furnished, offer,
       hot, pets, prepaid, fridge, share, breakfast, party,
       instantConfirmation, kidFriendly, wheelchairAccessible, parkingAvailable, environmentallyFriendly,
@@ -290,7 +293,7 @@ export const updateListing = async (req, res, next) => {
 
     const allowedUpdate = {
       imageUrls, videoUrl, name, description, near, rules, address, contact, host,
-      kind, propertySetting, ruralFeatures, pricingBasis, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
+      kind, propertySetting, ruralFeatures, ruralFeatureDetails, pricingBasis, period, cancel, type, listingType, bedrooms, bathrooms, toilets, garages, parkingSpaces, regularPrice, pricePeriod, checkInTime, checkOutTime, discountPrice,
       parking, pool, wifi, kitchen, stove, tv, storage, security, furnished, offer,
       hot, pets, prepaid, fridge, share, breakfast, party,
       instantConfirmation, kidFriendly, wheelchairAccessible, parkingAvailable, environmentallyFriendly,
@@ -300,6 +303,12 @@ export const updateListing = async (req, res, next) => {
 
     // Strip undefined values to avoid clearing existing fields unintentionally
     Object.keys(allowedUpdate).forEach(k => allowedUpdate[k] === undefined && delete allowedUpdate[k]);
+    if (Array.isArray(allowedUpdate.ruralFeatureDetails)) {
+      const selected = allowedUpdate.ruralFeatures ?? listing.ruralFeatures ?? [];
+      allowedUpdate.ruralFeatureDetails = normalizeRuralFeatureDetails(allowedUpdate.ruralFeatureDetails, selected);
+    } else if (Array.isArray(allowedUpdate.ruralFeatures)) {
+      allowedUpdate.ruralFeatureDetails = normalizeRuralFeatureDetails(listing.ruralFeatureDetails, allowedUpdate.ruralFeatures);
+    }
     // Strip empty strings for enum fields to avoid Mongoose validation errors
     if (allowedUpdate.pricePeriod === '') delete allowedUpdate.pricePeriod;
     const nextBasis = allowedUpdate.pricingBasis ?? listing.pricingBasis ?? 'per_room';

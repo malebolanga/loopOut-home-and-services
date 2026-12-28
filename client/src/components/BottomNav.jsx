@@ -30,6 +30,7 @@ import {
 } from "../redux/user/userSlice";
 import { clearPersistedSessionToken, authenticatedFetch } from '../utils/authenticatedFetch';
 import { Sparkles } from 'lucide-react';
+import { BrandIcon } from './BrandLogo';
 import { canCreateListings, getCreationRoute } from '../utils/offeringPermissions';
 
 const BottomNav = () => {
@@ -457,7 +458,7 @@ const BottomNav = () => {
               aria-current={isActive ? 'page' : undefined}
               className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-0 touch-target transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950 ${isActive ? 'bg-rose-50/90 dark:bg-rose-500/10' : 'hover:bg-slate-50 dark:hover:bg-white/5'}`}
             >
-              <div className={`relative flex h-7 w-7 items-center justify-center rounded-full transition-all duration-200 ${item.id === 'create' ? 'bg-rose-600 text-white shadow-sm shadow-rose-600/25' : ''}`}>
+              <div className={`relative flex ${item.id === 'create' ? 'h-8 w-8' : 'h-7 w-7'} items-center justify-center rounded-full transition-all duration-200`}>
                 {item.isProfile && currentUser ? (
                   <img
                     src={currentUser.avatar}
@@ -468,6 +469,10 @@ const BottomNav = () => {
                       e.target.src = "https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_1280.png";
                     }}
                   />
+                ) : item.id === 'create' ? (
+                  <>
+                    <BrandIcon className="h-8 w-8" showHandle={false} showPin={false} showPlus />
+                  </>
                 ) : (
                   <Icon className={`h-5 w-5 stroke-[1.8] ${item.id === 'create' ? 'text-white' : isActive ? 'text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-400'}`} />
                 )}

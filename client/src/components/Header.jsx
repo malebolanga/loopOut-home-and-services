@@ -908,12 +908,14 @@ export default function Header() {
         <div className="max-w-[2520px] mx-auto xl:px-[82px] md:px-[42px] px-4 sm:px-6">
           <div className="flex flex-row items-center justify-between h-14 md:h-16">
             
-            {/* Left: Branding — hidden on mobile, visible on sm+ */}
-            <div className={`hidden sm:flex flex-shrink-0 transition-all duration-500 ${showSearch ? 'opacity-0 scale-90 pointer-events-none' : 'opacity-100 scale-100'}`}>
-              <Link
-                to="/"
-                aria-label="loopOut Home"
-                className="flex items-center gap-2 cursor-pointer"
+            {/* LoopOut branding */}
+            <div className={`flex flex-shrink-0 transition-all duration-500 ${showSearch ? 'opacity-0 scale-90 pointer-events-none' : 'opacity-100 scale-100'}`}>
+              <button
+                type="button"
+                onClick={() => setShowSearch(true)}
+                aria-label="Open LoopOut search"
+                title="Search LoopOut"
+                className="flex items-center gap-2 cursor-pointer rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
               >
                 <div className="relative">
                   <div className="absolute inset-0 rounded-full bg-rose-500/20 blur-lg" />
@@ -925,34 +927,9 @@ export default function Header() {
                   </h1>
                   <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">Your local hub</p>
                 </div>
-              </Link>
-            </div>
-
-            {/* Compact mobile search button: tap to open the full search panel. */}
-            <div className={`mx-3 md:hidden transition-all duration-300 ${showSearch ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'}`}>
-              <button
-                type="button"
-                onClick={() => setShowSearch(true)}
-                aria-label="Open search"
-                title="Search"
-                className="relative grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-rose-600 to-rose-700 text-white shadow-md shadow-rose-200 transition hover:scale-105 hover:from-rose-700 hover:to-rose-800 active:scale-95"
-              >
-                <BrandIcon className="h-7 w-7" color="white" />
               </button>
             </div>
 
-            {/* Desktop search launcher. */}
-            <div className={`hidden flex-1 justify-center transition-all duration-300 md:flex ${showSearch ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'}`}>
-              <button
-                type="button"
-                onClick={() => setShowSearch(true)}
-                aria-label="Open search"
-                title="Search"
-                className="relative grid h-12 w-12 place-items-center rounded-full bg-gradient-to-br from-rose-600 to-rose-700 text-white shadow-md shadow-rose-200 transition hover:scale-105 hover:from-rose-700 hover:to-rose-800 active:scale-95"
-              >
-                <BrandIcon className="h-8 w-8" color="white" />
-              </button>
-            </div>
             {/* Right: alerts on every device, account menu on desktop. */}
             <div className="relative">
               <div className="flex flex-row items-center gap-1.5 md:gap-3">
@@ -1388,7 +1365,7 @@ export default function Header() {
                   onClick={() => { handleSearch(); setShowSearch(false); }}
                   className="bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white px-8 py-4 rounded-2xl flex items-center gap-3 shadow-xl shadow-rose-200 transition-all active:scale-95 hover:shadow-2xl hover:shadow-rose-300"
                 >
-                 <BrandIcon className="w-5 h-5" color="white" />
+                 <MagnifyingGlassIcon className="w-5 h-5" />
                  <span className="text-sm font-black uppercase tracking-widest">Search</span>
                </button>
             </div>

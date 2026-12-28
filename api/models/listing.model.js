@@ -13,7 +13,12 @@ const listingSchema = new mongoose.Schema(
     host: { type: String, required: true },
     kind: { type: String, required: true },
     propertySetting: { type: String, enum: ['', 'village', 'rural', 'farm', 'suburban', 'urban'], default: '' },
-    ruralFeatures: { type: [{ type: String, enum: ['Cattle', 'Goats', 'Chickens', 'Sheep', 'Crop fields', 'Gardens', 'Village views', 'Farm activities', 'Nature trails', 'Wildlife viewing', 'Starry skies', 'Solar lighting', 'Natural daylight', 'Camping area', 'River or dam nearby', 'Mountain views', 'Outdoor seating', 'Campfire area'] }], default: [] },
+    ruralFeatures: { type: [{ type: String, enum: ['Cattle', 'Goats', 'Chickens', 'Sheep', 'Crop fields', 'Gardens', 'Village views', 'Farm activities', 'Nature trails', 'Wildlife viewing', 'Starry skies', 'Solar lighting', 'Natural daylight', 'Camping area', 'River or dam nearby', 'Mountain views', 'Outdoor seating', 'Campfire area', 'Hiking', 'Birdwatching', 'Fishing', 'Farm tours', 'Village walks', 'Stargazing'] }], default: [] },
+    ruralFeatureDetails: [{
+      feature: { type: String, required: true, maxlength: 60 },
+      description: { type: String, trim: true, maxlength: 500, default: '' },
+      photos: { type: [String], default: [], validate: value => value.length <= 3 && value.every(url => typeof url === 'string' && url.length <= 2048 && /^(https?:\/\/|\/)/i.test(url)) },
+    }],
     pricingBasis: { type: String, enum: ['per_room', 'per_person'], default: 'per_room' },
     period: { type: String, required: false }, // fixed typo
     cancel: { type: String, required: true },

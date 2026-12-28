@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { propertySettingLabels } from '../components/PropertySettingFields';
+import RuralExperiences from '../components/RuralExperiences';
 import { motion, AnimatePresence } from "framer-motion";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Swiper, SwiperSlide } from "swiper/react";
@@ -1697,7 +1698,7 @@ export default function Listing() {
               <h2 className="mb-4 text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white">Property details</h2>
               {listing.propertySetting && <p className="mb-4 text-sm font-semibold text-slate-700 dark:text-slate-300">Setting · {propertySettingLabels[listing.propertySetting] || listing.propertySetting}</p>}
               {['village', 'rural', 'farm'].includes(listing.propertySetting) && <div className="mb-5 rounded-2xl bg-emerald-50 p-4 text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100"><p className="text-xs font-semibold uppercase tracking-wider">Nature & village stay</p><h3 className="mt-1 text-lg font-semibold">Explore the outdoors</h3><p className="mt-1 text-sm">Discover local surroundings and the outdoor features shared by your host.</p>{isPerPersonNightly && <p className="mt-2 text-sm font-semibold">R{displayedPrice.toLocaleString('en-ZA')} per person, per night</p>}</div>}
-              {Array.isArray(listing.ruralFeatures) && listing.ruralFeatures.length > 0 && <div className="mb-4"><h3 className="mb-2 text-sm font-semibold">Village and farm features</h3><div className="flex flex-wrap gap-2">{listing.ruralFeatures.map(feature => <span key={feature} className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{feature}</span>)}</div></div>}
+              <RuralExperiences features={Array.isArray(listing.ruralFeatures) ? listing.ruralFeatures : []} details={Array.isArray(listing.ruralFeatureDetails) ? listing.ruralFeatureDetails : []} />
               <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {[
                   { label: "Bedrooms", value: (listing.bedrooms !== undefined && listing.bedrooms !== null && listing.bedrooms !== "") ? listing.bedrooms : "Not provided", icon: <FaBed className="text-lg text-slate-500" /> },

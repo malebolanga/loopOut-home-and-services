@@ -75,6 +75,7 @@ export default function UpdateListing() {
   // eslint-disable-next-line no-unused-vars
   const [videoUploadError, setVideoUploadError] = useState(false); 
   const [uploading, setUploading] = useState(false);
+  const [featureUploading, setFeatureUploading] = useState(false);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -272,6 +273,7 @@ export default function UpdateListing() {
  
      const handleSubmit = async (e) => {
       e.preventDefault();
+      if (featureUploading) return setError('Please wait for the feature photos to finish uploading.');
       try {
         if (formData.imageUrls.length < 1)
           return setError('You must upload at least one image');
@@ -459,7 +461,7 @@ export default function UpdateListing() {
                        value={formData.kind}
                      />
                    </div>
-                   <PropertySettingFields setting={formData.propertySetting || ''} features={formData.ruralFeatures || []} pricingBasis={formData.pricingBasis || 'per_room'} pricePeriod={formData.pricePeriod} onChange={patch => setFormData(prev => ({ ...prev, ...patch }))} />
+                   <PropertySettingFields setting={formData.propertySetting || ''} features={formData.ruralFeatures || []} featureDetails={formData.ruralFeatureDetails || []} pricingBasis={formData.pricingBasis || 'per_room'} pricePeriod={formData.pricePeriod} onUploadStateChange={setFeatureUploading} onChange={patch => setFormData(prev => ({ ...prev, ...patch }))} />
                   
    
                    <div className="space-y-1">
@@ -852,7 +854,7 @@ export default function UpdateListing() {
                <div className="bg-white dark:bg-gray-900 p-6 rounded-xl shadow-sm">
                  <button
                    type="submit"
-                   disabled={loading}
+                   disabled={loading || featureUploading}
                    className="w-full bg-airbnb-500 py-4 bg-airbnb-red text-white font-semibold rounded-lg hover:bg-red-700 transition-colors"
                  >
                    {loading ? "Creating Listing..." : "Publish Listing"}
