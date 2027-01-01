@@ -551,10 +551,10 @@ const ShuttleMap = ({
         : shuttle.vehicleType === 'large_truck' || /big|large|heavy/.test(movingDescription) ? 'large' : 'standard';
       const markerEmoji = isMovingVehicle
         ? (movingVehicleSize === 'mini' ? '🛻' : movingVehicleSize === 'large' ? '🚛' : '🚚')
-        : Number(shuttle.totalSeats || 0) < 7 ? '🚕' : '🚐';
+        : '🚕';
       const markerDescription = isMovingVehicle
         ? (movingVehicleSize === 'mini' ? 'Mini truck' : movingVehicleSize === 'large' ? 'Large truck' : 'Truck')
-        : Number(shuttle.totalSeats || 0) < 7 ? 'Yellow taxi' : 'Combi taxi';
+        : 'Yellow shuttle cab';
       const showMarkerDetails = isSelected || mapZoom >= 10 || isUnavailable;
       const movingArea = String(shuttle.currentCoordinates?.address || '').replace(/,\s*/g, ' ').replace(/\s+/g, ' ').trim();
       const pickup = isTrackedMovingVehicle ? movingTracking?.pickupCoordinates : null;
@@ -671,6 +671,11 @@ const ShuttleMap = ({
                 <span>${routeLabel}</span>
               </div>
             ` : ''}
+            ${!showMarkerDetails && !isMovingVehicle ? `
+              <div class="mb-1 max-w-[220px] truncate rounded-full border border-amber-300 bg-white/95 px-2 py-0.5 text-center text-[9px] font-black leading-tight text-slate-900 shadow-md whitespace-nowrap">
+                ${escapeHtml(routeLabel || 'Shuttle')}
+              </div>
+            ` : ''}
 
             <!-- Live GPS Satellite badge (only when driver GPRS beacon is ON) -->
             ${isMovingLiveGprs ? `
@@ -725,8 +730,8 @@ const ShuttleMap = ({
             <div class="w-1.5 h-1.5 rounded-full bg-black/40 mt-0.5"></div>
           </div>
         `,
-        iconSize: isSpottedMatch ? [270, 114] : [270, 106],
-        iconAnchor: isSpottedMatch ? [135, 112] : [135, 104],
+        iconSize: isSpottedMatch ? [270, 114] : [270, 126],
+        iconAnchor: isSpottedMatch ? [135, 112] : [135, 124],
       });
 
       const shuttleKey = String(shuttle._id);

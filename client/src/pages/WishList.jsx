@@ -15,24 +15,30 @@ import { setWishlistCount } from '../redux/frontendSlice';
 const getItemPath = (item) => {
   if (!item) return '/';
   const id = item._id || item.id || item.itemId;
-  const rawType = String(item.type || item.itemType || '').toLowerCase();
+  const typeValues = [item.type, item.itemType, item.kind]
+    .map((value) => String(value || '').toLowerCase());
+  const hasType = (...types) => typeValues.some((value) => types.includes(value));
 
-  if (rawType === 'listing' || item.listing) return `/listing/${id}`;
-  if (rawType === 'event' || item.event) return `/event/${id}`;
+  // A card can contain both a collection type and a stale legacy itemType.
+  // Prefer any recognized record type over falling through to /service/:id.
+  if (hasType('listing', 'listings', 'property', 'properties') || item.listing) return `/listing/${id}`;
+  if (hasType('event', 'events') || item.event) return `/event/${id}`;
 
   const specializedTypes = ['beauty', 'photography', 'barber', 'tattoo', 'chef'];
-  if (specializedTypes.includes(rawType)) return `/${rawType}/${id}`;
-  if (rawType === 'tutor') return `/privatetutor/${id}`;
+  const specializedType = typeValues.find((value) => specializedTypes.includes(value));
+  if (specializedType) return `/${specializedType}/${id}`;
+  if (hasType('tutor')) return `/privatetutor/${id}`;
 
-  if (rawType === 'helper' || item.itemType === 'helper') {
-    const helperType = String(item.type || '').toLowerCase();
+  if (hasType('helper', 'helpers')) {
+    const helperType = typeValues.find((value) => specializedTypes.includes(value) || value === 'tutor');
     if (specializedTypes.includes(helperType)) return `/${helperType}/${id}`;
     if (helperType === 'tutor') return `/privatetutor/${id}`;
     return `/helper/${id}`;
   }
 
-  if (rawType === 'carwash') return `/carwash/${id}`;
-  if (rawType === 'storage') return `/storage/${id}`;
+  if (hasType('carwash')) return `/carwash/${id}`;
+  if (hasType('storage')) return `/storage/${id}`;
+  if (hasType('service', 'services')) return `/service/${id}`;
 
   return `/service/${id}`;
 };

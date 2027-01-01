@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FiArrowLeft, FiMessageCircle, FiMoreVertical, FiSearch, FiSend, FiTrash2, FiUser, FiX } from 'react-icons/fi';
+import { FiArrowLeft, FiHome, FiMessageCircle, FiMoreVertical, FiSearch, FiSend, FiTrash2, FiUser, FiX } from 'react-icons/fi';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import { resolveApiUrl } from '../utils/apiBaseUrl';
 import BookingRequestDetails from '../components/BookingRequestDetails';
@@ -185,7 +185,7 @@ export default function Inbox() {
     <aside className={(conversationId ? 'hidden md:flex' : 'flex') + ' min-h-0 w-full shrink-0 flex-col border-gray-200 dark:border-gray-800 md:w-[340px] md:border-r lg:w-[380px]'}>
       <div className="px-4 pb-3 pt-4 sm:px-5">
         <div className="mb-4 flex items-center gap-3">
-          <button type="button" onClick={() => navigate(-1)} aria-label="Go back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"><FiArrowLeft /></button>
+          <button type="button" onClick={() => navigate('/')} aria-label="Go home" title="Home" className="grid h-10 w-10 place-items-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"><FiHome /></button>
           <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Messages</h1>
         </div>
         <div className="flex items-center gap-2 rounded-full bg-gray-100 px-4 dark:bg-gray-800">
@@ -233,6 +233,7 @@ export default function Inbox() {
       </div> : <>
         <header className="relative flex items-center gap-3 border-b border-gray-100 px-3 py-3 dark:border-gray-800 sm:px-5">
           <button type="button" onClick={() => navigate('/messages')} aria-label="Back to conversations" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 md:hidden"><FiArrowLeft /></button>
+          <button type="button" onClick={() => navigate('/')} aria-label="Go home" title="Home" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"><FiHome /></button>
           <Avatar person={person} size="h-10 w-10" />
           <div className="min-w-0 flex-1">
             <h2 className="truncate font-semibold text-gray-900 dark:text-white">{person?.username || (loading ? 'Loading conversation…' : 'Conversation')}</h2>

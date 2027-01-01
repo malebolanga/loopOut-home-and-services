@@ -749,6 +749,16 @@ const SearchPage = () => {
 
   const [selectedCategory, setSelectedCategory] = useState(null);
 
+  useEffect(() => {
+    const className = 'search-page-scrollbar-hidden';
+    document.documentElement.classList.add(className);
+    document.body.classList.add(className);
+    return () => {
+      document.documentElement.classList.remove(className);
+      document.body.classList.remove(className);
+    };
+  }, []);
+
   // Map center state
   const [mapCenter, setMapCenter] = useState({ lat: -26.1076, lng: 28.0567 }); // Default Sandton
 
@@ -1129,6 +1139,19 @@ const SearchPage = () => {
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        html.search-page-scrollbar-hidden,
+        body.search-page-scrollbar-hidden,
+        body.search-page-scrollbar-hidden * {
+          -ms-overflow-style: none !important;
+          scrollbar-width: none !important;
+        }
+        html.search-page-scrollbar-hidden::-webkit-scrollbar,
+        body.search-page-scrollbar-hidden::-webkit-scrollbar,
+        body.search-page-scrollbar-hidden *::-webkit-scrollbar {
+          display: none !important;
+          width: 0 !important;
+          height: 0 !important;
+        }
       `}</style>
 
       {/* Unified Sticky Search & Category Header (no overlapping sticky bars) */}

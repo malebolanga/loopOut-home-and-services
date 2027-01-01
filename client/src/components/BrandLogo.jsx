@@ -27,15 +27,22 @@ export const BrandIcon = ({ className = "h-12 w-12", color, showHandle = true, s
           <stop offset="50%" stopColor="#F97316" />
           <stop offset="100%" stopColor="#FBBF24" />
         </linearGradient>
+        <linearGradient id={`${gradientId}-glass`} x1="18%" y1="8%" x2="88%" y2="92%">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="55%" stopColor="#FFF7F8" />
+          <stop offset="100%" stopColor="#FFE4E9" />
+        </linearGradient>
       </defs>
-      <circle cx="50" cy="50" r="38" stroke={stroke} strokeWidth="9" />
-      <path d="M66 47C58 43 49 47 40 57c-8 9-15 4-12-4 4-10 13-9 23 1 9 10 18 13 23 5 4-7 0-13-8-12Z" stroke={stroke} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      {showHandle && <path d="M63 60 85 82" stroke={stroke} strokeWidth="8" strokeLinecap="round" />}
+      <circle cx="43" cy="39" r="28" fill={`url(#${gradientId}-glass)`} stroke={stroke} strokeWidth="7" />
+      <path d="M23 25c4-7 10-11 17-12" stroke="white" strokeOpacity="0.95" strokeWidth="3.5" strokeLinecap="round" />
+      <path d="M27 30c2-3 4-5 7-6" stroke="#FFFFFF" strokeOpacity="0.72" strokeWidth="2" strokeLinecap="round" />
+      <path d="M24 49c5-7 10-7 15-1s10 6 15 0 9-6 13-1" stroke={stroke} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
       {showPin && <>
-        <path d="M69 49s-10-9.3-10-16.5a10 10 0 1 1 20 0C79 39.7 69 49 69 49Z" fill={color || `url(#${gradientId}-pin)`} stroke={color || `url(#${gradientId}-pin)`} strokeWidth="2" strokeLinejoin="round" />
-        <circle cx="69" cy="34.5" r="2.8" fill={color === 'white' ? '#BE123C' : '#FFFFFF'} />
+        <path d="M55 34s-6-5.2-6-9.5a6 6 0 1 1 12 0c0 4.3-6 9.5-6 9.5Z" fill={color || `url(#${gradientId}-pin)`} stroke={color || `url(#${gradientId}-pin)`} strokeWidth="1.6" strokeLinejoin="round" />
+        <circle cx="55" cy="24.5" r="1.8" fill={color === 'white' ? '#BE123C' : '#FFFFFF'} />
       </>}
-      {showPlus && <path d="M69 26v15m-7.5-7.5h15" stroke={color || `url(#${gradientId}-pin)`} strokeWidth="5" strokeLinecap="round" />}
-      {showHandle && <path d="M23 23 7 7" stroke={stroke} strokeWidth="10" strokeLinecap="round" />}
+      {showPlus && <path d="M55 21v7m-3.5-3.5h7" stroke={color || `url(#${gradientId}-pin)`} strokeWidth="2.5" strokeLinecap="round" />}
     </svg>
   </div>
   );

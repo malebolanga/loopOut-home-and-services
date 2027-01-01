@@ -49,11 +49,26 @@ export default function Verification() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStream, setCameraStream] = useState(null);
   const [contactInfo, setContactInfo] = useState({ type: 'phone', value: '' });
   const [otpSent, setOtpSent] = useState(false);
   const [checkingReviewStatus, setCheckingReviewStatus] = useState(Boolean(currentUser?._id));
   const [otpCode, setOtpCode] = useState(['', '', '', '', '', '']);
   const videoRef = useRef(null);
+
+  useEffect(() => {
+    if (!cameraActive || !cameraStream || !videoRef.current) return undefined;
+    const video = videoRef.current;
+    video.srcObject = cameraStream;
+    video.play().catch(() => setError('The camera opened but the preview could not start. Tap Open camera again.'));
+    return () => {
+      if (video.srcObject === cameraStream) video.srcObject = null;
+    };
+  }, [cameraActive, cameraStream]);
+
+  useEffect(() => () => {
+    cameraStream?.getTracks().forEach(track => track.stop());
+  }, [cameraStream]);
 
   const [kycStep, setKycStep] = useState(1);
   const [idUrl, setIdUrl] = useState('');
@@ -210,14 +225,19 @@ export default function Verification() {
       setError('Enter the ID or passport number shown on your PDF before taking the selfie.');
       return;
     }
-    if (videoRef.current) {
+    if (videoRef.current?.videoWidth && videoRef.current?.videoHeight) {
         const canvas = document.createElement('canvas');
         canvas.width = videoRef.current.videoWidth;
         canvas.height = videoRef.current.videoHeight;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL('image/jpeg');
+        setCameraActive(false);
+        cameraStream?.getTracks().forEach(track => track.stop());
+        setCameraStream(null);
         uploadKycFile(dataUrl, 'selfies', setSelfieUrl);
+    } else {
+      setError('The camera preview is not ready yet. Wait for your face to appear, then try again.');
     }
   };
 
@@ -330,19 +350,33 @@ export default function Verification() {
 
   const toggleCamera = async () => {
     if (cameraActive) {
-      if (videoRef.current && videoRef.current.srcObject) {
-         videoRef.current.srcObject.getTracks().forEach(track => track.stop());
-      }
+      cameraStream?.getTracks().forEach(track => track.stop());
+      setCameraStream(null);
       setCameraActive(false);
     } else {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 960 } } });
+        } catch (frontCameraError) {
+          if (frontCameraError?.name === 'NotAllowedError' || frontCameraError?.name === 'PermissionDeniedError') throw frontCameraError;
+          stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
         }
+        setError(null);
+        setCameraStream(stream);
         setCameraActive(true);
       } catch (err) {
         console.error("Camera access failed", err);
+        const messages = {
+          NotAllowedError: 'Camera access is blocked. Allow camera access for LoopOut in your phone settings, then try again.',
+          PermissionDeniedError: 'Camera access is blocked. Allow camera access for LoopOut in your phone settings, then try again.',
+          NotFoundError: 'No camera was found on this device.',
+          NotReadableError: 'The camera is busy in another app. Close that app and try again.',
+          OverconstrainedError: 'The front camera could not start. Try again or use the camera app to check it.',
+          unsupported: 'Camera access is unavailable here. Open LoopOut in the app or a secure browser and allow camera access.',
+        };
+        setError(messages[err?.name] || 'The camera could not open. Check camera permission and close other apps using the camera.');
       }
     }
   };
@@ -498,7 +532,7 @@ export default function Verification() {
                        <div className="relative overflow-hidden rounded-[3rem] bg-gray-950 shadow-[0_50px_100px_-20px_rgba(225,29,72,0.3)] aspect-[4/3] flex items-center justify-center">
                          {cameraActive ? (
                            <>
-                             <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover grayscale opacity-90" />
+                             <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover grayscale opacity-90" />
                              <div className="absolute inset-0 border-[20px] border-black/40" />
                              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-80 border-2 border-dashed border-rose-500/80 rounded-[4rem] flex flex-col items-center shadow-xl">
                                 <div className="absolute top-1/2 left-0 right-0 h-px bg-rose-500/40 animate-scan" />

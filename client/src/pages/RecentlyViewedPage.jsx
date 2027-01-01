@@ -107,6 +107,8 @@ const RecentlyViewedPage = () => {
 
   const renderItemCard = (item) => {
     const key = `${item._id}-${item.viewedAt}`;
+    const itemTypes = [item.itemType, item.type, item.kind].map((value) => String(value || '').toLowerCase());
+    const hasItemType = (...types) => itemTypes.some((value) => types.includes(value));
     
     // Custom wrapper to add "Remove" button and "Viewed At" indicator
     const CardWrapper = ({ children }) => (
@@ -133,38 +135,38 @@ const RecentlyViewedPage = () => {
       </div>
     );
 
-    if (item.itemType === 'listing' || item.itemType === 'properties' || !item.itemType) {
+    if (hasItemType('listing', 'listings', 'property', 'properties') || (!item.itemType && !item.type)) {
       return (
         <CardWrapper key={key}>
           <ListingItem listing={item} />
         </CardWrapper>
       );
     }
-    if (item.itemType === 'service' || item.itemType === 'services') {
+    if (hasItemType('event', 'events')) {
+      return (
+        <CardWrapper key={key}>
+          <EventItem
+            event={{
+              ...item,
+              address: item.location || item.address || "",
+              date: item.date || item.dateTime?.split('T')[0] || new Date().toISOString().split('T')[0],
+              time: item.time || item.dateTime?.split('T')[1] || "00:00"
+            }}
+          />
+        </CardWrapper>
+      );
+    }
+    if (hasItemType('service', 'services')) {
       return (
         <CardWrapper key={key}>
           <ServiceItem service={item} />
         </CardWrapper>
       );
     }
-    if (item.itemType === 'helper' || item.itemType === 'helpers') {
+    if (hasItemType('helper', 'helpers', 'beauty', 'photography', 'barber', 'tattoo', 'chef', 'tutor')) {
       return (
         <CardWrapper key={key}>
           <HelperItem helper={item} />
-        </CardWrapper>
-      );
-    }
-    if (item.itemType === 'event' || item.itemType === 'events') {
-      return (
-        <CardWrapper key={key}>
-          <EventItem 
-            event={{ 
-              ...item, 
-              address: item.location || item.address || "", 
-              date: item.date || item.dateTime?.split('T')[0] || new Date().toISOString().split('T')[0],
-              time: item.time || item.dateTime?.split('T')[1] || "00:00"
-            }} 
-          />
         </CardWrapper>
       );
     }

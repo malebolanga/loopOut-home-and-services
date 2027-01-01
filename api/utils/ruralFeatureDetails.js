@@ -8,6 +8,6 @@ export function normalizeRuralFeatureDetails(details, features) {
   }).map(detail => ({
     feature: detail.feature,
     description: String(detail.description || '').trim().slice(0, 500),
-    photos: Array.isArray(detail.photos) ? detail.photos.filter(url => typeof url === 'string' && url.length <= 2048 && /^(https?:\/\/|\/)/i.test(url)).slice(0, 3) : [],
+    photos: Array.isArray(detail.photos) ? detail.photos.filter(url => typeof url === 'string' && url.length <= 2048 && /^(https?:\/\/|\/)/i.test(url)).slice(0, 12) : [],
   }));
 }

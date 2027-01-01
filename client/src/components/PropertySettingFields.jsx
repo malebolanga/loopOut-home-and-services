@@ -19,8 +19,9 @@ export default function PropertySettingFields({ setting = '', features = [], fea
     const photos = featureDetails.find(item => item.feature === feature)?.photos || [];
     const selected = Array.from(files || []);
     if (!selected.length) return;
-    if (selected.length + photos.length > 3 || selected.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)) {
-      setUploadError('Choose up to 3 JPEG, PNG or WebP photos, each under 8 MB.'); return;
+    const imageExtensions = /\.(avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)$/i;
+    if (selected.length + photos.length > 12 || selected.some(file => (!file.type.startsWith('image/') && !imageExtensions.test(file.name)) || file.size > 12 * 1024 * 1024)) {
+      setUploadError('Choose up to 12 image files, each under 12 MB. AVIF, HEIC, JPEG, PNG and WebP are supported.'); return;
     }
     setUploadError(''); setUploadingFeature(feature); onUploadStateChange?.(true);
     try {
@@ -48,7 +49,7 @@ export default function PropertySettingFields({ setting = '', features = [], fea
             <h4 className="text-sm font-semibold">{ruralFeatureIcon(feature)} {feature}</h4>
             <textarea disabled={!!uploadingFeature} value={detail.description || ''} maxLength={500} onChange={e => updateDetail(feature, { description: e.target.value })} placeholder="What can guests enjoy? Include access details." className="w-full rounded-lg border border-slate-200 bg-white p-2 text-sm dark:border-slate-700 dark:bg-slate-900" rows={2} />
             <div className="flex flex-wrap gap-2">{photos.map((url, index) => <div key={`${url}-${index}`} className="relative"><img src={url} alt={`${feature} photo ${index + 1}`} className="h-20 w-24 rounded-lg object-cover" /><button type="button" disabled={!!uploadingFeature} aria-label={`Remove ${feature} photo ${index + 1}`} onClick={() => updateDetail(feature, { photos: photos.filter((_, i) => i !== index) })} className="absolute right-1 top-1 rounded-full bg-slate-900 px-2 text-white">×</button></div>)}</div>
-            {photos.length < 3 && <label className="inline-block cursor-pointer rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold dark:bg-slate-800">{uploadingFeature === feature ? 'Uploading…' : 'Add feature photos'}<input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" multiple disabled={!!uploadingFeature} onChange={e => { const files = Array.from(e.target.files || []); e.target.value = ''; addPhotos(feature, files); }} /></label>}
+            {photos.length < 12 && <label className="inline-block cursor-pointer rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold dark:bg-slate-800">{uploadingFeature === feature ? 'Uploading…' : `Add photos (${photos.length}/12)`}<input type="file" className="sr-only" accept="image/*,.heic,.heif,.avif" multiple disabled={!!uploadingFeature} onChange={e => { const files = Array.from(e.target.files || []); e.target.value = ''; addPhotos(feature, files); }} /></label>}
           </div>;
         })}
       </div>}

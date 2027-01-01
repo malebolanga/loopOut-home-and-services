@@ -599,33 +599,48 @@ const ServicePage = () => {
       try {
         setLoading(true);
         const res = await fetch(`/api/service/get/${serviceId}`);
-        if (!res.ok) {
-          // Check if this ID belongs to a helper or specialized provider
-          try {
-            const helperRes = await fetch(`/api/helper/get/${serviceId}`);
-            if (helperRes.ok) {
-              const helperData = await helperRes.json();
-              const type = String(helperData.type || '').toLowerCase();
-              const specializedTypes = ['beauty', 'photography', 'barber', 'tattoo', 'chef'];
-              if (specializedTypes.includes(type)) {
-                navigate(`/${type}/${serviceId}`, { replace: true });
-                return;
-              } else if (type === 'tutor') {
-                navigate(`/privatetutor/${serviceId}`, { replace: true });
-                return;
-              } else {
-                navigate(`/helper/${serviceId}`, { replace: true });
-                return;
-              }
-            }
-          } catch (helperErr) {
-            // ignore helper fallback check error
-          }
-          throw new Error('Failed to fetch service details');
+        if (res.ok) {
+          const data = await res.json();
+          setService(data);
+          setLoading(false);
+          return;
         }
-        const data = await res.json();
-        setService(data);
-        setLoading(false);
+
+        // Saved and recently viewed cards can carry an older or incomplete type.
+        // Resolve the actual record before showing a service-not-found error.
+        try {
+          const helperRes = await fetch(`/api/helper/get/${serviceId}`);
+          if (helperRes.ok) {
+            const helperData = await helperRes.json();
+            const type = String(helperData.type || '').toLowerCase();
+            const specializedTypes = ['beauty', 'photography', 'barber', 'tattoo', 'chef'];
+            if (specializedTypes.includes(type)) navigate(`/${type}/${serviceId}`, { replace: true });
+            else if (type === 'tutor') navigate(`/privatetutor/${serviceId}`, { replace: true });
+            else navigate(`/helper/${serviceId}`, { replace: true });
+            return;
+          }
+        } catch {
+          // Continue checking other item types when this is not a helper.
+        }
+
+        const fallbackRoutes = [
+          { endpoint: `/api/listing/get/${serviceId}`, route: `/listing/${serviceId}` },
+          { endpoint: `/api/carwash/get/${serviceId}`, route: `/carwash/${serviceId}` },
+          { endpoint: `/api/event/${serviceId}`, route: `/event/${serviceId}` },
+        ];
+        for (const candidate of fallbackRoutes) {
+          try {
+            const candidateRes = await fetch(candidate.endpoint);
+            if (candidateRes.ok) {
+              navigate(candidate.route, { replace: true });
+              return;
+            }
+          } catch {
+            // A failed lookup for one type should not stop the remaining checks.
+          }
+        }
+
+        throw new Error('This saved item is no longer available.');
       } catch (err) {
         setError(err.message);
         setLoading(false);

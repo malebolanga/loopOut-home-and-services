@@ -17,7 +17,7 @@ const listingSchema = new mongoose.Schema(
     ruralFeatureDetails: [{
       feature: { type: String, required: true, maxlength: 60 },
       description: { type: String, trim: true, maxlength: 500, default: '' },
-      photos: { type: [String], default: [], validate: value => value.length <= 3 && value.every(url => typeof url === 'string' && url.length <= 2048 && /^(https?:\/\/|\/)/i.test(url)) },
+      photos: { type: [String], default: [], validate: value => value.length <= 12 && value.every(url => typeof url === 'string' && url.length <= 2048 && /^(https?:\/\/|\/)/i.test(url)) },
     }],
     pricingBasis: { type: String, enum: ['per_room', 'per_person'], default: 'per_room' },
     period: { type: String, required: false }, // fixed typo
